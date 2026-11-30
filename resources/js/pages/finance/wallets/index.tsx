@@ -41,6 +41,8 @@ type Token = {
     onchain: string | null;
     difference: string | null;
     reconciled: boolean;
+    inbox: string;
+    unexplained: string | null;
     reporting: string | null;
     checkedAt: string | null;
 };
@@ -298,19 +300,63 @@ export default function WalletsIndex({
                                                         <CheckCircle2 className="size-4" />
                                                         {t('Matches')}
                                                     </span>
+                                                ) : !isZero(tk.inbox) &&
+                                                  isZero(tk.unexplained) ? (
+                                                    // The whole gap is transfers waiting in the inbox.
+                                                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                                        <CheckCircle2 className="size-4" />
+                                                        {t(
+                                                            'Matches once the inbox is categorised (:amount waiting)',
+                                                            {
+                                                                amount: formatAmount(
+                                                                    tk.inbox,
+                                                                    tk.currency,
+                                                                    locale,
+                                                                    {
+                                                                        signed: true,
+                                                                    },
+                                                                ),
+                                                            },
+                                                        )}
+                                                    </span>
                                                 ) : (
                                                     <span className="inline-flex flex-wrap items-center gap-2 text-xs text-warning">
                                                         <AlertTriangle className="size-4" />
-                                                        {t('Differs by :diff', {
-                                                            diff: formatAmount(
-                                                                tk.difference,
-                                                                tk.currency,
-                                                                locale,
-                                                                {
-                                                                    signed: true,
-                                                                },
-                                                            ),
-                                                        })}
+                                                        {isZero(tk.inbox)
+                                                            ? t(
+                                                                  'Differs by :diff',
+                                                                  {
+                                                                      diff: formatAmount(
+                                                                          tk.difference,
+                                                                          tk.currency,
+                                                                          locale,
+                                                                          {
+                                                                              signed: true,
+                                                                          },
+                                                                      ),
+                                                                  },
+                                                              )
+                                                            : t(
+                                                                  'Differs by :diff after the inbox (:amount waiting)',
+                                                                  {
+                                                                      diff: formatAmount(
+                                                                          tk.unexplained,
+                                                                          tk.currency,
+                                                                          locale,
+                                                                          {
+                                                                              signed: true,
+                                                                          },
+                                                                      ),
+                                                                      amount: formatAmount(
+                                                                          tk.inbox,
+                                                                          tk.currency,
+                                                                          locale,
+                                                                          {
+                                                                              signed: true,
+                                                                          },
+                                                                      ),
+                                                                  },
+                                                              )}
                                                         {w.canManage &&
                                                             !isZero(
                                                                 tk.difference,

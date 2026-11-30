@@ -53,6 +53,7 @@ class WalletController extends Controller
 
         $accounts = collect($wallets->flatMap(fn (Wallet $w) => $w->tokens->map(fn (WalletToken $t) => $t->moneyAccount))->values()->all());
         $sums = $balances->forAccounts($accounts, CarbonImmutable::today(), $reporting);
+        $inbox = $this->pendingNet($wallets->flatMap(fn (Wallet $w) => $w->tokens)->values()->all());
 
         return Inertia::render('finance/wallets/index', [
             'wallets' => $wallets->map(fn (Wallet $w) => [
@@ -70,10 +71,11 @@ class WalletController extends Controller
                 'lastSyncError' => $w->last_sync_error,
                 'pendingCount' => $w->pending_count,
                 'canManage' => $user->can(Permission::WalletsManage->value, $w->entity_id),
-                'tokens' => $w->tokens->map(function (WalletToken $t) use ($sums) {
+                'tokens' => $w->tokens->map(function (WalletToken $t) use ($sums, $inbox) {
                     $books = $sums[$t->money_account_id]['native'] ?? '0';
                     $chain = $t->onchain_balance;
                     $difference = $chain === null ? null : (string) BigDecimal::of($chain)->minus($books)->strippedOfTrailingZeros();
+                    $pending = $inbox[$t->id] ?? BigDecimal::zero();
 
                     return [
                         'id' => $t->id,
@@ -85,6 +87,11 @@ class WalletController extends Controller
                         'onchain' => $chain === null ? null : (string) BigDecimal::of($chain)->strippedOfTrailingZeros(),
                         'difference' => $difference,
                         'reconciled' => $difference !== null && BigDecimal::of($difference)->isZero(),
+                        // Net of transfers still in the inbox, and what remains
+                        // unexplained once they are booked (funds held before
+                        // the start date, or a transfer the sync never saw).
+                        'inbox' => (string) $pending->strippedOfTrailingZeros(),
+                        'unexplained' => $difference === null ? null : (string) BigDecimal::of($difference)->minus($pending)->strippedOfTrailingZeros(),
                         'reporting' => $sums[$t->money_account_id]['reporting'] ?? null,
                         'checkedAt' => $t->balance_checked_at?->toIso8601String(),
                     ];
@@ -297,6 +304,35 @@ class WalletController extends Controller
 
         activity('finance')->performedOn($wallet)->event('wallet_start_moved')
             ->withProperties(['sync_from' => $from->toDateString()])->log('wallet_start_moved');
+    }
+
+    /**
+     * Net movement (in − out − own fees) of each asset's transfers still waiting
+     * in the inbox: they are on-chain but not yet in the books.
+     *
+     * @param  list<WalletToken>  $tokens
+     * @return array<int, BigDecimal> token id => net
+     */
+    private function pendingNet(array $tokens): array
+    {
+        $byId = collect($tokens)->keyBy('id');
+        $net = [];
+        WalletTransaction::query()->whereIn('wallet_token_id', $byId->keys())->where('status', WalletTransaction::PENDING)
+            ->get(['wallet_token_id', 'direction', 'amount', 'fee_amount', 'fee_currency'])
+            ->each(function (WalletTransaction $tx) use (&$net, $byId) {
+                $amount = BigDecimal::of($tx->amount);
+                $sum = ($net[$tx->wallet_token_id] ?? BigDecimal::zero())->plus(match ($tx->direction) {
+                    'in' => $amount,
+                    'out' => $amount->negated(),
+                    default => BigDecimal::zero(),
+                });
+                if ($tx->fee_amount !== null && $tx->fee_currency === $byId[$tx->wallet_token_id]->currency_code) {
+                    $sum = $sum->minus($tx->fee_amount);
+                }
+                $net[$tx->wallet_token_id] = $sum;
+            });
+
+        return $net;
     }
 
     /** @return array<string, mixed> */

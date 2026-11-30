@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class SyncWalletsCommand extends Command
 {
-    protected $signature = 'wallets:sync {--wallet= : Only this wallet id} {--now : Run in this process instead of queueing}';
+    protected $signature = 'wallets:sync {--wallet= : Only this wallet id} {--now : Run in this process instead of queueing} {--full : Re-read the whole history from the start date (finds transfers a previous sync missed; nothing is duplicated)}';
 
     protected $description = 'Import new on-chain transfers and balances of tracked wallets';
 
@@ -17,8 +17,17 @@ class SyncWalletsCommand extends Command
         $wallets = Wallet::query()->where('is_active', true)->when($this->option('wallet'), fn ($q, $id) => $q->whereKey($id))->get();
 
         foreach ($wallets as $wallet) {
+            if ($this->option('full')) {
+                $wallet->tokens()->update(['cursor' => null]);
+            }
+            $before = $wallet->transactions()->count();
             $this->option('now') ? SyncWalletJob::dispatchSync($wallet) : SyncWalletJob::dispatch($wallet);
-            $this->line("→ {$wallet->label} ({$wallet->chain})");
+            $line = "→ {$wallet->label} ({$wallet->chain})";
+            if ($this->option('now')) {
+                $wallet->refresh();
+                $line .= ': '.($wallet->transactions()->count() - $before).' new transfers'.($wallet->last_sync_error ? ", error: {$wallet->last_sync_error}" : '');
+            }
+            $this->line($line);
         }
 
         return self::SUCCESS;
