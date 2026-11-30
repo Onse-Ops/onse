@@ -84,10 +84,13 @@ export default function PersonForm({
     const submit = (e: FormEvent) => {
         e.preventDefault();
         form.transform((data) => {
-            const { user_id, ...rest } = data;
+            const { user_id, engagement, ...rest } = data;
+            // The engagement section is only shown (and sent) when required.
+            const payload =
+                !person && requiresEngagement ? { ...rest, engagement } : rest;
             return canLinkUser
-                ? { ...rest, user_id: user_id ? Number(user_id) : null }
-                : rest;
+                ? { ...payload, user_id: user_id ? Number(user_id) : null }
+                : payload;
         });
         if (person) {
             form.put(persons.update.url(person.id));

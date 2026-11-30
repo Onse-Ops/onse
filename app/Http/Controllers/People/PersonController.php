@@ -153,7 +153,9 @@ class PersonController extends Controller
         $global = $user->can(Permission::PeopleManage->value);
 
         $engagement = null;
-        if (! $global || $request->filled('engagement.entity_id')) {
+        // Global people managers may add someone without an engagement; an
+        // engagement they did not fill in (no title) is ignored, not an error.
+        if (! $global || $request->filled('engagement.title')) {
             $engagement = $request->validate([
                 'engagement.entity_id' => ['required', 'integer', 'exists:entities,id'],
                 'engagement.type' => ['required', Rule::enum(EngagementType::class)],

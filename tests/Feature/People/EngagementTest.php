@@ -85,6 +85,22 @@ class EngagementTest extends TestCase
         $this->actingAs($hr)->get(route('persons.show', $person))->assertOk();
     }
 
+    public function test_an_owner_adds_a_person_without_an_engagement(): void
+    {
+        $entity = Entity::factory()->create();
+        $login = User::factory()->create(['email' => 'ad@example.com']);
+
+        // The hidden engagement section may still arrive with defaults: ignored.
+        $this->actingAs($this->owner())->post(route('persons.store'), [
+            'legal_name' => 'Alexey Example', 'email' => 'ad@example.com', 'citizenship' => 'RU', 'user_id' => $login->id,
+            'engagement' => ['entity_id' => $entity->id, 'type' => 'employment', 'title' => '', 'start_date' => '2026-11-30'],
+        ])->assertSessionHasNoErrors();
+
+        $person = Person::query()->where('legal_name', 'Alexey Example')->sole();
+        $this->assertSame($login->id, $person->user_id);
+        $this->assertSame(0, $person->engagements()->count());
+    }
+
     public function test_engagements_with_pay_cannot_be_deleted(): void
     {
         $entity = Entity::factory()->create();
