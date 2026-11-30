@@ -47,6 +47,18 @@ x-app: &app
         MAIL_USERNAME: '${MAIL_USERNAME:-}'
         MAIL_PASSWORD: '${MAIL_PASSWORD:-}'
         MAIL_FROM_ADDRESS: '${MAIL_FROM_ADDRESS:-ops@example.com}'
+        MAIL_FROM_NAME: '${MAIL_FROM_NAME:-onse-ops}'
+        MAIL_SCHEME: '${MAIL_SCHEME:-}'
+        # Blockchain and price feeds. Without keys the public limits are tiny
+        # (TronGrid blocks the server IP for ~30 s); free keys: trongrid.io,
+        # etherscan.io/apis (required for EVM chains), coingecko.com/en/api.
+        TRONGRID_API_KEY: '${TRONGRID_API_KEY:-}'
+        ETHERSCAN_API_KEY: '${ETHERSCAN_API_KEY:-}'
+        COINGECKO_API_KEY: '${COINGECKO_API_KEY:-}'
+        WALLET_SYNC_MINUTES: '${WALLET_SYNC_MINUTES:-15}'
+        # Optional error tracking.
+        SENTRY_LARAVEL_DSN: '${SENTRY_LARAVEL_DSN:-}'
+        SENTRY_TRACES_SAMPLE_RATE: '${SENTRY_TRACES_SAMPLE_RATE:-0}'
         # The first owner. With SSO they sign in through Authentik and are linked by email.
         ADMIN_EMAIL: '${ADMIN_EMAIL:?the owner account email}'
         ADMIN_NAME: '${ADMIN_NAME:-Admin}'
