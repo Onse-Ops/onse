@@ -5,6 +5,7 @@ namespace Tests\Feature\Finance;
 use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\FetchExchangeRates;
 use App\Ledger\Fx\MissingRateException;
+use App\Models\Currency;
 use App\Models\ExchangeRate;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -36,7 +37,7 @@ class ExchangeRatesTest extends LedgerTestCase
         Http::fake([
             'api.frankfurter.dev/*' => Http::response(['base' => 'EUR', 'rates' => ['USD' => 1.25, 'GBP' => 0.8, 'JPY' => 160]]),
             'bank.gov.ua/*' => Http::response([['cc' => 'EUR', 'rate' => 44.5]]),
-            'api.coingecko.com/*' => Http::response(['market_data' => ['current_price' => ['eur' => 0.92]]]),
+            'api.coingecko.com/*' => Http::response(['prices' => [[$day->getTimestampMs(), 0.92]]]),
         ]);
 
         $result = app(FetchExchangeRates::class)->handle($day);
@@ -49,6 +50,32 @@ class ExchangeRatesTest extends LedgerTestCase
         $this->assertSame('0.022471910112', (string) $value('UAH')->toScale(12, RoundingMode::HalfUp));
         $this->assertSame(0, $value('USDT')->compareTo('0.92'));
         $this->assertDatabaseMissing('exchange_rates', ['currency_code' => 'JPY']); // JPY is not active
+    }
+
+    public function test_crypto_backfill_makes_one_request_per_coin(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-30 12:00', 'UTC'));
+        $start = CarbonImmutable::parse('2026-11-01', 'UTC');
+        $prices = [];
+        for ($i = 0; $i < 30; $i++) {
+            $prices[] = [$start->addDays($i)->getTimestampMs(), 0.9 + $i / 1000];
+        }
+        $prices[] = [$start->addDays(28)->addHours(12)->getTimestampMs(), 5]; // a later point the same day is ignored
+        Http::fake([
+            'api.coingecko.com/*' => Http::response(['prices' => $prices]),
+            'api.frankfurter.dev/*' => Http::response(['base' => 'EUR', 'rates' => []]),
+            'bank.gov.ua/*' => Http::response([]),
+        ]);
+
+        // 29 past days (today would use the spot price).
+        $this->artisan('fx:fetch', ['--date' => '2026-11-29', '--days' => 29])->assertSuccessful();
+
+        $coins = Currency::query()->where('is_active', true)->whereNotNull('feed_id')->count();
+        $this->assertGreaterThan(1, $coins);
+        $this->assertCount($coins, Http::recorded(fn ($request) => str_contains($request->url(), 'coingecko'))); // one per coin, not per day
+        $usdt = fn (string $d) => (string) BigDecimal::of(ExchangeRate::query()->where('currency_code', 'USDT')->whereDate('date', $d)->value('eur_value'))->toScale(3, RoundingMode::HalfUp);
+        $this->assertSame('0.900', $usdt('2026-11-01'));
+        $this->assertSame('0.928', $usdt('2026-11-29'));
     }
 
     public function test_one_failing_feed_does_not_stop_the_others(): void
