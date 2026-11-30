@@ -201,15 +201,19 @@ export default function WalletForm({
                                 id="sync_from"
                                 type="date"
                                 value={form.data.sync_from}
-                                disabled={locked}
+                                max={wallet?.syncFrom}
                                 onChange={(e) =>
                                     form.setData('sync_from', e.target.value)
                                 }
                             />
-                            <p className="text-xs text-muted-foreground">
-                                {t(
-                                    'Earlier funds can be booked as an opening balance after the first sync.',
-                                )}
+                            <p className="text-xs text-pretty text-muted-foreground">
+                                {wallet
+                                    ? t(
+                                          'Move it earlier to import older history on the next sync. Transfers already imported are not duplicated.',
+                                      )
+                                    : t(
+                                          'Earlier funds can be booked as an opening balance after the first sync.',
+                                      )}
                             </p>
                             <InputError message={errors.sync_from} />
                         </div>

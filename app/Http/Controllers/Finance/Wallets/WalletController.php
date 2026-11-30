@@ -6,12 +6,15 @@ use App\Crypto\ChainClients;
 use App\Crypto\CreateWallet;
 use App\Crypto\MoveWallet;
 use App\Crypto\SyncWallet;
+use App\Enums\JournalType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Ledger\LedgerException;
 use App\Ledger\Operations\RecordOpeningBalance;
 use App\Ledger\Reports\Balances;
 use App\Models\Entity;
+use App\Models\JournalEntry;
+use App\Models\MoneyAccount;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletToken;
@@ -22,8 +25,10 @@ use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -177,16 +182,25 @@ class WalletController extends Controller
         Gate::authorize(Permission::WalletsManage->value, $wallet->entity_id);
 
         // Chain, address and entity are fixed: imported history depends on them.
+        // The start date may only move earlier (to import older history).
         $data = $request->validate([
             'label' => ['required', 'string', 'max:80'],
             'custodian' => ['required', Rule::in(['self', 'exchange', 'multisig'])],
             'is_active' => ['required', 'boolean'],
+            'sync_from' => ['sometimes', 'date_format:Y-m-d', 'before_or_equal:'.$wallet->sync_from->toDateString()],
             'tokens' => ['array'],
             'tokens.*' => ['string'],
         ]);
 
-        $wallet->update(['label' => $data['label'], 'custodian' => $data['custodian'], 'is_active' => $data['is_active']]);
-        $create->addTokens($wallet, array_values($data['tokens'] ?? []));
+        DB::transaction(function () use ($wallet, $data, $create) {
+            $wallet->update(['label' => $data['label'], 'custodian' => $data['custodian'], 'is_active' => $data['is_active']]);
+
+            if (isset($data['sync_from']) && $data['sync_from'] < $wallet->sync_from->toDateString()) {
+                $this->startEarlier($wallet, CarbonImmutable::parse($data['sync_from']));
+            }
+
+            $create->addTokens($wallet, array_values($data['tokens'] ?? []));
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Wallet saved.')]);
 
@@ -259,6 +273,30 @@ class WalletController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Opening balance booked.')]);
 
         return back();
+    }
+
+    /**
+     * Import older history: move the start date back and rewind every asset's
+     * cursor so the next sync reads from the new date (already imported
+     * transfers are skipped). Refused while an opening balance is booked: it
+     * covers the period that would now be imported, so it would count twice.
+     */
+    private function startEarlier(Wallet $wallet, CarbonImmutable $from): void
+    {
+        $glIds = MoneyAccount::query()->whereIn('id', $wallet->tokens()->pluck('money_account_id'))->pluck('gl_account_id');
+        $openings = JournalEntry::query()->where('type', JournalType::OpeningBalance)
+            ->whereHas('lines', fn ($q) => $q->whereIn('gl_account_id', $glIds));
+        $unreversed = (clone $openings)->whereNotIn('id', JournalEntry::query()->whereNotNull('reversal_of_id')->select('reversal_of_id'))->exists();
+
+        if ($unreversed) {
+            throw ValidationException::withMessages(['sync_from' => __('This wallet has an opening balance booked. Delete or reverse it before importing earlier history; book it again afterwards if needed.')]);
+        }
+
+        $wallet->forceFill(['sync_from' => $from->toDateString()])->save();
+        $wallet->tokens()->update(['cursor' => null]);
+
+        activity('finance')->performedOn($wallet)->event('wallet_start_moved')
+            ->withProperties(['sync_from' => $from->toDateString()])->log('wallet_start_moved');
     }
 
     /** @return array<string, mixed> */
