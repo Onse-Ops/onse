@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import inertia from '@inertiajs/vite';
 import { wayfinder } from '@laravel/vite-plugin-wayfinder';
 import tailwindcss from '@tailwindcss/vite';
@@ -6,21 +7,26 @@ import laravel from 'laravel-vite-plugin';
 import { bunny } from 'laravel-vite-plugin/fonts';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
+// Unit tests (Vitest) only cover frontend libs. The Laravel plugin refuses to
+// start a dev server in CI, so it is left out when Vitest loads this config.
+const laravelPlugin = () =>
+    laravel({
+        input: ['resources/css/app.css', 'resources/js/app.tsx'],
+        refresh: true,
+        fonts: [
+            // Inter: clear tabular figures for money; JetBrains Mono for codes and IBANs.
+            bunny('Inter', {
+                weights: [400, 500, 600, 700],
+            }),
+            bunny('JetBrains Mono', {
+                weights: [400, 500],
+            }),
+        ],
+    });
+
 export default defineConfig({
     plugins: lazyPlugins(() => [
-        laravel({
-            input: ['resources/css/app.css', 'resources/js/app.tsx'],
-            refresh: true,
-            fonts: [
-                // Inter: clear tabular figures for money; JetBrains Mono for codes and IBANs.
-                bunny('Inter', {
-                    weights: [400, 500, 600, 700],
-                }),
-                bunny('JetBrains Mono', {
-                    weights: [400, 500],
-                }),
-            ],
-        }),
+        ...(process.env.VITEST ? [] : [laravelPlugin()]),
         inertia(),
         react({ compiler: true }),
         tailwindcss(),
@@ -28,6 +34,11 @@ export default defineConfig({
             formVariants: true,
         }),
     ]),
+    resolve: {
+        alias: {
+            '@': fileURLToPath(new URL('./resources/js', import.meta.url)),
+        },
+    },
     server: {
         watch: {
             ignored: [
