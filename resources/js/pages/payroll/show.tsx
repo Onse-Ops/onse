@@ -970,33 +970,34 @@ function PayDialog({
                             )}
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="grid gap-4 sm:grid-cols-3">
-                        <Field
+                    <Field
+                        id="pay-account"
+                        label={t('Paid from')}
+                        error={errors.money_account_id}
+                    >
+                        <Combobox
                             id="pay-account"
-                            label={t('Paid from')}
-                            error={errors.money_account_id}
-                        >
-                            <Combobox
-                                id="pay-account"
-                                value={
-                                    form.data.money_account_id == null
-                                        ? ''
-                                        : String(form.data.money_account_id)
-                                }
-                                onChange={(v) => {
-                                    form.setData((d) => ({
-                                        ...d,
-                                        money_account_id: v,
-                                        wallet_transaction_id: '',
-                                    }));
-                                    setSelected({});
-                                }}
-                                options={accounts.map((a) => ({
-                                    value: String(a.id),
-                                    label: `${a.name} (${a.currency})`,
-                                }))}
-                            />
-                        </Field>
+                            value={
+                                form.data.money_account_id == null
+                                    ? ''
+                                    : String(form.data.money_account_id)
+                            }
+                            onChange={(v) => {
+                                form.setData((d) => ({
+                                    ...d,
+                                    money_account_id: v,
+                                    wallet_transaction_id: '',
+                                }));
+                                setSelected({});
+                            }}
+                            options={accounts.map((a) => ({
+                                value: String(a.id),
+                                label: a.name,
+                                hint: a.currency,
+                            }))}
+                        />
+                    </Field>
+                    <div className="grid gap-4 sm:grid-cols-2">
                         <Field
                             id="pay-date"
                             label={t('Date')}
@@ -1171,14 +1172,9 @@ function PayDialog({
                             >
                                 <option value="">{t('Do not match')}</option>
                                 {candidates.map((c) => (
+                                    // <option> may only hold text: a component here crashes the page.
                                     <option key={c.id} value={c.id}>
-                                        {formatDate(c.date, locale)} ·{' '}
-                                        <Money
-                                            value={c.amount}
-                                            currency={c.currency}
-                                        />{' '}
-                                        → {c.to.slice(0, 8)}…
-                                        {c.knownPayee ? ` ✓ ${t('payee')}` : ''}
+                                        {`${formatDate(c.date, locale)} · ${formatAmount(c.amount, c.currency, locale)} → ${c.to.slice(0, 8)}…${c.knownPayee ? ` ✓ ${t('payee')}` : ''}`}
                                     </option>
                                 ))}
                             </NativeSelect>

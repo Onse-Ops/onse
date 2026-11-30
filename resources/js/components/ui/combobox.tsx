@@ -104,7 +104,7 @@ export function Combobox({ id, value, onChange, options, placeholder, searchPlac
                             <Cmdk.Group key={group || '__all'} heading={group || undefined} className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-muted-foreground">
                                 {items.map((o) => (
                                     <Item key={o.value} value={`${o.label} ${o.hint ?? ''} ${o.value}`} onSelect={() => choose(o.value)} selected={o.value === value}>
-                                        <span className="truncate">{o.label}</span>
+                                        <span className="truncate" title={o.label}>{o.label}</span>
                                         {o.hint && <span className="ms-auto shrink-0 text-xs text-muted-foreground">{o.hint}</span>}
                                     </Item>
                                 ))}
