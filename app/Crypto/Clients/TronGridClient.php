@@ -25,6 +25,9 @@ final class TronGridClient implements ChainClient
 
     private const MAX_PAGES = 10;
 
+    /** @var array<string, array<string, mixed>> address => account, one lookup per sync for all its assets */
+    private array $accounts = [];
+
     public function transfers(Wallet $wallet, WalletToken $token): array
     {
         $since = $token->cursor ?? $wallet->sync_from->startOfDay()->getTimestampMs();
@@ -34,7 +37,7 @@ final class TronGridClient implements ChainClient
 
     public function balance(Wallet $wallet, WalletToken $token): string
     {
-        $account = $this->get("/v1/accounts/{$wallet->address}")['data'][0] ?? [];
+        $account = $this->accounts[$wallet->address] ??= (array) ($this->get("/v1/accounts/{$wallet->address}")['data'][0] ?? []);
 
         if ($token->isNative()) {
             return Units::fromBase((string) ($account['balance'] ?? 0), $token->decimals);
