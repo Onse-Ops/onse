@@ -100,6 +100,33 @@ class OperationsTest extends LedgerTestCase
         $this->assertEquals([$bank->glAccount->code => '1000', '4200' => '-1000'], $this->balances($entry));
     }
 
+    public function test_owner_money_books_to_the_balance_sheet_not_the_pnl(): void
+    {
+        $hold = $this->entity();
+        $bank = $this->moneyAccount($hold);
+        $in = fn (string $code, JournalType $type) => app(RecordCashflow::class)->handle($type, [
+            'entity_id' => $hold->id, 'date' => '2026-01-15', 'money_account_id' => $bank->id,
+            'category_id' => $this->account($hold, $code)->id, 'amount' => '500', 'description' => 'Owner money',
+        ], $this->user, post: true);
+
+        // Money in from owners: a contribution (equity) or a shareholder loan (liability).
+        $this->assertEquals([$bank->glAccount->code => '500', '3150' => '-500'], $this->balances($in('3150', JournalType::Income)));
+        $this->assertEquals([$bank->glAccount->code => '500', '2550' => '-500'], $this->balances($in('2550', JournalType::Income)));
+        // Money out to owners: repaying the loan, paying a dividend.
+        $this->assertEquals([$bank->glAccount->code => '-500', '2550' => '500'], $this->balances($in('2550', JournalType::Expense)));
+        $this->assertEquals([$bank->glAccount->code => '-500', '3300' => '500'], $this->balances($in('3300', JournalType::Expense)));
+
+        // Engine-only and P&L-of-the-other-side accounts stay refused.
+        foreach (['3200', '3900', '1990', '7100'] as $code) {
+            try {
+                $in($code, JournalType::Income);
+                $this->fail("{$code} must not be a category");
+            } catch (LedgerException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
     public function test_category_must_match_the_operation(): void
     {
         $hold = $this->entity();

@@ -16,16 +16,19 @@ final class ChartOfAccounts
      * Create any template accounts the entity is missing (idempotent; never
      * changes accounts that already exist).
      */
-    public static function ensureFor(Entity $entity): void
+    /**
+     * @param  list<string>|null  $only  limit to these template codes (null = the whole template)
+     */
+    public static function ensureFor(Entity $entity, ?array $only = null): void
     {
         // One audit entry for the installation, not one per account.
-        $created = activity()->withoutLogging(fn () => DB::transaction(function () use ($entity) {
+        $created = activity()->withoutLogging(fn () => DB::transaction(function () use ($entity, $only) {
             $count = 0;
             $existing = GlAccount::query()->where('entity_id', $entity->id)->pluck('id', 'code');
             $pnl = Schema::hasTable('pnl_lines') ? DB::table('pnl_lines')->pluck('id', 'code') : collect();
 
             foreach (config('chart_of_accounts') as $row) {
-                if ($existing->has($row['code'])) {
+                if ($existing->has($row['code']) || ($only !== null && ! in_array($row['code'], $only, true))) {
                     continue;
                 }
 

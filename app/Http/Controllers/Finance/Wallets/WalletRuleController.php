@@ -50,7 +50,7 @@ class WalletRuleController extends Controller
             'entities' => $entities,
             'categories' => GlAccount::query()
                 ->where(fn ($q) => $q->where(fn ($e) => $e->categories(AccountType::Expense))->orWhere(fn ($r) => $r->categories(AccountType::Revenue)))
-                ->whereIn('entity_id', $entities->pluck('id'))->orderBy('code')->get()
+                ->whereIn('entity_id', $entities->pluck('id'))->orderedForPicker()->get()
                 ->map(fn (GlAccount $a) => ['id' => $a->id, 'entityId' => $a->entity_id, 'label' => $a->label(), 'type' => $a->type->value])->values(),
             'counterparties' => Counterparty::query()->active()->orderBy('name')->get(['id', 'name']),
         ]);

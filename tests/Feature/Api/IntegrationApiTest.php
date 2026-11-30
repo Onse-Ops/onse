@@ -264,7 +264,8 @@ class IntegrationApiTest extends LedgerTestCase
 
         $rows = collect($this->apiGet($token, 'api.v1.pnl', ['entity' => 'HOLD', 'year' => 2026, 'month' => 11])->assertOk()->json('rows'))->keyBy('code');
         $this->assertSame('600', $rows['revenue']['actual']);
-        $this->apiGet($token, 'api.v1.categories', ['entity' => 'HOLD'])->assertOk()->assertJsonFragment(['code' => '6400', 'type' => 'expense']);
+        $this->apiGet($token, 'api.v1.categories', ['entity' => 'HOLD'])->assertOk()->assertJsonFragment(['code' => '6400', 'type' => 'expense'])
+            ->assertJsonFragment(['code' => '3150', 'type' => 'balance_sheet', 'account_type' => 'equity']);
     }
 
     public function test_a_failed_item_does_not_make_its_retry_a_duplicate(): void

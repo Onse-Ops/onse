@@ -250,8 +250,11 @@ function RuleDialog({
         is_active: rule?.isActive ?? true,
     });
     const wanted = form.data.action === 'income' ? 'revenue' : 'expense';
+    // The other P&L side is excluded; balance-sheet accounts fit both.
+    const unwanted = wanted === 'revenue' ? 'expense' : 'revenue';
     const options = categories.filter(
-        (c) => String(c.entityId) === form.data.entity_id && c.type === wanted,
+        (c) =>
+            String(c.entityId) === form.data.entity_id && c.type !== unwanted,
     );
 
     const submit = (e: FormEvent) => {

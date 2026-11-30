@@ -32,6 +32,9 @@ use Spatie\Activitylog\Support\LogOptions;
  */
 class GlAccount extends Model
 {
+    /** System accounts only the engine posts to (never offered as a category). */
+    public const ENGINE_ONLY_KEYS = ['fx_gain_loss', 'crypto_revaluation', 'opening_balance', 'suspense', 'retained_earnings'];
+
     use LogsActivity;
 
     protected $fillable = [
@@ -97,20 +100,35 @@ class GlAccount extends Model
     }
 
     /**
-     * Expense or revenue accounts usable as categories on the simple forms.
+     * Accounts a simple money-in / money-out entry may book against: the P&L
+     * accounts of that side (revenue for income, expense for expenses) plus
+     * balance-sheet accounts (owner contributions, shareholder loans,
+     * dividends, prepayments…), which move money without being profit or cost.
+     * Money accounts, intercompany accounts and engine-owned system accounts
+     * are never offered.
      *
      * @param  Builder<GlAccount>  $query
      */
     public function scopeCategories(Builder $query, AccountType $type): void
     {
-        $query->where('type', $type)
+        $query->whereIn('type', [$type, AccountType::Asset, AccountType::Liability, AccountType::Equity])
             ->where('is_postable', true)
             ->where('is_active', true)
             ->whereNull('counterpart_entity_id')
             ->whereDoesntHave('moneyAccount')
             // `NOT IN` alone would also drop NULL keys (SQL three-valued logic).
             ->where(fn (Builder $q) => $q->whereNull('system_key')
-                ->orWhereNotIn('system_key', ['fx_gain_loss', 'crypto_revaluation', 'opening_balance', 'suspense']));
+                ->orWhereNotIn('system_key', self::ENGINE_ONLY_KEYS));
+    }
+
+    /**
+     * Ordered for pickers: the P&L side first, then the balance sheet.
+     *
+     * @param  Builder<GlAccount>  $query
+     */
+    public function scopeOrderedForPicker(Builder $query): void
+    {
+        $query->orderByRaw("case when type in ('revenue', 'expense') then 0 else 1 end")->orderBy('code');
     }
 
     public function label(): string

@@ -45,7 +45,7 @@ Returns the token's integration name, abilities, entities and expiry. Useful as 
 
 ### `GET /api/v1/entities` · `GET /api/v1/accounts?entity=` · `GET /api/v1/categories?entity=`
 
-Return entities, money accounts (with id, currency and IBAN/identifier), and the expense and income categories of one entity.
+Return entities, money accounts (with id, currency and IBAN/identifier), and the categories of one entity. Each category has `type`: `expense`, `income`, or `balance_sheet` (owner contributions, shareholder loans, dividends, prepayments…), which can be used for money in or out and never counts as profit or cost.
 
 ### `GET /api/v1/balances?entity=&date=`
 

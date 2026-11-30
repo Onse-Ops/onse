@@ -59,13 +59,22 @@ class ReadController extends ApiController
     {
         $request->validate(['entity' => ['required']]);
         $entity = Resolve::entity($this->actor($request), $request->input('entity'), Permission::FinanceView);
-        $rows = [];
-        foreach ([[AccountType::Expense, 'expense'], [AccountType::Revenue, 'income']] as [$type, $label]) {
-            GlAccount::query()->categories($type)->where('entity_id', $entity->id)->orderBy('code')->get(['id', 'code', 'name'])
-                ->each(function (GlAccount $a) use (&$rows, $label) {
-                    $rows[] = ['id' => $a->id, 'code' => $a->code, 'name' => $a->name, 'type' => $label];
-                });
-        }
+        // Each account once: `use` says which side of a transaction it fits
+        // (balance-sheet accounts such as owner contributions fit both).
+        $rows = GlAccount::query()->where('entity_id', $entity->id)
+            ->where(fn ($q) => $q->where(fn ($e) => $e->categories(AccountType::Expense))->orWhere(fn ($r) => $r->categories(AccountType::Revenue)))
+            ->orderedForPicker()->get(['id', 'code', 'name', 'type'])
+            ->map(fn (GlAccount $a) => [
+                'id' => $a->id,
+                'code' => $a->code,
+                'name' => $a->name,
+                'type' => match ($a->type) {
+                    AccountType::Expense => 'expense',
+                    AccountType::Revenue => 'income',
+                    default => 'balance_sheet',
+                },
+                'account_type' => $a->type->value,
+            ])->values();
 
         return response()->json(['entity' => $entity->code, 'data' => $rows]);
     }

@@ -66,11 +66,22 @@ export function MoneyAccountPicker({
     );
 }
 
+/**
+ * Income/expense categories plus balance-sheet accounts (owner money, loans,
+ * dividends…), grouped by kind when the server sends each account's `type`.
+ */
 export function CategoryPicker({
     categories,
     ...props
-}: Common & { categories: { id: number; label: string }[] }) {
+}: Common & { categories: { id: number; label: string; type?: string }[] }) {
     const { t } = useTrans();
+    const groups: Record<string, string> = {
+        revenue: t('Income'),
+        expense: t('Expenses'),
+        equity: t('Owners and equity'),
+        liability: t('Loans and liabilities'),
+        asset: t('Assets and receivables'),
+    };
 
     return (
         <Combobox
@@ -79,6 +90,7 @@ export function CategoryPicker({
             options={categories.map((c) => ({
                 value: String(c.id),
                 label: c.label,
+                group: c.type ? groups[c.type] : undefined,
             }))}
         />
     );

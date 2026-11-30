@@ -80,12 +80,12 @@ final class FinanceContext
 
     /**
      * @param  list<int>  $entityIds
-     * @return list<array{id: int, entityId: int, label: string}>
+     * @return list<array{id: int, entityId: int, label: string, type: string}>
      */
     private static function categories(array $entityIds, AccountType $type): array
     {
-        return array_values(GlAccount::query()->categories($type)->whereIn('entity_id', $entityIds)->orderBy('code')->get()
-            ->map(fn (GlAccount $a) => ['id' => $a->id, 'entityId' => $a->entity_id, 'label' => $a->label()])
+        return array_values(GlAccount::query()->categories($type)->whereIn('entity_id', $entityIds)->orderedForPicker()->get()
+            ->map(fn (GlAccount $a) => ['id' => $a->id, 'entityId' => $a->entity_id, 'label' => $a->label(), 'type' => $a->type->value])
             ->all());
     }
 }

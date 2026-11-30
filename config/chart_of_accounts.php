@@ -31,11 +31,14 @@ return [
     ['code' => '2300', 'name' => 'Taxes payable', 'type' => 'liability', 'parent' => '2000', 'key' => 'taxes_payable'],
     ['code' => '2400', 'name' => 'Intercompany payables', 'type' => 'liability', 'parent' => '2000', 'postable' => false, 'key' => 'ic_payables'],
     ['code' => '2500', 'name' => 'Loans payable', 'type' => 'liability', 'parent' => '2000'],
+    ['code' => '2550', 'name' => 'Loans from shareholders', 'type' => 'liability', 'parent' => '2000'],
     ['code' => '2900', 'name' => 'Other liabilities', 'type' => 'liability', 'parent' => '2000'],
 
     ['code' => '3000', 'name' => 'Equity', 'type' => 'equity', 'postable' => false],
     ['code' => '3100', 'name' => 'Share capital', 'type' => 'equity', 'parent' => '3000'],
+    ['code' => '3150', 'name' => 'Owner contributions', 'type' => 'equity', 'parent' => '3000'],
     ['code' => '3200', 'name' => 'Retained earnings', 'type' => 'equity', 'parent' => '3000', 'key' => 'retained_earnings'],
+    ['code' => '3300', 'name' => 'Dividends and distributions', 'type' => 'equity', 'parent' => '3000'],
     ['code' => '3900', 'name' => 'Opening balance equity', 'type' => 'equity', 'parent' => '3000', 'key' => 'opening_balance'],
 
     ['code' => '4000', 'name' => 'Revenue', 'type' => 'revenue', 'postable' => false],
