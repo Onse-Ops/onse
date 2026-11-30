@@ -77,6 +77,32 @@ class AddressAndClientsTest extends LedgerTestCase
         $this->assertSame('750', $client->balance($wallet, $wallet->tokens()->where('token', 'USDT')->first()));
     }
 
+    public function test_etherscan_token_transfers_without_log_index_stay_distinct(): void
+    {
+        config(['crypto.providers.etherscan.key' => 'test']);
+        $wallet = app(CreateWallet::class)->handle($this->entity(), 'ethereum', '0x1111111111111111111111111111111111111111', 'W', 'self', CarbonImmutable::parse('2026-01-01'), ['USDT'], null);
+        $w = '0x1111111111111111111111111111111111111111';
+        $row = ['hash' => '0xAAA', 'blockNumber' => '19000010', 'timeStamp' => '1768000000', 'from' => $w, 'to' => '0x9999999999999999999999999999999999999999', 'value' => '250000000'];
+
+        Http::fake(function ($request) use ($row) {
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $q);
+
+            return Http::response(['status' => '1', 'message' => 'OK', 'result' => match ($q['action'] ?? '') {
+                'getblocknobytime' => '19000000',
+                // Two identical transfers in one transaction, no logIndex field.
+                'tokentx' => [$row, $row, [...$row, 'value' => '1000000']],
+                default => [],
+            }]);
+        });
+
+        $usdt = $wallet->tokens()->where('token', 'USDT')->first();
+        $first = app(EtherscanClient::class)->transfers($wallet, $usdt);
+        $again = app(EtherscanClient::class)->transfers($wallet, $usdt);
+
+        $this->assertCount(3, array_unique(array_map(fn ($t) => $t->logIndex, $first)));
+        $this->assertSame(array_map(fn ($t) => $t->logIndex, $first), array_map(fn ($t) => $t->logIndex, $again)); // stable across syncs
+    }
+
     public function test_etherscan_errors_are_reported(): void
     {
         $wallet = app(CreateWallet::class)->handle($this->entity(), 'base', '0x1111111111111111111111111111111111111111', 'W', 'self', CarbonImmutable::parse('2026-01-01'), [], null);

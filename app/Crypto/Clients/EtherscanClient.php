@@ -44,10 +44,11 @@ final class EtherscanClient implements ChainClient
         }
 
         $out = [];
+        $seen = [];
         foreach ($this->pages($wallet, ['action' => 'tokentx', 'contractaddress' => $token->contract_address, 'startblock' => $start]) as $row) {
             $out[] = new Transfer(
                 hash: strtolower($row['hash']),
-                logIndex: (int) $row['logIndex'],
+                logIndex: $this->tokenLogIndex($row, $seen),
                 block: (int) $row['blockNumber'],
                 at: CarbonImmutable::createFromTimestampUTC((int) $row['timeStamp']),
                 from: strtolower($row['from']),
@@ -130,6 +131,29 @@ final class EtherscanClient implements ChainClient
         }
 
         return $out;
+    }
+
+    /**
+     * Position of a token transfer in its transaction. Etherscan's tokentx
+     * does not always return `logIndex`; without it, derive a stable index
+     * from the transfer itself (and its occurrence, so identical transfers
+     * in one transaction stay apart). A transaction is always returned whole
+     * (paging is by block), so the same transfer gets the same index on
+     * every sync.
+     *
+     * @param  array<string, mixed>  $row
+     * @param  array<string, int>  $seen
+     */
+    private function tokenLogIndex(array $row, array &$seen): int
+    {
+        if (is_numeric($row['logIndex'] ?? null)) {
+            return (int) $row['logIndex'];
+        }
+
+        $key = strtolower((string) $row['hash']).'|'.strtolower((string) ($row['from'] ?? '')).'|'.strtolower((string) ($row['to'] ?? '')).'|'.($row['value'] ?? '');
+        $n = $seen[$key] = ($seen[$key] ?? 0) + 1;
+
+        return 1_000_000_000 + (crc32($key.'|'.$n) % 1_000_000_000);
     }
 
     /**
