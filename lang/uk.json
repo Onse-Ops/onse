@@ -1511,7 +1511,7 @@
     "This mapping already exists.": "Таке зіставлення вже існує.",
     "This month": "Цей місяць",
     "This month still has drafts; they cannot be posted with this date once it is closed.": "У цьому місяці є чернетки; після закриття їх не можна буде провести цією датою.",
-    "This overlaps another pay period. End the current one first.": "Це перетинається з іншим періодом оплати. Спершу завершіть поточний.",
+    "This overlaps another :currency pay period. End the current one first.": "Це перетинається з іншим періодом оплати в :currency. Спершу завершіть поточний.",
     "This password reset link will expire in :count minutes.": "Термін дії цього посилання для скидання пароля закінчується через :count хвилин.",
     "This pay is used in the payroll for :months, which is waiting for approval. Return that payroll to draft (or reopen it) first.": "Цю оплату використано в зарплаті за :months, яка чекає на погодження. Спершу поверніть цю зарплату в чернетку (або відкрийте її знову).",
     "This pay was used in approved payroll (:months). Set an end date and add the new pay instead of changing it.": "Цю оплату використано в погодженій зарплаті (:months). Встановіть дату завершення й додайте нову оплату замість зміни.",

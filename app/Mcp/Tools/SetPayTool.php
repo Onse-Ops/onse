@@ -16,7 +16,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('set-pay')]
-#[Description('Record pay changes (raises, new contracts) for people already engaged by an entity. Set end_current to close the current pay the day before the new one starts.')]
+#[Description('Record pay changes (raises, new contracts) for people already engaged by an entity. Set end_current to close the current pay in the same currency the day before the new one starts. Split pay (part in one currency, part in another) is one pay record per currency.')]
 class SetPayTool extends BatchTool
 {
     protected function item(array $item, User $user, Request $request): array
@@ -37,7 +37,9 @@ class SetPayTool extends BatchTool
             $until = CarbonImmutable::parse($from)->subDay()->toDateString();
             // One by one through the model, so each change is in the audit log;
             // same rule as the pay form: not into a month payroll used it for.
+            $currency = mb_strtoupper(trim((string) ($item['currency'] ?? $item['currency_code'] ?? '')));
             $engagement->compensations()->getQuery()->reorder()->whereNull('effective_to')->whereDate('effective_from', '<', $from)
+                ->when($currency !== '', fn ($q) => $q->where('currency_code', $currency))
                 ->get()->each(function (Compensation $c) use ($until) {
                     CompensationUsage::assertUpdatable($c, [
                         'amount' => $c->amount, 'currency_code' => $c->currency_code, 'period' => $c->period->value, 'is_gross' => $c->is_gross,
@@ -62,7 +64,7 @@ class SetPayTool extends BatchTool
             'payout_method' => $schema->string()->enum(['bank', 'crypto']),
             'effective_from' => $schema->string()->description('YYYY-MM-DD')->required(),
             'effective_to' => $schema->string(),
-            'end_current' => $schema->boolean()->description('End the open pay record the day before.'),
+            'end_current' => $schema->boolean()->description('End the open pay record in the same currency the day before.'),
             'notes' => $schema->string(),
         ];
     }

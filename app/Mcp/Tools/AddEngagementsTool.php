@@ -122,9 +122,9 @@ class AddEngagementsTool extends BatchTool
         }
 
         $to = $data['effective_to'] ?? '9999-12-31';
-        if ($engagement->compensations()->getQuery()->reorder()->whereDate('effective_from', '<=', $to)
+        if ($engagement->compensations()->getQuery()->reorder()->where('currency_code', $data['currency_code'])->whereDate('effective_from', '<=', $to)
             ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', $data['effective_from']))->exists()) {
-            throw ValidationException::withMessages(['pay.effective_from' => __('This overlaps another pay period. End the current one first.')]);
+            throw ValidationException::withMessages(['pay.effective_from' => __('This overlaps another :currency pay period. End the current one first.', ['currency' => $data['currency_code']])]);
         }
 
         return $engagement->compensations()->create([...$data, 'created_by' => $user->id]);

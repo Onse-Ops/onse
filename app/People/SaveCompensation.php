@@ -41,15 +41,18 @@ final class SaveCompensation
             CompensationUsage::lock($engagement->id);
             $compensation?->refresh();
 
-            // One pay record at a time: periods of an engagement may not overlap.
+            // One pay record per currency at a time: split pay (part USDT,
+            // part RUB) is one record per currency, each paid on its own
+            // payroll line; periods in the same currency may not overlap.
             $to = $data['effective_to'] ?? '9999-12-31';
             $overlap = $engagement->compensations()->getQuery()->reorder()
                 ->when($compensation, fn ($q) => $q->whereKeyNot($compensation->id))
+                ->where('currency_code', $data['currency_code'])
                 ->whereDate('effective_from', '<=', $to)
                 ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', $data['effective_from']))
                 ->exists();
             if ($overlap) {
-                throw ValidationException::withMessages(['effective_from' => __('This overlaps another pay period. End the current one first.')]);
+                throw ValidationException::withMessages(['effective_from' => __('This overlaps another :currency pay period. End the current one first.', ['currency' => $data['currency_code']])]);
             }
 
             if ($compensation === null) {

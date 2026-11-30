@@ -93,6 +93,26 @@ class PayrollTest extends LedgerTestCase
         $this->post(route('payroll.store'), ['entity_id' => $this->entity->id, 'month' => '2026-11'])->assertSessionHasErrors('period');
     }
 
+    public function test_split_pay_in_two_currencies_gives_one_line_per_currency(): void
+    {
+        $engagement = $this->engage($this->jane, '2026-10-01');
+        $this->actingAs($this->owner());
+        $store = fn (string $amount, string $currency) => $this->post(route('compensations.store', $engagement), [
+            'amount' => $amount, 'currency_code' => $currency, 'period' => 'monthly', 'is_gross' => true,
+            'payout_method' => $currency === 'USDT' ? 'crypto' : 'bank', 'effective_from' => '2026-10-01',
+        ]);
+
+        $store('2000', 'USDT')->assertSessionHasNoErrors();
+        $store('300000', 'RUB')->assertSessionHasNoErrors();      // the other part of the same pay
+        $store('2500', 'USDT')->assertSessionHasErrors('effective_from'); // same currency still may not overlap
+
+        $run = $this->draft('2026-10');
+        $lines = $run->lines()->orderBy('currency_code')->get();
+        $this->assertSame(['RUB', 'USDT'], $lines->pluck('currency_code')->all());
+        $this->assertSame(['300000', '2000'], $lines->map(fn (PayrollLine $l) => (string) BigDecimal::of($l->base)->strippedOfTrailingZeros())->all());
+        $this->assertSame(['bank', 'crypto'], $lines->pluck('payout_method')->all());
+    }
+
     public function test_approval_posts_the_accrual_and_locks_the_run(): void
     {
         $this->pay($this->engage($this->jane), '4000');
