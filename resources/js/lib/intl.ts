@@ -45,11 +45,19 @@ export function formatDate(
         return '—';
     }
 
-    // Date-only strings: format in UTC so the day never shifts.
+    // Formats the calendar day in UTC so it never shifts. Accepts a date
+    // ("2026-11-05") or a timestamp ("2026-11-05T12:00:00+00:00", its day
+    // as written); anything unparsable is shown as is instead of throwing.
+    const day = /^\d{4}-\d{2}-\d{2}/.exec(iso)?.[0];
+    const date = day ? new Date(`${day}T00:00:00Z`) : new Date(Number.NaN);
+    if (Number.isNaN(date.getTime())) {
+        return iso;
+    }
+
     return new Intl.DateTimeFormat(tag(locale), {
         dateStyle: 'medium',
         timeZone: 'UTC',
-    }).format(new Date(`${iso}T00:00:00Z`));
+    }).format(date);
 }
 
 export function monthName(month: number, locale: string): string {
