@@ -141,6 +141,7 @@ Route::middleware(['auth'])->group(function () {
         Route::put('wallets/rules/{rule}', [WalletRuleController::class, 'update'])->name('wallets.rules.update');
         Route::delete('wallets/rules/{rule}', [WalletRuleController::class, 'destroy'])->name('wallets.rules.destroy');
         Route::resource('wallets', WalletController::class)->except(['show', 'destroy']);
+        Route::post('wallets/{wallet}/move', [WalletController::class, 'move'])->name('wallets.move');
         Route::post('wallets/{wallet}/sync', [WalletController::class, 'sync'])->middleware('throttle:10,1')->name('wallets.sync');
         Route::post('wallets/{wallet}/tokens/{token}/opening', [WalletController::class, 'bookOpening'])->name('wallets.opening');
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Finance\Wallets;
 
 use App\Crypto\ChainClients;
 use App\Crypto\CreateWallet;
+use App\Crypto\MoveWallet;
 use App\Crypto\SyncWallet;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
@@ -130,7 +131,7 @@ class WalletController extends Controller
         return to_route('finance.wallets.index', ['highlight' => $wallet->id]);
     }
 
-    public function edit(Request $request, Wallet $wallet): Response
+    public function edit(Request $request, Wallet $wallet, MoveWallet $move): Response
     {
         Gate::authorize(Permission::WalletsManage->value, $wallet->entity_id);
 
@@ -147,8 +148,28 @@ class WalletController extends Controller
                 'tokens' => $wallet->tokens()->pluck('token'),
             ],
             'defaults' => ['entityId' => $wallet->entity_id, 'syncFrom' => $wallet->sync_from->toDateString()],
+            'moveBlocker' => $move->blocker($wallet),
             ...$this->formOptions($request->user()),
         ]);
+    }
+
+    /** Move a wallet added under the wrong entity (only before anything is booked). */
+    public function move(Request $request, Wallet $wallet, MoveWallet $move): RedirectResponse
+    {
+        Gate::authorize(Permission::WalletsManage->value, $wallet->entity_id);
+        $data = $request->validate(['entity_id' => ['required', 'integer', 'exists:entities,id']]);
+        $target = Entity::query()->whereKey($data['entity_id'])->firstOrFail();
+        Gate::authorize(Permission::WalletsManage->value, $target);
+
+        try {
+            $move->handle($wallet, $target, $request->user());
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Wallet moved to :entity.', ['entity' => $target->code])]);
+
+        return to_route('finance.wallets.index', ['highlight' => $wallet->id]);
     }
 
     public function update(Request $request, Wallet $wallet, CreateWallet $create): RedirectResponse

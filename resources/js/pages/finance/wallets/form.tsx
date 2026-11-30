@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
+import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -42,6 +43,8 @@ type Props = {
     defaults: { entityId: number | null; syncFrom: string };
     entities: { id: number; code: string; name: string }[];
     chains: Chain[];
+    /** Edit only: why the wallet can't change entity, or null when it can. */
+    moveBlocker?: string | null;
 };
 
 export default function WalletForm({
@@ -49,6 +52,7 @@ export default function WalletForm({
     defaults,
     entities,
     chains,
+    moveBlocker,
 }: Props) {
     const { t } = useTrans();
     const form = useForm({
@@ -277,7 +281,96 @@ export default function WalletForm({
                     </Button>
                 </div>
             </form>
+            {wallet && (
+                <MoveWallet
+                    wallet={wallet}
+                    entities={entities}
+                    blocker={moveBlocker ?? null}
+                />
+            )}
         </>
+    );
+}
+
+/** Fix a wallet added under the wrong entity, before anything is booked. */
+function MoveWallet({
+    wallet,
+    entities,
+    blocker,
+}: {
+    wallet: { id: number; entityId: number; label: string };
+    entities: Props['entities'];
+    blocker: string | null;
+}) {
+    const { t } = useTrans();
+    const form = useForm({ entity_id: '' });
+    const targets = entities.filter((e) => e.id !== wallet.entityId);
+    const target = targets.find((e) => String(e.id) === form.data.entity_id);
+
+    if (targets.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="flex max-w-3xl flex-col gap-3 px-4 pb-6">
+            <Card>
+                <CardContent className="grid gap-4 pt-6">
+                    <div className="grid gap-1">
+                        <h2 className="font-medium">
+                            {t('Move to another entity')}
+                        </h2>
+                        <p className="text-sm text-pretty text-muted-foreground">
+                            {t(
+                                'For a wallet added under the wrong entity. Its imported transfers move with it; this works only while nothing of it is booked.',
+                            )}
+                        </p>
+                    </div>
+                    {blocker ? (
+                        <p className="text-sm text-muted-foreground">
+                            {blocker}
+                        </p>
+                    ) : (
+                        <div className="flex flex-wrap items-end gap-2">
+                            <div className="grid min-w-64 flex-1 gap-2">
+                                <Label htmlFor="move_entity_id">
+                                    {t('New entity')}
+                                </Label>
+                                <Combobox
+                                    id="move_entity_id"
+                                    value={form.data.entity_id}
+                                    onChange={(v) =>
+                                        form.setData('entity_id', v)
+                                    }
+                                    options={targets.map((e) => ({
+                                        value: String(e.id),
+                                        label: e.name,
+                                        hint: e.code,
+                                    }))}
+                                />
+                            </div>
+                            <ConfirmButton
+                                variant="outline"
+                                tone="positive"
+                                title={t('Move :wallet to :entity?', {
+                                    wallet: wallet.label,
+                                    entity: target?.name ?? '',
+                                })}
+                                description={t(
+                                    'The wallet, its asset accounts and its imported transfers move to the new entity.',
+                                )}
+                                confirmLabel={t('Move wallet')}
+                                onConfirm={() =>
+                                    form.post(wallets.move.url(wallet.id))
+                                }
+                            >
+                                {t('Move wallet')}
+                            </ConfirmButton>
+                        </div>
+                    )}
+                    <InputError message={form.errors.entity_id} />
+                </CardContent>
+            </Card>
+        </div>
     );
 }
 
