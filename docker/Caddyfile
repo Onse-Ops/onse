@@ -11,7 +11,9 @@
 
 	header {
 		X-Content-Type-Options nosniff
-		X-Frame-Options DENY
+		# Default only (`?`): a response may allow same-origin framing itself
+		# (the sandboxed agreement preview does).
+		?X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}

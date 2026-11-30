@@ -319,7 +319,9 @@ class AgreementController extends Controller
         }
 
         return response(view('agreements.document', ['agreement' => $agreement, 'signers' => collect(), 'certificate' => false])->render(), 200, [
-            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+            // Framed by the agreement page itself (sandboxed iframe), nowhere else.
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'",
+            'X-Frame-Options' => 'SAMEORIGIN',
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

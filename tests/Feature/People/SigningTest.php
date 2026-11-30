@@ -255,9 +255,11 @@ class SigningTest extends TestCase
         $this->actingAs($user)->get(route('people.agreements.show', $agreement))->assertOk()->assertInertia(fn ($p) => $p->where('canManage', false)->where('agreement.events', []));
         $this->actingAs($user)->get(route('people.agreements.download', $agreement))->assertOk();
 
-        // Preview is sandboxed by CSP.
+        // Preview is sandboxed by CSP and may be framed by the app only (the
+        // proxy's default X-Frame-Options DENY would blank the preview).
         $this->actingAs($this->owner())->get(route('people.agreements.preview', $this->draft(['title' => 'Second'])))
-            ->assertHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'")
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN');
     }
 
     public function test_signature_events_are_append_only(): void
