@@ -53,7 +53,7 @@ class WalletController extends Controller
 
         $accounts = collect($wallets->flatMap(fn (Wallet $w) => $w->tokens->map(fn (WalletToken $t) => $t->moneyAccount))->values()->all());
         $sums = $balances->forAccounts($accounts, CarbonImmutable::today(), $reporting);
-        $inbox = $this->pendingNet($wallets->flatMap(fn (Wallet $w) => $w->tokens)->values()->all());
+        $inbox = $this->pendingNet(array_values($wallets->flatMap(fn (Wallet $w) => $w->tokens)->all()));
 
         return Inertia::render('finance/wallets/index', [
             'wallets' => $wallets->map(fn (Wallet $w) => [
