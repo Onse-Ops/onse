@@ -1057,58 +1057,60 @@ function PayDialog({
                                     </label>
                                     {s && (
                                         <>
-                                            <Input
-                                                aria-label={t(
-                                                    'Paid (:currency)',
-                                                    {
-                                                        currency:
-                                                            account?.currency ??
-                                                            '',
-                                                    },
-                                                )}
-                                                inputMode="decimal"
-                                                placeholder={account?.currency}
-                                                value={s.paid}
-                                                onChange={(e) =>
-                                                    setSelected((x) => ({
-                                                        ...x,
-                                                        [l.id]: {
-                                                            ...s,
-                                                            paid: e.target
-                                                                .value,
-                                                            settled:
-                                                                sameCurrency
-                                                                    ? e.target
-                                                                          .value
-                                                                    : s.settled,
-                                                        },
-                                                    }))
-                                                }
-                                            />
-                                            {!sameCurrency ? (
+                                            <label className="grid gap-1 text-xs text-muted-foreground">
+                                                {t('Paid (:currency)', {
+                                                    currency:
+                                                        account?.currency ?? '',
+                                                })}
                                                 <Input
-                                                    aria-label={t(
-                                                        'Settles (:currency)',
-                                                        {
-                                                            currency:
-                                                                l.currency,
-                                                        },
-                                                    )}
                                                     inputMode="decimal"
-                                                    placeholder={l.currency}
-                                                    value={s.settled}
+                                                    placeholder={
+                                                        account?.currency
+                                                    }
+                                                    value={s.paid}
                                                     onChange={(e) =>
                                                         setSelected((x) => ({
                                                             ...x,
                                                             [l.id]: {
                                                                 ...s,
+                                                                paid: e.target
+                                                                    .value,
                                                                 settled:
-                                                                    e.target
-                                                                        .value,
+                                                                    sameCurrency
+                                                                        ? e
+                                                                              .target
+                                                                              .value
+                                                                        : s.settled,
                                                             },
                                                         }))
                                                     }
                                                 />
+                                            </label>
+                                            {!sameCurrency ? (
+                                                <label className="grid gap-1 text-xs text-muted-foreground">
+                                                    {t('Settles (:currency)', {
+                                                        currency: l.currency,
+                                                    })}
+                                                    <Input
+                                                        inputMode="decimal"
+                                                        placeholder={l.currency}
+                                                        value={s.settled}
+                                                        onChange={(e) =>
+                                                            setSelected(
+                                                                (x) => ({
+                                                                    ...x,
+                                                                    [l.id]: {
+                                                                        ...s,
+                                                                        settled:
+                                                                            e
+                                                                                .target
+                                                                                .value,
+                                                                    },
+                                                                }),
+                                                            )
+                                                        }
+                                                    />
+                                                </label>
                                             ) : (
                                                 <span />
                                             )}
@@ -1163,12 +1165,36 @@ function PayDialog({
                             <NativeSelect
                                 id="pay-tx"
                                 value={form.data.wallet_transaction_id}
-                                onChange={(e) =>
+                                onChange={(e) => {
                                     form.setData(
                                         'wallet_transaction_id',
                                         e.target.value,
-                                    )
-                                }
+                                    );
+                                    // One person ticked: the transfer is what they were paid.
+                                    const tx = candidates.find(
+                                        (c) => String(c.id) === e.target.value,
+                                    );
+                                    const ticked = Object.entries(
+                                        selected,
+                                    ).filter(([, v]) => v);
+                                    if (tx && ticked.length === 1) {
+                                        const [id, v] = ticked[0];
+                                        const line = open_lines.find(
+                                            (l) => l.id === Number(id),
+                                        );
+                                        setSelected((x) => ({
+                                            ...x,
+                                            [id]: {
+                                                paid: tx.amount,
+                                                settled:
+                                                    line?.currency ===
+                                                    account?.currency
+                                                        ? tx.amount
+                                                        : v!.settled,
+                                            },
+                                        }));
+                                    }
+                                }}
                             >
                                 <option value="">{t('Do not match')}</option>
                                 {candidates.map((c) => (
