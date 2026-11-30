@@ -7,6 +7,7 @@ use App\Models\BankImportRow;
 use App\Models\JournalEntry;
 use App\Models\RecurringTemplate;
 use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Testing\TestResponse;
 
@@ -72,6 +73,7 @@ class BankImportAndRecurringTest extends LedgerTestCase
 
     public function test_recurring_templates_draft_on_schedule(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 12:00'));
         $entity = $this->entity();
         $bank = $this->moneyAccount($entity);
         $this->actingAs($this->owner());
@@ -80,7 +82,7 @@ class BankImportAndRecurringTest extends LedgerTestCase
             'amount' => '900', 'description' => 'Office rent', 'every_months' => 1, 'next_date' => '2026-09-30',
         ])->assertSessionHasNoErrors();
 
-        $this->artisan('recurring:run')->assertSuccessful(); // today 2026-11-27: Sep 30, Oct 30 due
+        $this->artisan('recurring:run')->assertSuccessful(); // Sep 30 and Oct 30 are due
 
         $this->assertSame(2, JournalEntry::query()->where('description', 'Office rent')->count());
         $this->assertFalse(JournalEntry::query()->first()->isPosted());
