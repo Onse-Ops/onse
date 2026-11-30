@@ -1,0 +1,25 @@
+<?php
+
+use Illuminate\Support\Facades\Schedule;
+
+// ECB publishes around 16:00 CET; NBU sets the next day's rate in the
+// afternoon. Crypto is fetched with them (one daily close).
+Schedule::command('fx:fetch')->dailyAt('17:30')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
+
+// Nightly ledger integrity check (logs CRITICAL on failure → Sentry).
+Schedule::command('ledger:verify')->dailyAt('03:00')->withoutOverlapping()->onOneServer();
+
+// Wallet sync (PRD §6.3): queue one job per active wallet.
+Schedule::command('wallets:sync')->cron('*/'.max(5, (int) config('crypto.sync_every_minutes')).' * * * *')->withoutOverlapping()->onOneServer();
+
+// Signature reminders and contract expiry warnings (PRD §7.2–7.3).
+// Draft this month's payroll for every entity with pay on the 20th (PRD §7.5).
+Schedule::command('payroll:draft')->monthlyOn(20, '06:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
+
+// Budget overrun alerts (PRD §8.3).
+Schedule::command('pnl:alerts')->dailyAt('08:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
+
+// Recurring expenses/income → drafts (PRD §5.4).
+Schedule::command('recurring:run')->dailyAt('06:30')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
+
+Schedule::command('agreements:reminders')->dailyAt('09:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();

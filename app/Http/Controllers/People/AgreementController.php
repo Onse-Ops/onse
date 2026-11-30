@@ -1,0 +1,557 @@
+<?php
+
+namespace App\Http\Controllers\People;
+
+use App\Enums\AgreementStatus;
+use App\Enums\AgreementType;
+use App\Enums\Permission;
+use App\Http\Controllers\Controller;
+use App\Ledger\LedgerException;
+use App\Models\Agreement;
+use App\Models\AgreementSigner;
+use App\Models\AgreementTemplate;
+use App\Models\Compensation;
+use App\Models\Engagement;
+use App\Models\Entity;
+use App\Models\EntityOfficer;
+use App\Models\Person;
+use App\Models\SignatureEvent;
+use App\Models\User;
+use App\People\AgreementDocuments;
+use App\People\AgreementRenderer;
+use App\People\PeopleAccess;
+use App\People\Signing;
+use App\Support\CurrentEntity;
+use Brick\Math\BigDecimal;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class AgreementController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->access()->canAnywhere(Permission::AgreementsManage), 403);
+
+        $ids = $user->access()->entityIdsWith(Permission::AgreementsManage);
+        $current = CurrentEntity::get($request);
+        $status = AgreementStatus::tryFrom((string) $request->query('status'));
+
+        return Inertia::render('people/agreements/index', [
+            'agreements' => Agreement::query()->with(['person:id,legal_name,preferred_name', 'entity:id,code', 'signers'])
+                ->when($ids !== null, fn ($q) => $q->whereIn('entity_id', $ids))
+                ->when($current && $user->can(Permission::AgreementsManage->value, $current), fn ($q) => $q->where('entity_id', $current->id))
+                ->when($status, fn ($q, $s) => $q->where('status', $s))
+                ->orderByDesc('updated_at')
+                ->paginate(30)->withQueryString()
+                ->through(fn (Agreement $a) => [
+                    'id' => $a->id,
+                    'title' => $a->title,
+                    'type' => $a->type->label(),
+                    'person' => ['id' => $a->person_id, 'name' => $a->person->displayName()],
+                    'entity' => $a->entity->code,
+                    'status' => $a->status->value,
+                    'statusLabel' => $a->status->label(),
+                    'signed' => $a->signers->where('status', 'signed')->count(),
+                    'signers' => $a->signers->count(),
+                    'expiryDate' => $a->expiry_date?->toDateString(),
+                ]),
+            'filters' => ['status' => $status?->value],
+            'statuses' => array_map(fn (AgreementStatus $s) => ['value' => $s->value, 'label' => $s->label()], AgreementStatus::cases()),
+            'canManageTemplates' => $user->access()->canAnywhere(Permission::AgreementsManage),
+        ]);
+    }
+
+    public function create(Request $request): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->access()->canAnywhere(Permission::AgreementsManage), 403);
+        $person = Person::query()->whereKey($request->integer('person'))->first();
+        if ($person !== null && ! PeopleAccess::can($user, $person, Permission::PeopleView)) {
+            $person = null;
+        }
+
+        return Inertia::render('people/agreements/form', [
+            'agreement' => null,
+            'person' => $person ? ['id' => $person->id, 'name' => $person->displayName(), 'email' => $person->email] : null,
+            ...$this->formOptions($user, $person),
+        ]);
+    }
+
+    public function store(Request $request, AgreementDocuments $documents): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $data = $this->validated($request);
+        Gate::authorize(Permission::AgreementsManage->value, (int) $data['entity_id']);
+        $person = Person::query()->whereKey($data['person_id'])->firstOrFail();
+
+        $agreement = DB::transaction(function () use ($data, $request, $documents, $user, $person) {
+            $agreement = Agreement::query()->create([...$this->attributes($data), 'created_by' => $user->id]);
+            $this->applyDocument($agreement, $data, $request, $documents);
+            $this->syncSigners($agreement, $data['signers'] ?? [], $person);
+
+            return $agreement;
+        });
+
+        activity('people')->causedBy($user)->performedOn($agreement)->event('agreement_created')->log('agreement_created');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Agreement saved as a draft.')]);
+
+        return to_route('people.agreements.show', $agreement);
+    }
+
+    public function show(Request $request, Agreement $agreement): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $canManage = $user->can(Permission::AgreementsManage->value, $agreement->entity_id);
+        abort_unless($canManage || $this->isOwnSentAgreement($user, $agreement), 403);
+
+        $agreement->load(['person', 'entity', 'engagement', 'signers', 'events.signer', 'creator:id,name']);
+
+        return Inertia::render('people/agreements/show', [
+            'agreement' => [
+                'id' => $agreement->id,
+                'title' => $agreement->title,
+                'type' => $agreement->type->value,
+                'typeLabel' => $agreement->type->label(),
+                'status' => $agreement->status->value,
+                'statusLabel' => $agreement->status->label(),
+                'person' => ['id' => $agreement->person->id, 'name' => $agreement->person->displayName()],
+                'entity' => ['id' => $agreement->entity->id, 'code' => $agreement->entity->code, 'name' => $agreement->entity->name],
+                'engagement' => $agreement->engagement?->title,
+                'effectiveDate' => $agreement->effective_date?->toDateString(),
+                'expiryDate' => $agreement->expiry_date?->toDateString(),
+                'autoRenew' => $agreement->auto_renew,
+                'sequential' => $agreement->sequential,
+                'generated' => $agreement->isGenerated(),
+                'hasDocument' => $agreement->document_path !== null,
+                'documentSha256' => $agreement->document_sha256,
+                'signedSha256' => $agreement->signed_sha256,
+                'hasSigned' => $agreement->signed_path !== null,
+                'voidReason' => $agreement->void_reason,
+                'createdBy' => $agreement->creator?->name,
+                'sentAt' => $agreement->sent_at?->toIso8601String(),
+                'completedAt' => $agreement->completed_at?->toIso8601String(),
+                'signers' => $agreement->signers->map(fn (AgreementSigner $s) => [
+                    'id' => $s->id,
+                    'position' => $s->position,
+                    'role' => $s->role,
+                    'name' => $s->name,
+                    'email' => $s->email,
+                    'status' => $s->status,
+                    'viewedAt' => $s->viewed_at?->toIso8601String(),
+                    'signedAt' => $s->signed_at?->toIso8601String(),
+                    'declinedReason' => $s->declined_reason,
+                ])->values(),
+                'events' => $canManage ? $agreement->events->map(fn (SignatureEvent $e) => [
+                    'id' => $e->id,
+                    'event' => $e->event,
+                    'signer' => $e->signer?->name,
+                    'ip' => $e->ip,
+                    'at' => $e->created_at->toIso8601String(),
+                ])->values() : [],
+            ],
+            'canManage' => $canManage,
+        ]);
+    }
+
+    public function edit(Request $request, Agreement $agreement, AgreementRenderer $renderer): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->authorizeDraft($user, $agreement);
+        $agreement->load('signers', 'person');
+        // The text may hold pay or personal details filled by someone with
+        // more rights: this viewer gets it masked and cannot change it.
+        $withheld = AgreementRenderer::withheldFor($user, $agreement);
+        $body = $agreement->body_html;
+        $bodyLocked = $body !== null && $renderer->revealed($body, $agreement, $withheld) !== [];
+
+        return Inertia::render('people/agreements/form', [
+            'agreement' => [
+                'id' => $agreement->id,
+                'entityId' => $agreement->entity_id,
+                'personId' => $agreement->person_id,
+                'engagementId' => $agreement->engagement_id,
+                'compensationId' => $agreement->compensation_id,
+                'templateId' => $agreement->template_id,
+                'type' => $agreement->type->value,
+                'title' => $agreement->title,
+                'effectiveDate' => $agreement->effective_date?->toDateString(),
+                'expiryDate' => $agreement->expiry_date?->toDateString(),
+                'autoRenew' => $agreement->auto_renew,
+                'sequential' => $agreement->sequential,
+                'bodyHtml' => $body !== null && $bodyLocked ? $renderer->mask($body, $agreement, $withheld) : $body,
+                'bodyLocked' => $bodyLocked,
+                'hasUpload' => ! $agreement->isGenerated() && $agreement->document_path !== null,
+                'signers' => $agreement->signers->map(fn (AgreementSigner $s) => ['role' => $s->role, 'person_id' => $s->person_id, 'name' => $s->name, 'email' => $s->email])->values(),
+            ],
+            'person' => ['id' => $agreement->person->id, 'name' => $agreement->person->displayName(), 'email' => $agreement->person->email],
+            ...$this->formOptions($user, $agreement->person),
+        ]);
+    }
+
+    public function update(Request $request, Agreement $agreement, AgreementDocuments $documents, AgreementRenderer $renderer): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->authorizeDraft($user, $agreement);
+        $data = $this->validated($request, $agreement);
+        if (! $user->can(Permission::CompensationView->value, $agreement->entity_id)) {
+            // Someone who cannot see pay cannot choose it either: the pay
+            // picked by someone who can stays (for the same engagement).
+            $data['compensation_id'] = (int) ($data['engagement_id'] ?? 0) === $agreement->engagement_id ? $agreement->compensation_id : null;
+        }
+        if ($this->bodyHiddenFrom($user, $agreement, $renderer)) {
+            // The text holds details this user cannot see: it stays as it is
+            // (a new upload still replaces it), and so do the records it was filled from.
+            unset($data['body_html']);
+            $data = [...$data, 'template_id' => $agreement->template_id, 'person_id' => $agreement->person_id, 'engagement_id' => $agreement->engagement_id, 'compensation_id' => $agreement->compensation_id, 'keep_body' => true];
+        }
+
+        $this->assertTextMatchesLinks($agreement, $data, $request, $renderer);
+
+        DB::transaction(function () use ($agreement, $data, $request, $documents) {
+            $agreement->update($this->attributes($data));
+            $this->applyDocument($agreement, $data, $request, $documents);
+            $this->syncSigners($agreement, $data['signers'] ?? [], $agreement->person);
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Agreement saved.')]);
+
+        return to_route('people.agreements.show', $agreement);
+    }
+
+    public function send(Request $request, Agreement $agreement, Signing $signing): RedirectResponse
+    {
+        $this->authorizeDraft($request->user(), $agreement);
+
+        try {
+            $signing->send($agreement, $request->user());
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Sent for signature.')]);
+
+        return back();
+    }
+
+    public function void(Request $request, Agreement $agreement, Signing $signing): RedirectResponse
+    {
+        Gate::authorize(Permission::AgreementsManage->value, $agreement->entity_id);
+        $reason = $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
+
+        try {
+            $signing->void($agreement, $reason, $request->user());
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
+
+        return back();
+    }
+
+    public function remind(Request $request, Agreement $agreement, AgreementSigner $signer, Signing $signing): RedirectResponse
+    {
+        Gate::authorize(Permission::AgreementsManage->value, $agreement->entity_id);
+        abort_unless($signer->agreement_id === $agreement->id, 404);
+
+        $sent = $signing->remind($signer);
+        Inertia::flash('toast', $sent
+            ? ['type' => 'success', 'message' => __('Reminder sent.')]
+            : ['type' => 'info', 'message' => __('Nothing was sent: this signer has nothing to sign right now.')]);
+
+        return back();
+    }
+
+    public function destroy(Request $request, Agreement $agreement): RedirectResponse
+    {
+        $this->authorizeDraft($request->user(), $agreement);
+
+        DB::transaction(function () use ($agreement) {
+            if ($agreement->document_path) {
+                app(AgreementDocuments::class)->disk($agreement)->delete($agreement->document_path);
+            }
+            $agreement->delete();
+        });
+
+        return to_route('people.agreements.index');
+    }
+
+    /** The document (or, with ?signed=1, the signed PDF / certificate). */
+    public function download(Request $request, Agreement $agreement, AgreementDocuments $documents): StreamedResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $own = $this->isOwnSentAgreement($user, $agreement);
+        abort_unless($user->can(Permission::AgreementsManage->value, $agreement->entity_id) || $own, 403);
+        // A generated PDF carries the filled text: not for someone who may not see its pay or personal details.
+        abort_if(! $own && $agreement->isGenerated() && $this->bodyHiddenFrom($user, $agreement, app(AgreementRenderer::class)), 403, __('This document contains pay or personal details you are not allowed to see.'));
+
+        $signed = $request->boolean('signed');
+        $path = $signed ? $agreement->signed_path : $agreement->document_path;
+        abort_if($path === null, 404);
+
+        $name = str($agreement->title)->slug()->limit(60, '').($signed ? '-signed' : '').'.pdf';
+
+        return $documents->disk($agreement)->download($path, $name, ['X-Content-Type-Options' => 'nosniff']);
+    }
+
+    /** HTML preview of a template-based draft (rendered in a sandboxed iframe). */
+    public function preview(Request $request, Agreement $agreement, AgreementRenderer $renderer): \Illuminate\Http\Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        Gate::authorize(Permission::AgreementsManage->value, $agreement->entity_id);
+        if ($agreement->body_html !== null) {
+            // Shown with the details this viewer may not see masked (not saved).
+            $agreement->body_html = $renderer->mask($agreement->body_html, $agreement, AgreementRenderer::withheldFor($user, $agreement));
+        }
+
+        return response(view('agreements.document', ['agreement' => $agreement, 'signers' => collect(), 'certificate' => false])->render(), 200, [
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /** The person sees their agreements once sent (drafts are HR's work in progress). */
+    private function isOwnSentAgreement(User $user, Agreement $agreement): bool
+    {
+        return $agreement->status !== AgreementStatus::Draft && PeopleAccess::isSelf($user, $agreement->person);
+    }
+
+    /** The stored text reveals details this user may not see. */
+    private function bodyHiddenFrom(User $user, Agreement $agreement, AgreementRenderer $renderer): bool
+    {
+        return $agreement->body_html !== null
+            && $renderer->revealed($agreement->body_html, $agreement, AgreementRenderer::withheldFor($user, $agreement)) !== [];
+    }
+
+    /**
+     * A text filled in from the engagement and pay must not stay when they
+     * change (it would show the previous pay): fill it in again from the
+     * template instead. A typed text still showing the previous pay counts too.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function assertTextMatchesLinks(Agreement $agreement, array $data, Request $request, AgreementRenderer $renderer): void
+    {
+        $engagementChanged = (int) ($data['engagement_id'] ?? 0) !== (int) $agreement->engagement_id;
+        $payChanged = (int) ($data['compensation_id'] ?? 0) !== (int) $agreement->compensation_id;
+        if ($agreement->body_html === null || ($data['keep_body'] ?? false) || $request->hasFile('document') || (! $engagementChanged && ! $payChanged)) {
+            return;
+        }
+        $rerendered = blank($data['body_html'] ?? null) && filled($data['template_id'] ?? null);
+        if ($rerendered) {
+            return;
+        }
+
+        $body = filled($data['body_html'] ?? null) ? (string) $data['body_html'] : $agreement->body_html;
+        $oldPay = $payChanged ? $renderer->values($agreement)['compensation.amount'] : null;
+        if ($renderer->filledFromLinks($agreement) || (filled($oldPay) && str_contains($body, e((string) $oldPay)))) {
+            throw ValidationException::withMessages(['body_html' => __('The text was filled in for the previous engagement or pay. Choose “From a template” to fill it in again.')]);
+        }
+    }
+
+    private function authorizeDraft(User $user, Agreement $agreement): void
+    {
+        Gate::forUser($user)->authorize(Permission::AgreementsManage->value, $agreement->entity_id);
+
+        if ($agreement->status !== AgreementStatus::Draft) {
+            throw ValidationException::withMessages(['agreement' => __('Only drafts can be changed. Void it and create a new one.')]);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function validated(Request $request, ?Agreement $agreement = null): array
+    {
+        $data = $request->validate([
+            'entity_id' => ['required', 'integer', 'exists:entities,id'],
+            'person_id' => ['required', 'integer', 'exists:persons,id'],
+            'engagement_id' => ['nullable', 'integer', 'exists:engagements,id'],
+            'compensation_id' => ['nullable', 'integer', 'exists:compensations,id'],
+            'template_id' => ['nullable', 'integer', 'exists:agreement_templates,id'],
+            'type' => ['required', Rule::enum(AgreementType::class)],
+            'title' => ['required', 'string', 'max:255'],
+            'effective_date' => ['nullable', 'date_format:Y-m-d'],
+            'expiry_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:effective_date'],
+            'auto_renew' => ['required', 'boolean'],
+            'sequential' => ['required', 'boolean'],
+            'body_html' => ['nullable', 'string', 'max:200000'],
+            'document' => ['nullable', 'file', 'mimes:pdf', 'max:20480'],
+            'signers' => ['array', 'max:10'],
+            'signers.*.role' => ['required', Rule::in(['employee', 'company'])],
+            'signers.*.person_id' => ['nullable', 'integer', 'exists:persons,id'],
+            'signers.*.name' => ['required', 'string', 'max:255'],
+            'signers.*.email' => ['required', 'email', 'max:255'],
+        ], [], [
+            // Readable names instead of "signers.1.email".
+            'signers.*.email' => __('signer’s email'),
+            'signers.*.name' => __('signer’s name'),
+            'signers.*.role' => __('signer’s role'),
+        ]);
+
+        if ($agreement !== null && (int) $data['entity_id'] !== $agreement->entity_id) {
+            throw ValidationException::withMessages(['entity_id' => __('A draft stays in its entity.')]);
+        }
+        // Engagement and pay must belong to this person and entity.
+        if (filled($data['engagement_id'] ?? null) && ! Engagement::query()->whereKey($data['engagement_id'])->where('person_id', $data['person_id'])->where('entity_id', $data['entity_id'])->exists()) {
+            throw ValidationException::withMessages(['engagement_id' => __('Choose an engagement of this person in this entity.')]);
+        }
+        if (filled($data['compensation_id'] ?? null) && ! Compensation::query()->whereKey($data['compensation_id'])->where('engagement_id', $data['engagement_id'] ?? 0)->exists()) {
+            throw ValidationException::withMessages(['compensation_id' => __('Choose pay of the selected engagement.')]);
+        }
+        /** @var User $user */
+        $user = $request->user();
+        $entityId = (int) $data['entity_id'];
+        $person = Person::query()->whereKey($data['person_id'])->firstOrFail();
+
+        // The author must see the person, and the person must belong to the entity.
+        if (! PeopleAccess::can($user, $person, Permission::PeopleView)
+            || (! in_array($entityId, $person->relatedEntityIds(), true) && ! $user->can(Permission::PeopleView->value))) {
+            throw ValidationException::withMessages(['person_id' => __('Choose a person connected to this entity.')]);
+        }
+        if (filled($data['compensation_id'] ?? null) && ! $user->can(Permission::CompensationView->value, $entityId)) {
+            throw ValidationException::withMessages(['compensation_id' => __('You cannot see pay in this entity.')]);
+        }
+
+        // Signers are who the records say, not what was typed: the link and
+        // code go to the stored address, the certificate shows the stored name.
+        foreach ($data['signers'] ?? [] as $i => $signer) {
+            $data['signers'][$i] = $this->resolveSigner($entityId, $person, $signer, $i);
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $signer
+     * @return array{role: string, person_id: int|null, name: string, email: string}
+     */
+    private function resolveSigner(int $entityId, Person $person, array $signer, int $i): array
+    {
+        if ($signer['role'] === 'employee') {
+            if (blank($person->email)) {
+                throw ValidationException::withMessages(["signers.$i.email" => __('Add an email address to :name first.', ['name' => $person->displayName()])]);
+            }
+
+            return ['role' => 'employee', 'person_id' => $person->id, 'name' => $person->legal_name, 'email' => mb_strtolower((string) $person->email)];
+        }
+
+        // A signing officer of the entity, at their stored address…
+        if (filled($signer['person_id'] ?? null)) {
+            $officer = EntityOfficer::query()->activeOn()->with('person')->where('entity_id', $entityId)
+                ->where('person_id', $signer['person_id'])->where('can_sign', true)->first();
+            if ($officer !== null && filled($officer->person->email)) {
+                return ['role' => 'company', 'person_id' => $officer->person_id, 'name' => $officer->person->legal_name, 'email' => mb_strtolower((string) $officer->person->email)];
+            }
+        }
+
+        // …or an active user allowed to sign for the company.
+        $user = User::query()->humans()->where('email', mb_strtolower((string) $signer['email']))->where('is_active', true)->first();
+        if ($user !== null && $user->can(Permission::AgreementsSignAsCompany->value, $entityId)) {
+            return ['role' => 'company', 'person_id' => $user->person?->id, 'name' => $user->name, 'email' => $user->email];
+        }
+
+        throw ValidationException::withMessages(["signers.$i.email" => __('This person cannot sign for the company.')]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function attributes(array $data): array
+    {
+        return collect($data)->only(['entity_id', 'person_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential'])->all();
+    }
+
+    /** @param array<string, mixed> $data */
+    private function applyDocument(Agreement $agreement, array $data, Request $request, AgreementDocuments $documents): void
+    {
+        if ($request->hasFile('document')) {
+            $agreement->forceFill(['body_html' => null, 'template_id' => null, 'filled_sensitive' => null])->save();
+            $documents->storeUpload($agreement, (string) file_get_contents((string) $request->file('document')->getRealPath()));
+
+            return;
+        }
+
+        if ($data['keep_body'] ?? false) {
+            return;
+        }
+        $body = $data['body_html'] ?? null;
+        $renderer = app(AgreementRenderer::class);
+        // Fresh: the engagement / pay just chosen, not the ones loaded before.
+        $fresh = $agreement->fresh() ?? $agreement;
+        if (blank($body) && filled($data['template_id'] ?? null)) {
+            $template = AgreementTemplate::query()->whereKey($data['template_id'])->firstOrFail();
+            /** @var User $author */
+            $author = $request->user();
+            $body = $renderer->renderAndRecord($template->body, $fresh, AgreementRenderer::withheldFor($author, $fresh));
+        } elseif (filled($body)) {
+            $renderer->record($fresh, (string) $body);
+        }
+
+        if (filled($body)) {
+            // Re-rendered on send; a stale draft PDF must not be signed.
+            $agreement->forceFill(['body_html' => $body, 'filled_sensitive' => $fresh->filled_sensitive, 'document_path' => null, 'document_sha256' => null])->save();
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $signers
+     */
+    private function syncSigners(Agreement $agreement, array $signers, Person $person): void
+    {
+        $agreement->signers()->delete();
+
+        // Default: the person signs first, then (optionally) the company.
+        if ($signers === [] && filled($person->email)) {
+            $signers = [['role' => 'employee', 'person_id' => $person->id, 'name' => $person->legal_name, 'email' => $person->email]];
+        }
+
+        foreach ($signers as $i => $signer) {
+            $agreement->signers()->create([
+                'position' => $i + 1,
+                'role' => $signer['role'],
+                'person_id' => $signer['person_id'] ?? null,
+                'name' => $signer['name'],
+                'email' => mb_strtolower((string) $signer['email']),
+            ]);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function formOptions(User $user, ?Person $person): array
+    {
+        $entities = Entity::query()->accessibleBy($user, Permission::AgreementsManage)->orderBy('code')->get(['id', 'code', 'name']);
+
+        return [
+            'entities' => $entities,
+            'types' => AgreementType::options(),
+            'templates' => AgreementTemplate::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'type']),
+            'engagements' => $person ? $person->engagements()->with('compensations')->whereIn('entity_id', $entities->pluck('id'))->get()
+                ->map(fn (Engagement $e) => [
+                    'id' => $e->id,
+                    'entityId' => $e->entity_id,
+                    'title' => $e->title,
+                    'compensations' => $user->can(Permission::CompensationView->value, $e->entity_id)
+                        ? $e->compensations->map(fn (Compensation $c) => ['id' => $c->id, 'label' => (string) BigDecimal::of($c->amount)->strippedOfTrailingZeros().' '.$c->currency_code.' '.$c->period->label().' · '.$c->effective_from->toDateString()])->values()
+                        : [],
+                ])->values() : [],
+            // Who may sign for each entity: active officers with signing rights.
+            'signatories' => EntityOfficer::query()->activeOn()->where('can_sign', true)->whereIn('entity_id', $entities->pluck('id'))->with('person:id,legal_name,email')->get()
+                ->filter(fn (EntityOfficer $o) => filled($o->person->email))
+                ->map(fn (EntityOfficer $o) => ['entityId' => $o->entity_id, 'personId' => $o->person_id, 'name' => $o->person->legal_name, 'email' => $o->person->email])->values(),
+        ];
+    }
+}

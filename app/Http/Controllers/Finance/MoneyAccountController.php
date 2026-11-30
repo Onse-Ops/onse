@@ -1,0 +1,225 @@
+<?php
+
+namespace App\Http\Controllers\Finance;
+
+use App\Actions\SetArchived;
+use App\Enums\MoneyAccountType;
+use App\Enums\Permission;
+use App\Http\Controllers\Controller;
+use App\Ledger\ChartOfAccounts;
+use App\Ledger\LedgerException;
+use App\Ledger\Operations\OperationSupport;
+use App\Ledger\Operations\RecordOpeningBalance;
+use App\Ledger\Reports\Balances;
+use App\Models\Currency;
+use App\Models\Entity;
+use App\Models\MoneyAccount;
+use App\Models\Person;
+use App\Models\User;
+use App\Support\CurrentEntity;
+use App\Support\Settings;
+use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class MoneyAccountController extends Controller
+{
+    public function index(Request $request, Balances $balances): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->access()->canAnywhere(Permission::FinanceView), 403);
+
+        $current = CurrentEntity::get($request);
+        $archived = $request->boolean('archived');
+        $reporting = Settings::reportingCurrency();
+        $today = CarbonImmutable::today();
+
+        $accounts = MoneyAccount::query()
+            ->with(['entity:id,code,name,functional_currency', 'person:id,legal_name,preferred_name', 'glAccount:id,code'])
+            ->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinanceView)->select('id'))
+            ->when($current && $user->can(Permission::FinanceView->value, $current), fn ($q) => $q->where('entity_id', $current->id))
+            ->when($archived, fn ($q) => $q->whereNotNull('archived_at'), fn ($q) => $q->whereNull('archived_at'))
+            ->orderBy('entity_id')->orderBy('name')
+            ->get();
+
+        $sums = $balances->forAccounts($accounts, $today, $reporting);
+
+        // Exact totals (cash vs owed to people) in the reporting currency.
+        $assets = BigDecimal::zero();
+        $owed = BigDecimal::zero();
+        $incomplete = false;
+        foreach ($accounts as $m) {
+            $value = $sums[$m->id]['reporting'] ?? null;
+            if ($value === null) {
+                $incomplete = true;
+
+                continue;
+            }
+            $m->type->isLiability() ? $owed = $owed->plus($value) : $assets = $assets->plus($value);
+        }
+
+        return Inertia::render('finance/money-accounts/index', [
+            'accounts' => $accounts->map(fn (MoneyAccount $m) => [
+                'id' => $m->id,
+                'name' => $m->name,
+                'type' => $m->type->value,
+                'typeLabel' => $m->type->label(),
+                'currency' => $m->currency_code,
+                'institution' => $m->institution,
+                'identifier' => $m->identifier,
+                'person' => $m->person?->displayName(),
+                'entity' => ['id' => $m->entity->id, 'code' => $m->entity->code, 'currency' => $m->entity->functional_currency],
+                'glAccountId' => $m->gl_account_id,
+                'glCode' => $m->glAccount->code,
+                'archived' => $m->archived_at !== null,
+                'canManage' => $user->can(Permission::FinancePost->value, $m->entity_id),
+                'balance' => $sums[$m->id] ?? null,
+            ])->values(),
+            'reportingCurrency' => $reporting,
+            'totals' => ['assets' => (string) $assets, 'owed' => (string) $owed, 'incomplete' => $incomplete],
+            'filters' => ['archived' => $archived],
+            'canCreate' => $user->access()->canAnywhere(Permission::FinancePost),
+        ]);
+    }
+
+    public function create(Request $request): Response
+    {
+        abort_unless($request->user()->access()->canAnywhere(Permission::FinancePost), 403);
+
+        return Inertia::render('finance/money-accounts/form', [
+            'account' => null,
+            'defaults' => ['entityId' => CurrentEntity::id($request)],
+            ...$this->formOptions($request->user()),
+        ]);
+    }
+
+    public function store(Request $request, RecordOpeningBalance $opening, OperationSupport $support): RedirectResponse
+    {
+        $data = $request->validate([
+            'entity_id' => ['required', 'integer', 'exists:entities,id'],
+            ...$this->rules(),
+            'type' => ['required', Rule::enum(MoneyAccountType::class)],
+            'currency_code' => ['required', Rule::exists('currencies', 'code')],
+            'person_id' => ['nullable', 'required_if:type,personal', 'integer', Rule::exists('persons', 'id')->whereNull('archived_at')],
+            'opening_balance' => ['nullable'],
+            'opening_date' => ['nullable', 'required_with:opening_balance', 'date_format:Y-m-d'],
+            'opening_rate' => ['nullable'],
+        ]);
+
+        $entity = Entity::query()->whereKey($data['entity_id'])->firstOrFail();
+        Gate::authorize(Permission::FinancePost->value, $entity);
+        $type = MoneyAccountType::from($data['type']);
+
+        try {
+            $account = DB::transaction(function () use ($data, $entity, $type, $opening, $support, $request) {
+                $gl = ChartOfAccounts::createChild(
+                    ChartOfAccounts::system($entity, $type->parentSystemKey()),
+                    $data['name'].' ('.$data['currency_code'].')',
+                    ['currency_code' => $data['currency_code']],
+                );
+
+                $account = MoneyAccount::query()->create([
+                    'entity_id' => $entity->id,
+                    'gl_account_id' => $gl->id,
+                    'name' => $data['name'],
+                    'type' => $type,
+                    'currency_code' => $data['currency_code'],
+                    'institution' => $data['institution'] ?? null,
+                    'identifier' => $data['identifier'] ?? null,
+                    'person_id' => $type === MoneyAccountType::Personal ? $data['person_id'] : null,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+
+                if (filled($data['opening_balance'] ?? null)) {
+                    $amount = $support->amount($data['opening_balance'], 'opening_balance', $data['currency_code']);
+                    if (! $amount->isZero()) {
+                        $opening->handle($account->load('entity', 'glAccount'), $amount, CarbonImmutable::parse($data['opening_date'])->startOfDay(), $data['opening_rate'] ?? null, $request->user());
+                    }
+                }
+
+                return $account;
+            });
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Account created.')]);
+
+        return to_route('finance.money-accounts.index');
+    }
+
+    public function edit(Request $request, MoneyAccount $moneyAccount): Response
+    {
+        Gate::authorize(Permission::FinancePost->value, $moneyAccount->entity_id);
+
+        return Inertia::render('finance/money-accounts/form', [
+            'account' => [
+                'id' => $moneyAccount->id,
+                'entityId' => $moneyAccount->entity_id,
+                'name' => $moneyAccount->name,
+                'type' => $moneyAccount->type->value,
+                'currency' => $moneyAccount->currency_code,
+                'institution' => $moneyAccount->institution,
+                'identifier' => $moneyAccount->identifier,
+                'personId' => $moneyAccount->person_id,
+                'notes' => $moneyAccount->notes,
+                'archived' => $moneyAccount->archived_at !== null,
+            ],
+            'defaults' => ['entityId' => $moneyAccount->entity_id],
+            ...$this->formOptions($request->user()),
+        ]);
+    }
+
+    public function update(Request $request, MoneyAccount $moneyAccount): RedirectResponse
+    {
+        Gate::authorize(Permission::FinancePost->value, $moneyAccount->entity_id);
+
+        // Entity, type and currency are fixed: postings already depend on them.
+        $data = $request->validate($this->rules());
+
+        $moneyAccount->update($data);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Account saved.')]);
+
+        return to_route('finance.money-accounts.index');
+    }
+
+    public function archive(Request $request, MoneyAccount $moneyAccount, SetArchived $archive): RedirectResponse
+    {
+        $archive->moneyAccount($request->user(), $moneyAccount);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $moneyAccount->archived_at ? __('Account archived.') : __('Account restored.')]);
+
+        return back();
+    }
+
+    /** @return array<string, mixed> */
+    private function rules(): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:120'],
+            'institution' => ['nullable', 'string', 'max:120'],
+            'identifier' => ['nullable', 'string', 'max:120'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function formOptions(User $user): array
+    {
+        return [
+            'entities' => Entity::query()->accessibleBy($user, Permission::FinancePost)->orderBy('code')->get(['id', 'code', 'name', 'functional_currency']),
+            'types' => MoneyAccountType::options(),
+            'currencies' => Currency::query()->where('is_active', true)->orderByRaw("case when kind = 'fiat' then 0 else 1 end")->orderBy('code')->get(['code', 'name', 'kind']),
+            'persons' => Person::query()->active()->orderBy('legal_name')->get(['id', 'legal_name', 'preferred_name'])
+                ->map(fn (Person $p) => ['id' => $p->id, 'name' => $p->displayName()]),
+        ];
+    }
+}

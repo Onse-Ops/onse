@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Enums;
+
+/**
+ * Roles seeded on install. Their permissions stay editable (except owner,
+ * which implicitly holds everything); they just cannot be deleted or renamed.
+ */
+enum SystemRole: string
+{
+    case Owner = 'owner';
+    case Finance = 'finance';
+    case Hr = 'hr';
+    case Manager = 'manager';
+    case Auditor = 'auditor';
+    case Employee = 'employee';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::Owner => 'Owner',
+            self::Finance => 'Finance',
+            self::Hr => 'HR',
+            self::Manager => 'Entity manager',
+            self::Auditor => 'Auditor',
+            self::Employee => 'Employee',
+        };
+    }
+
+    public function description(): string
+    {
+        return match ($this) {
+            self::Owner => 'Full access to everything. Can only be granted globally.',
+            self::Finance => 'Books, wallets, payroll payments and budgets.',
+            self::Hr => 'People, agreements and signing. No salary amounts unless granted.',
+            self::Manager => 'Day-to-day finance and budgets within their entity.',
+            self::Auditor => 'Read-only access to books, people and the audit log.',
+            self::Employee => 'Self-service portal only.',
+        };
+    }
+
+    /** @return list<Permission> */
+    public function defaultPermissions(): array
+    {
+        return match ($this) {
+            self::Owner, self::Employee => [],
+            self::Finance => [
+                Permission::EntitiesView,
+                Permission::FinanceView, Permission::FinancePost, Permission::FinanceApprove,
+                Permission::FinanceJournalManual, Permission::FinancePeriodClose,
+                Permission::WalletsView, Permission::WalletsManage,
+                Permission::CompensationView,
+                Permission::PayrollView, Permission::PayrollPrepare, Permission::PayrollPay,
+                Permission::BudgetView, Permission::BudgetEdit,
+                Permission::ReportsConsolidated,
+            ],
+            self::Hr => [
+                Permission::EntitiesView,
+                Permission::PeopleView, Permission::PeopleManage,
+                Permission::AgreementsManage,
+                // No payroll: runs show every salary (needs compensation.view).
+                Permission::EquityView,
+            ],
+            self::Manager => [
+                Permission::EntitiesView,
+                Permission::FinanceView, Permission::FinancePost,
+                Permission::PeopleView,
+                Permission::BudgetView, Permission::BudgetEdit,
+            ],
+            self::Auditor => [
+                Permission::EntitiesView,
+                Permission::FinanceView, Permission::WalletsView,
+                Permission::PeopleView, Permission::CompensationView,
+                Permission::PayrollView, Permission::EquityView,
+                Permission::BudgetView,
+                Permission::ReportsConsolidated, Permission::AuditView,
+            ],
+        };
+    }
+}

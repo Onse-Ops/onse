@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\MoneyAccountType;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Spatie\Activitylog\Models\Concerns\LogsActivity;
+use Spatie\Activitylog\Support\LogOptions;
+
+/**
+ * Where money sits (bank, cash, wallet, a person's pocket). Backed 1:1 by a
+ * currency-restricted GL account; its balance is that account's balance.
+ *
+ * @property int $id
+ * @property int $entity_id
+ * @property int $gl_account_id
+ * @property string $name
+ * @property MoneyAccountType $type
+ * @property string $currency_code
+ * @property string|null $institution
+ * @property string|null $identifier
+ * @property int|null $person_id
+ * @property string|null $notes
+ * @property CarbonImmutable|null $archived_at
+ */
+class MoneyAccount extends Model
+{
+    use LogsActivity;
+
+    protected $fillable = ['entity_id', 'gl_account_id', 'name', 'type', 'currency_code', 'institution', 'identifier', 'person_id', 'notes'];
+
+    protected function casts(): array
+    {
+        return ['type' => MoneyAccountType::class, 'archived_at' => 'datetime'];
+    }
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()->useLogName('finance')->logFillable()->logOnlyDirty()->dontLogEmptyChanges();
+    }
+
+    /** @return BelongsTo<Entity, $this> */
+    public function entity(): BelongsTo
+    {
+        return $this->belongsTo(Entity::class);
+    }
+
+    /** @return BelongsTo<GlAccount, $this> */
+    public function glAccount(): BelongsTo
+    {
+        return $this->belongsTo(GlAccount::class);
+    }
+
+    /** @return BelongsTo<Person, $this> */
+    public function person(): BelongsTo
+    {
+        return $this->belongsTo(Person::class);
+    }
+
+    /** @param Builder<MoneyAccount> $query */
+    public function scopeActive(Builder $query): void
+    {
+        $query->whereNull('archived_at');
+    }
+}

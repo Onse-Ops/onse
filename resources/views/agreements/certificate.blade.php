@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Signature certificate — {{ $agreement->title }}</title>
+    <style>
+        @page { margin: 22mm 18mm; }
+        body { font-family: "DejaVu Sans", sans-serif; font-size: 11px; line-height: 1.5; color: #111; }
+        h1 { font-size: 18px; margin: 0 0 12px; }
+        .muted { color: #666; font-size: 9px; }
+        table { width: 100%; border-collapse: collapse; }
+        td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid #ddd; vertical-align: top; font-size: 9px; }
+        .hash { font-family: "DejaVu Sans Mono", monospace; font-size: 8px; word-break: break-all; }
+        .sig img { max-height: 50px; max-width: 200px; }
+        .typed { font-family: "DejaVu Serif", serif; font-style: italic; font-size: 18px; }
+    </style>
+</head>
+<body>
+    <p class="muted">This certificate belongs to the uploaded document with the SHA-256 fingerprint below. The document itself is kept unaltered.</p>
+    <table>
+        @foreach ($signers as $signer)
+            <tr class="sig">
+                <td>{{ $signer->name }}</td>
+                <td>
+                    @if ($signer->signature_type === 'drawn' && $signer->signature_image)
+                        <img src="{{ $signer->signature_image }}" alt="">
+                    @else
+                        <span class="typed">{{ $signer->typed_name }}</span>
+                    @endif
+                </td>
+            </tr>
+        @endforeach
+    </table>
+    @include('agreements.partials.trail')
+</body>
+</html>

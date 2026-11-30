@@ -1,0 +1,328 @@
+import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { CheckCircle2, FileText } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import AppLogoIcon from '@/components/app-logo-icon';
+import InputError from '@/components/input-error';
+import { SignaturePad } from '@/components/signature-pad';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useTrans } from '@/hooks/use-trans';
+import sign from '@/routes/sign';
+
+type Props = {
+    token: string;
+    active: boolean;
+    signer: { name: string; email: string; status: string; role: string };
+    agreement: {
+        title: string;
+        entity: string;
+        status: string;
+        documentSha256: string | null;
+    };
+    codeSent: boolean;
+    status: string | null;
+};
+
+export default function SignPage({
+    token,
+    active,
+    signer,
+    agreement,
+    codeSent,
+    status,
+}: Props) {
+    const { t } = useTrans();
+    const page = usePage().props as { errors: Record<string, string> };
+    const [declining, setDeclining] = useState(false);
+    const form = useForm({
+        code: '',
+        type: 'drawn' as 'drawn' | 'typed',
+        image: null as string | null,
+        typed_name: signer.name,
+        consent: false,
+    });
+    const decline = useForm({ reason: '' });
+    const errors = form.errors as Record<string, string | undefined>;
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        form.post(sign.submit.url(token), { preserveScroll: true });
+    };
+
+    return (
+        <>
+            <Head title={t('Sign: :title', { title: agreement.title })} />
+            <div className="mx-auto flex min-h-svh max-w-3xl flex-col gap-6 p-4 sm:p-8">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <AppLogoIcon className="size-6 fill-current" />
+                    {agreement.entity}
+                </div>
+                <div>
+                    <h1 className="text-2xl font-semibold tracking-tight">
+                        {agreement.title}
+                    </h1>
+                    <p className="text-sm text-muted-foreground">
+                        {t('For :name', { name: signer.name })}
+                    </p>
+                </div>
+
+                {(status || page.errors.agreement || page.errors.document) && (
+                    <Alert
+                        variant={
+                            page.errors.agreement || page.errors.document
+                                ? 'destructive'
+                                : 'default'
+                        }
+                    >
+                        <AlertDescription>
+                            {page.errors.agreement ??
+                                page.errors.document ??
+                                status}
+                        </AlertDescription>
+                    </Alert>
+                )}
+
+                {!active ? (
+                    <Card>
+                        <CardContent className="flex items-center gap-3 pt-6">
+                            <CheckCircle2 className="size-6 text-muted-foreground" />
+                            <p className="text-sm">
+                                {signer.status === 'signed'
+                                    ? t(
+                                          'You have signed this document. A copy is emailed when everyone has signed.',
+                                      )
+                                    : signer.status === 'declined'
+                                      ? t('You declined to sign this document.')
+                                      : t(
+                                            'This signing link is no longer active.',
+                                        )}
+                            </p>
+                        </CardContent>
+                    </Card>
+                ) : (
+                    <>
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>
+                                    {t('1. Read the document')}
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="space-y-3">
+                                <iframe
+                                    title={agreement.title}
+                                    src={sign.document.url(token)}
+                                    className="h-[70vh] w-full rounded-md border"
+                                />
+                                <Button variant="outline" size="sm" asChild>
+                                    <a
+                                        href={sign.document.url(token)}
+                                        target="_blank"
+                                        rel="noreferrer noopener"
+                                    >
+                                        <FileText />
+                                        {t('Open the PDF')}
+                                    </a>
+                                </Button>
+                                {agreement.documentSha256 && (
+                                    <p className="text-xs break-all text-muted-foreground">
+                                        SHA-256 {agreement.documentSha256}
+                                    </p>
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>
+                                    {t('2. Confirm it is you')}
+                                </CardTitle>
+                                <CardDescription>
+                                    {t('We send a 6-digit code to :email.', {
+                                        email: signer.email,
+                                    })}
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <Button
+                                    variant="outline"
+                                    onClick={() =>
+                                        router.post(
+                                            sign.code.url(token),
+                                            {},
+                                            { preserveScroll: true },
+                                        )
+                                    }
+                                >
+                                    {codeSent
+                                        ? t('Send a new code')
+                                        : t('Send me the code')}
+                                </Button>
+                            </CardContent>
+                        </Card>
+
+                        <form onSubmit={submit}>
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle>{t('3. Sign')}</CardTitle>
+                                </CardHeader>
+                                <CardContent className="space-y-4">
+                                    <div className="grid max-w-xs gap-2">
+                                        <Label htmlFor="code">
+                                            {t('Code from the email')}
+                                        </Label>
+                                        <Input
+                                            id="code"
+                                            inputMode="numeric"
+                                            autoComplete="one-time-code"
+                                            maxLength={6}
+                                            value={form.data.code}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'code',
+                                                    e.target.value.replace(
+                                                        /\D/g,
+                                                        '',
+                                                    ),
+                                                )
+                                            }
+                                        />
+                                        <InputError message={errors.code} />
+                                    </div>
+                                    <ToggleGroup
+                                        type="single"
+                                        variant="outline"
+                                        value={form.data.type}
+                                        onValueChange={(v) =>
+                                            v &&
+                                            form.setData(
+                                                'type',
+                                                v as 'drawn' | 'typed',
+                                            )
+                                        }
+                                    >
+                                        <ToggleGroupItem value="drawn">
+                                            {t('Draw')}
+                                        </ToggleGroupItem>
+                                        <ToggleGroupItem value="typed">
+                                            {t('Type')}
+                                        </ToggleGroupItem>
+                                    </ToggleGroup>
+                                    {form.data.type === 'drawn' ? (
+                                        <SignaturePad
+                                            onChange={(png) =>
+                                                form.setData('image', png)
+                                            }
+                                        />
+                                    ) : (
+                                        <Input
+                                            aria-label={t('Your full name')}
+                                            value={form.data.typed_name}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'typed_name',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            className="font-serif text-xl italic"
+                                        />
+                                    )}
+                                    <InputError
+                                        message={
+                                            errors.image ?? errors.typed_name
+                                        }
+                                    />
+                                    <label className="flex items-start gap-2 text-sm">
+                                        <Checkbox
+                                            checked={form.data.consent}
+                                            onCheckedChange={(v) =>
+                                                form.setData(
+                                                    'consent',
+                                                    v === true,
+                                                )
+                                            }
+                                            className="mt-0.5"
+                                        />
+                                        <span>
+                                            {t(
+                                                'I have read the document and agree to sign it electronically. My electronic signature has the same effect as my handwritten one.',
+                                            )}
+                                        </span>
+                                    </label>
+                                    <InputError message={errors.consent} />
+                                    <div className="flex flex-wrap gap-2">
+                                        <Button
+                                            type="submit"
+                                            disabled={
+                                                form.processing ||
+                                                form.data.code.length !== 6 ||
+                                                !form.data.consent
+                                            }
+                                        >
+                                            {t('Sign')}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            onClick={() =>
+                                                setDeclining((v) => !v)
+                                            }
+                                        >
+                                            {t('Decline')}
+                                        </Button>
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        </form>
+
+                        {declining && (
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    decline.post(sign.decline.url(token), {
+                                        preserveScroll: true,
+                                    });
+                                }}
+                                className="grid gap-2"
+                            >
+                                <Label htmlFor="reason">
+                                    {t('Why are you declining?')}
+                                </Label>
+                                <Input
+                                    id="reason"
+                                    value={decline.data.reason}
+                                    onChange={(e) =>
+                                        decline.setData(
+                                            'reason',
+                                            e.target.value,
+                                        )
+                                    }
+                                    required
+                                />
+                                <div>
+                                    <Button
+                                        type="submit"
+                                        variant="destructive"
+                                        disabled={decline.processing}
+                                    >
+                                        {t('Decline to sign')}
+                                    </Button>
+                                </div>
+                            </form>
+                        )}
+                    </>
+                )}
+            </div>
+        </>
+    );
+}

@@ -1,0 +1,551 @@
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { action } from '@/lib/action';
+import { Money } from '@/components/money';
+import {
+    Download,
+    Paperclip,
+    Pencil,
+    RotateCcw,
+    Send,
+    Trash2,
+} from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { ConfirmButton } from '@/components/admin/confirm-button';
+import { PageHeader } from '@/components/admin/page-header';
+import { StatusBadge } from '@/components/finance/status-badge';
+import InputError from '@/components/input-error';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import { useTrans } from '@/hooks/use-trans';
+import { formatDateTime } from '@/lib/format';
+import { formatDate, todayLocal } from '@/lib/intl';
+import { formatAmount, isZero } from '@/lib/money';
+import transactions from '@/routes/finance/transactions';
+
+type Line = {
+    id: number;
+    account: { id: number; code: string; name: string };
+    debit: string;
+    credit: string;
+    amount: string;
+    currency: string;
+    rate: string;
+    counterparty: string | null;
+    description: string | null;
+};
+
+type Entry = {
+    id: number;
+    number: string | null;
+    date: string;
+    description: string;
+    type: string;
+    typeLabel: string;
+    status: string;
+    entity: { id: number; code: string; name: string; currency: string };
+    createdBy: string | null;
+    createdAt: string | null;
+    postedBy: string | null;
+    postedAt: string | null;
+    reversalOf: { id: number; number: string } | null;
+    reversedBy: { id: number; number: string } | null;
+    sibling: { id: number; number: string | null; entity: string } | null;
+    lines: Line[];
+    totalDebit: string;
+    totalCredit: string;
+    attachments: {
+        id: number;
+        name: string;
+        size: number;
+        uploadedBy: string | null;
+    }[];
+};
+
+type Props = {
+    entry: Entry;
+    needsApproval?: boolean;
+    can: {
+        edit: boolean;
+        post: boolean;
+        delete: boolean;
+        reverse: boolean;
+        attach: boolean;
+    };
+};
+
+export default function TransactionShow({
+    entry,
+    can,
+    needsApproval = false,
+}: Props) {
+    const { t, locale } = useTrans();
+    const errors = usePage().props.errors as Record<string, string>;
+    const currency = entry.entity.currency;
+
+    return (
+        <>
+            <Head title={entry.number ?? entry.description} />
+            <div className="flex max-w-5xl flex-col gap-6 p-4">
+                {needsApproval && (
+                    <div className="rounded-md border border-warning/30 bg-warning-soft p-3 text-sm text-warning">
+                        {can.post
+                            ? t(
+                                  'Above the approval limit: you can approve it by posting.',
+                              )
+                            : t(
+                                  'Above the approval limit: waiting for a second approver.',
+                              )}
+                    </div>
+                )}
+                <PageHeader
+                    title={entry.description}
+                    description={`${entry.typeLabel} · ${entry.entity.code} · ${formatDate(entry.date, locale)}`}
+                    actions={
+                        <>
+                            {can.edit && (
+                                <Button variant="outline" asChild>
+                                    <Link href={transactions.edit(entry.id)}>
+                                        <Pencil />
+                                        {t('Edit')}
+                                    </Link>
+                                </Button>
+                            )}
+                            {can.post && (
+                                <Button
+                                    onClick={() =>
+                                        action.post(
+                                            transactions.post.url(entry.id),
+                                            {},
+                                            { preserveScroll: true },
+                                        )
+                                    }
+                                >
+                                    <Send />
+                                    {t('Post')}
+                                </Button>
+                            )}
+                            {can.reverse && <ReverseDialog entry={entry} />}
+                            {can.delete && (
+                                <ConfirmButton
+                                    title={t('Delete this draft?')}
+                                    description={
+                                        entry.sibling
+                                            ? t(
+                                                  'The linked entry in the other entity is deleted too.',
+                                              )
+                                            : t('This cannot be undone.')
+                                    }
+                                    confirmLabel={t('Delete')}
+                                    onConfirm={() =>
+                                        action.delete(
+                                            transactions.destroy.url(entry.id),
+                                        )
+                                    }
+                                >
+                                    <Trash2 />
+                                    {t('Delete')}
+                                </ConfirmButton>
+                            )}
+                        </>
+                    }
+                />
+                <InputError
+                    message={
+                        errors.entry ??
+                        errors.lines ??
+                        errors.date ??
+                        errors.post
+                    }
+                />
+
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <StatusBadge status={entry.status} />
+                    {entry.number && (
+                        <span className="font-mono">{entry.number}</span>
+                    )}
+                    {entry.reversalOf && (
+                        <span>
+                            {t('Reverses')}{' '}
+                            <Link
+                                className="font-mono hover:underline"
+                                href={transactions.show(entry.reversalOf.id)}
+                            >
+                                {entry.reversalOf.number}
+                            </Link>
+                        </span>
+                    )}
+                    {entry.reversedBy && (
+                        <span>
+                            {t('Reversed by')}{' '}
+                            <Link
+                                className="font-mono hover:underline"
+                                href={transactions.show(entry.reversedBy.id)}
+                            >
+                                {entry.reversedBy.number}
+                            </Link>
+                        </span>
+                    )}
+                    {entry.sibling && (
+                        <span>
+                            {t('Linked entry in :entity:', {
+                                entity: entry.sibling.entity,
+                            })}{' '}
+                            <Link
+                                className="font-mono hover:underline"
+                                href={transactions.show(entry.sibling.id)}
+                            >
+                                {entry.sibling.number ?? t('draft')}
+                            </Link>
+                        </span>
+                    )}
+                </div>
+
+                {entry.status === 'draft' && (
+                    <Alert>
+                        <AlertDescription>
+                            {t(
+                                'This is a draft: it is not in the books until it is posted.',
+                            )}
+                        </AlertDescription>
+                    </Alert>
+                )}
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t('Journal')}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>{t('Account')}</TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Debit, :currency', { currency })}
+                                    </TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Credit, :currency', { currency })}
+                                    </TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Original amount')}
+                                    </TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {entry.lines.map((l) => (
+                                    <TableRow key={l.id}>
+                                        <TableCell>
+                                            <span className="font-mono text-xs">
+                                                {l.account.code}
+                                            </span>{' '}
+                                            {l.account.name}
+                                            {(l.counterparty ||
+                                                (l.description &&
+                                                    l.description !==
+                                                        entry.description)) && (
+                                                <div className="text-xs text-muted-foreground">
+                                                    {[
+                                                        l.counterparty,
+                                                        l.description !==
+                                                        entry.description
+                                                            ? l.description
+                                                            : null,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join(' · ')}
+                                                </div>
+                                            )}
+                                        </TableCell>
+                                        <TableCell className="text-right tabular-nums">
+                                            {isZero(l.debit)
+                                                ? ''
+                                                : formatAmount(
+                                                      l.debit,
+                                                      null,
+                                                      locale,
+                                                      { minDecimals: 2 },
+                                                  )}
+                                        </TableCell>
+                                        <TableCell className="text-right tabular-nums">
+                                            {isZero(l.credit)
+                                                ? ''
+                                                : formatAmount(
+                                                      l.credit,
+                                                      null,
+                                                      locale,
+                                                      { minDecimals: 2 },
+                                                  )}
+                                        </TableCell>
+                                        <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
+                                            {l.currency !== currency && (
+                                                <>
+                                                    <Money
+                                                        value={l.amount}
+                                                        currency={l.currency}
+                                                    />
+                                                    <div>@ {l.rate}</div>
+                                                </>
+                                            )}
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                                <TableRow className="font-medium">
+                                    <TableCell>{t('Total')}</TableCell>
+                                    <TableCell className="text-right tabular-nums">
+                                        <Money
+                                            value={entry.totalDebit}
+                                            minDecimals={2}
+                                        />
+                                    </TableCell>
+                                    <TableCell className="text-right tabular-nums">
+                                        <Money
+                                            value={entry.totalCredit}
+                                            minDecimals={2}
+                                        />
+                                    </TableCell>
+                                    <TableCell />
+                                </TableRow>
+                            </TableBody>
+                        </Table>
+                    </CardContent>
+                </Card>
+
+                <Attachments entry={entry} canAttach={can.attach} />
+
+                <p className="text-xs text-muted-foreground">
+                    {t('Created by :name', {
+                        name: entry.createdBy ?? t('System'),
+                    })}{' '}
+                    · {formatDateTime(entry.createdAt, locale)}
+                    {entry.postedAt && (
+                        <>
+                            {' · '}
+                            {t('Posted by :name', {
+                                name: entry.postedBy ?? t('System'),
+                            })}{' '}
+                            · {formatDateTime(entry.postedAt, locale)}
+                        </>
+                    )}
+                </p>
+            </div>
+        </>
+    );
+}
+
+function ReverseDialog({ entry }: { entry: Entry }) {
+    const { t } = useTrans();
+    const [open, setOpen] = useState(false);
+    const form = useForm({ date: todayLocal(), reason: '' });
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        form.post(transactions.reverse.url(entry.id), {
+            onSuccess: () => setOpen(false),
+        });
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+                <Button variant="outline">
+                    <RotateCcw />
+                    {t('Reverse')}
+                </Button>
+            </DialogTrigger>
+            <DialogContent>
+                <form onSubmit={submit} className="grid gap-4">
+                    <DialogHeader>
+                        <DialogTitle>{t('Reverse this entry?')}</DialogTitle>
+                    </DialogHeader>
+                    <p className="text-sm text-muted-foreground">
+                        {entry.sibling
+                            ? t(
+                                  'A mirror entry is posted in both entities. The originals stay in the books.',
+                              )
+                            : t(
+                                  'A mirror entry is posted on the chosen date. The original stays in the books.',
+                              )}
+                    </p>
+                    <div className="grid gap-2">
+                        <Label htmlFor="reverse-date">
+                            {t('Reversal date')}
+                        </Label>
+                        <Input
+                            id="reverse-date"
+                            type="date"
+                            value={form.data.date}
+                            min={entry.date}
+                            onChange={(e) =>
+                                form.setData('date', e.target.value)
+                            }
+                        />
+                        <InputError
+                            message={
+                                form.errors.date ??
+                                (form.errors as Record<string, string>).entry
+                            }
+                        />
+                    </div>
+                    <div className="grid gap-2">
+                        <Label htmlFor="reverse-reason">{t('Reason')}</Label>
+                        <Input
+                            id="reverse-reason"
+                            value={form.data.reason}
+                            onChange={(e) =>
+                                form.setData('reason', e.target.value)
+                            }
+                            maxLength={255}
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button type="submit" disabled={form.processing}>
+                            {t('Reverse')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function Attachments({
+    entry,
+    canAttach,
+}: {
+    entry: Entry;
+    canAttach: boolean;
+}) {
+    const { t } = useTrans();
+    const upload = useForm<{ files: File[] }>({ files: [] });
+    const errors = upload.errors as Record<string, string>;
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                    <Paperclip className="size-4" />
+                    {t('Attachments')}
+                </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+                {entry.attachments.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                        {t('No files attached.')}
+                    </p>
+                )}
+                <ul className="grid gap-1 text-sm">
+                    {entry.attachments.map((a) => (
+                        <li
+                            key={a.id}
+                            className="flex items-center justify-between gap-2"
+                        >
+                            <a
+                                href={transactions.attachments.show.url({
+                                    entry: entry.id,
+                                    attachment: a.id,
+                                })}
+                                className="flex items-center gap-2 hover:underline"
+                            >
+                                <Download className="size-4" />
+                                {a.name}
+                                <span className="text-xs text-muted-foreground">
+                                    {Math.ceil(a.size / 1024)} KB
+                                </span>
+                            </a>
+                            {entry.status === 'draft' && canAttach && (
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label={t('Remove')}
+                                    onClick={() =>
+                                        action.delete(
+                                            transactions.attachments.destroy.url(
+                                                {
+                                                    entry: entry.id,
+                                                    attachment: a.id,
+                                                },
+                                            ),
+                                            { preserveScroll: true },
+                                        )
+                                    }
+                                >
+                                    <Trash2 />
+                                </Button>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+                {canAttach && (
+                    <form
+                        className="flex flex-wrap items-center gap-2"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            upload.post(
+                                transactions.attachments.store.url(entry.id),
+                                {
+                                    forceFormData: true,
+                                    preserveScroll: true,
+                                    onSuccess: () => upload.reset(),
+                                },
+                            );
+                        }}
+                    >
+                        <Input
+                            type="file"
+                            multiple
+                            className="max-w-sm"
+                            aria-label={t('Files')}
+                            accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.xlsx,.xls,.csv,.docx,.doc,.txt"
+                            onChange={(e) =>
+                                upload.setData(
+                                    'files',
+                                    Array.from(e.target.files ?? []),
+                                )
+                            }
+                        />
+                        <Button
+                            type="submit"
+                            variant="outline"
+                            disabled={
+                                upload.data.files.length === 0 ||
+                                upload.processing
+                            }
+                        >
+                            {t('Upload')}
+                        </Button>
+                        <InputError
+                            message={
+                                errors.files ??
+                                Object.entries(errors).find(([k]) =>
+                                    k.startsWith('files.'),
+                                )?.[1]
+                            }
+                        />
+                    </form>
+                )}
+            </CardContent>
+        </Card>
+    );
+}
+
+TransactionShow.layout = {
+    breadcrumbs: [{ title: 'Transactions', href: transactions.index() }],
+};

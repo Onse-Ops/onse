@@ -1,0 +1,37 @@
+<?php
+
+namespace App\Enums;
+
+enum JournalType: string
+{
+    case Expense = 'expense';
+    case Income = 'income';
+    case Transfer = 'transfer';
+    case Intercompany = 'intercompany';
+    case Manual = 'manual';
+    case OpeningBalance = 'opening_balance';
+    case Reversal = 'reversal';
+    case PayrollAccrual = 'payroll_accrual';
+    case PayrollPayment = 'payroll_payment';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::Expense => __('Expense'),
+            self::Income => __('Income'),
+            self::Transfer => __('Transfer'),
+            self::Intercompany => __('Intercompany transfer'),
+            self::Manual => __('Manual journal'),
+            self::OpeningBalance => __('Opening balance'),
+            self::Reversal => __('Reversal'),
+            self::PayrollAccrual => __('Payroll accrual'),
+            self::PayrollPayment => __('Payroll payment'),
+        };
+    }
+
+    /** @return list<array{value: string, label: string}> */
+    public static function options(): array
+    {
+        return array_map(fn (self $t) => ['value' => $t->value, 'label' => $t->label()], self::cases());
+    }
+}

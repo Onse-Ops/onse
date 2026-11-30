@@ -1,0 +1,181 @@
+<?php
+
+namespace App\Http\Controllers\Finance\Wallets;
+
+use App\Crypto\CategoriseTransaction;
+use App\Enums\AccountType;
+use App\Enums\Permission;
+use App\Http\Controllers\Controller;
+use App\Ledger\LedgerException;
+use App\Models\Counterparty;
+use App\Models\Entity;
+use App\Models\GlAccount;
+use App\Models\MoneyAccount;
+use App\Models\User;
+use App\Models\Wallet;
+use App\Models\WalletTransaction;
+use App\Support\CurrentEntity;
+use Brick\Math\BigDecimal;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * The wallet inbox: categorise imported on-chain transfers.
+ */
+class WalletInboxController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->access()->canAnywhere(Permission::WalletsView), 403);
+
+        $visible = Entity::query()->accessibleBy($user, Permission::WalletsView)->pluck('id');
+        $current = CurrentEntity::get($request);
+        $status = in_array($request->query('status'), ['pending', 'categorised', 'ignored'], true) ? $request->query('status') : 'pending';
+        $walletId = $request->integer('wallet') ?: null;
+
+        $items = WalletTransaction::query()
+            ->with(['wallet:id,label,chain,address,entity_id', 'wallet.entity:id,code', 'journalEntry:id,number,status', 'rule:id,name'])
+            ->whereHas('wallet', fn ($q) => $q->whereIn('entity_id', $visible)
+                ->when($current && $visible->contains($current->id), fn ($q2) => $q2->where('entity_id', $current->id)))
+            ->when($walletId, fn ($q, $id) => $q->where('wallet_id', $id))
+            ->where('status', $status)
+            ->orderByDesc('occurred_at')->orderBy('id')
+            ->paginate(50)
+            ->withQueryString()
+            ->through(fn (WalletTransaction $tx) => [
+                'id' => $tx->id,
+                'wallet' => ['id' => $tx->wallet->id, 'label' => $tx->wallet->label, 'entityId' => $tx->wallet->entity_id, 'entity' => $tx->wallet->entity->code, 'chain' => $tx->wallet->chain],
+                'hash' => $tx->tx_hash,
+                'explorerUrl' => $tx->wallet->explorerTxUrl($tx->tx_hash),
+                'occurredAt' => $tx->occurred_at->toIso8601String(),
+                'direction' => $tx->direction,
+                'counterparty' => $tx->counterpartyAddress(),
+                'amount' => (string) BigDecimal::of($tx->amount)->strippedOfTrailingZeros(),
+                'currency' => $tx->currency_code,
+                'fee' => $tx->fee_amount !== null ? (string) BigDecimal::of($tx->fee_amount)->strippedOfTrailingZeros() : null,
+                'feeCurrency' => $tx->fee_currency,
+                'feeOnly' => BigDecimal::of($tx->amount)->isZero(),
+                'status' => $tx->status,
+                'entry' => $tx->journalEntry ? ['id' => $tx->journalEntry->id, 'number' => $tx->journalEntry->number, 'status' => $tx->journalEntry->status->value] : null,
+                'rule' => $tx->rule?->name,
+                'canResolve' => $user->can(Permission::WalletsManage->value, $tx->wallet->entity_id) && $user->can(Permission::FinancePost->value, $tx->wallet->entity_id),
+            ]);
+
+        $postable = Entity::query()->accessibleBy($user, Permission::FinancePost)->get()->map(fn (Entity $e) => $e->id)->values();
+
+        return Inertia::render('finance/wallets/inbox', [
+            'items' => $items,
+            'filters' => ['status' => $status, 'wallet' => $walletId],
+            'wallets' => Wallet::query()->whereIn('entity_id', $visible)->orderBy('label')->get(['id', 'label', 'chain']),
+            'options' => [
+                'expenseCategories' => $this->categories(array_values($postable->all()), AccountType::Expense),
+                'incomeCategories' => $this->categories(array_values($postable->all()), AccountType::Revenue),
+                'counterparties' => Counterparty::query()->active()->orderBy('name')->get(['id', 'name']),
+                'moneyAccounts' => MoneyAccount::query()->active()->with('entity:id,code')->whereIn('entity_id', $postable)->orderBy('name')->get()
+                    ->map(fn (MoneyAccount $m) => ['id' => $m->id, 'entityId' => $m->entity_id, 'entity' => $m->entity->code, 'name' => $m->name, 'currency' => $m->currency_code])->values(),
+            ],
+        ]);
+    }
+
+    public function categorise(Request $request, WalletTransaction $transaction, CategoriseTransaction $categorise): RedirectResponse
+    {
+        $this->authorizeResolve($request->user(), $transaction);
+
+        $data = $request->validate([
+            'action' => ['required', Rule::in(CategoriseTransaction::ACTIONS)],
+            'category_id' => ['nullable', 'integer'],
+            'counterparty_id' => ['nullable', 'integer', 'exists:counterparties,id'],
+            'money_account_id' => ['nullable', 'integer'],
+            'journal_entry_id' => ['nullable', 'integer'],
+            'amount_other' => ['nullable'],
+            'rate' => ['nullable'],
+            'rate_other' => ['nullable'],
+            'description' => ['nullable', 'string', 'max:500'],
+            'post' => ['sometimes', 'boolean'],
+        ]);
+
+        if ($data['action'] === 'intercompany') {
+            $target = MoneyAccount::query()->whereKey((int) ($data['money_account_id'] ?? 0))->first();
+            abort_unless($target && $request->user()->can(Permission::FinancePost->value, $target->entity_id), 403);
+        }
+
+        try {
+            $categorise->handle($transaction, $data['action'], $data, $request->user(), $request->boolean('post', true));
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $data['action'] === 'ignore' ? __('Ignored.') : __('Booked.')]);
+
+        return back();
+    }
+
+    public function reopen(Request $request, WalletTransaction $transaction, CategoriseTransaction $categorise): RedirectResponse
+    {
+        $this->authorizeResolve($request->user(), $transaction);
+
+        try {
+            $categorise->reopen($transaction, $request->user());
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
+
+        return back();
+    }
+
+    /**
+     * Ignore several items, or book all selected fee-only items as fees.
+     */
+    public function bulk(Request $request, CategoriseTransaction $categorise): RedirectResponse
+    {
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['ignore', 'fee'])],
+            'ids' => ['required', 'array', 'max:200'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $done = 0;
+        $failed = [];
+        foreach (WalletTransaction::query()->with('wallet')->whereIn('id', $data['ids'])->pending()->get() as $tx) {
+            $this->authorizeResolve($request->user(), $tx);
+            if ($data['action'] === 'fee' && ! BigDecimal::of($tx->amount)->isZero()) {
+                continue;
+            }
+            try {
+                $categorise->handle($tx, $data['action'], [], $request->user(), post: true);
+                $done++;
+            } catch (LedgerException $e) {
+                $failed[] = $e->getMessage();
+            }
+        }
+
+        Inertia::flash('toast', $failed === []
+            ? ['type' => 'success', 'message' => __(':n items done.', ['n' => $done])]
+            : ['type' => 'warning', 'message' => __(':n items done; :m failed: :reason', ['n' => $done, 'm' => count($failed), 'reason' => $failed[0]])]);
+
+        return back();
+    }
+
+    private function authorizeResolve(User $user, WalletTransaction $tx): void
+    {
+        $entityId = $tx->wallet()->value('entity_id');
+        Gate::forUser($user)->authorize(Permission::WalletsManage->value, $entityId);
+        Gate::forUser($user)->authorize(Permission::FinancePost->value, $entityId);
+    }
+
+    /**
+     * @param  list<int>  $entityIds
+     * @return list<array{id: int, entityId: int, label: string}>
+     */
+    private function categories(array $entityIds, AccountType $type): array
+    {
+        return array_values(GlAccount::query()->categories($type)->whereIn('entity_id', $entityIds)->orderBy('code')->get()
+            ->map(fn (GlAccount $a) => ['id' => $a->id, 'entityId' => $a->entity_id, 'label' => $a->label()])->all());
+    }
+}

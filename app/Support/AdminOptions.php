@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Support;
+
+use App\Enums\Permission;
+use App\Models\Entity;
+use App\Models\Role;
+
+/**
+ * Select options shared by the admin screens.
+ */
+final class AdminOptions
+{
+    /** @return list<array{id: int, name: string, label: string, isOwner: bool}> */
+    public static function roles(): array
+    {
+        return array_values(Role::query()->orderByDesc('is_system')->orderBy('id')->get()
+            ->map(fn (Role $r) => ['id' => $r->id, 'name' => $r->name, 'label' => $r->label, 'isOwner' => $r->isOwner()])
+            ->all());
+    }
+
+    /** @return list<array{id: int, code: string, name: string}> */
+    public static function entities(): array
+    {
+        return array_values(Entity::query()->orderBy('code')->get(['id', 'code', 'name'])
+            ->map(fn (Entity $e) => ['id' => $e->id, 'code' => $e->code, 'name' => $e->name])
+            ->all());
+    }
+
+    /** @return list<array{group: string, label: string, permissions: list<array{value: string, label: string, globalOnly: bool}>}> */
+    public static function permissionCatalogue(): array
+    {
+        $groups = [];
+        foreach (Permission::cases() as $permission) {
+            $groups[$permission->group()][] = [
+                'value' => $permission->value,
+                'label' => $permission->label(),
+                'globalOnly' => $permission->isGlobalOnly(),
+            ];
+        }
+
+        return array_map(
+            fn (string $group, array $permissions) => ['group' => $group, 'label' => Permission::groupLabel($group), 'permissions' => $permissions],
+            array_keys($groups),
+            array_values($groups),
+        );
+    }
+}

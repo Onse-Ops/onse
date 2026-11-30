@@ -1,0 +1,131 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\EntityStatus;
+use App\Enums\Permission;
+use App\Ledger\ChartOfAccounts;
+use Carbon\CarbonImmutable;
+use Database\Factories\EntityFactory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Spatie\Activitylog\Models\Concerns\LogsActivity;
+use Spatie\Activitylog\Support\LogOptions;
+
+/**
+ * A legal entity of the holding.
+ *
+ * @property int $id
+ * @property string $code
+ * @property string $name
+ * @property string|null $legal_name
+ * @property string|null $legal_form
+ * @property string|null $country
+ * @property string $functional_currency
+ * @property EntityStatus $status
+ * @property string|null $registration_number
+ * @property string|null $tax_id
+ * @property string|null $vat_id
+ * @property string|null $address
+ * @property CarbonImmutable|null $incorporation_date
+ * @property int $fiscal_year_start_month
+ * @property string|null $expense_approval_threshold
+ * @property string|null $website
+ * @property string|null $email
+ * @property string|null $logo_path
+ * @property string|null $notes
+ * @property-read int|null $officers_count  withCount alias
+ * @property-read int|null $subsidiaries_count  withCount alias
+ */
+class Entity extends Model
+{
+    /** @use HasFactory<EntityFactory> */
+    use HasFactory, LogsActivity;
+
+    protected $fillable = [
+        'code', 'name', 'legal_name', 'legal_form', 'country', 'functional_currency', 'status',
+        'registration_number', 'tax_id', 'vat_id', 'address', 'incorporation_date',
+        'fiscal_year_start_month', 'website', 'email', 'notes', 'expense_approval_threshold',
+    ];
+
+    protected $attributes = [
+        'status' => 'active',
+        'functional_currency' => 'EUR',
+        'fiscal_year_start_month' => 1,
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'status' => EntityStatus::class,
+            'incorporation_date' => 'date',
+            'fiscal_year_start_month' => 'integer',
+        ];
+    }
+
+    protected static function booted(): void
+    {
+        // Every entity gets the default chart of accounts.
+        static::created(fn (Entity $entity) => ChartOfAccounts::ensureFor($entity));
+    }
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()->useLogName('admin')->logFillable()->logOnlyDirty()->dontLogEmptyChanges();
+    }
+
+    /**
+     * Shareholdings in this entity (who owns it).
+     *
+     * @return HasMany<EntityOwnership, $this>
+     */
+    public function shareholders(): HasMany
+    {
+        return $this->hasMany(EntityOwnership::class);
+    }
+
+    /**
+     * Shareholdings this entity holds in others (its subsidiaries).
+     *
+     * @return HasMany<EntityOwnership, $this>
+     */
+    public function holdings(): HasMany
+    {
+        return $this->hasMany(EntityOwnership::class, 'owner_entity_id');
+    }
+
+    /** @return HasMany<GlAccount, $this> */
+    public function glAccounts(): HasMany
+    {
+        return $this->hasMany(GlAccount::class);
+    }
+
+    /** @return HasMany<EntityOfficer, $this> */
+    public function officers(): HasMany
+    {
+        return $this->hasMany(EntityOfficer::class);
+    }
+
+    /** @return BelongsToMany<EntityGroup, $this> */
+    public function groups(): BelongsToMany
+    {
+        return $this->belongsToMany(EntityGroup::class, 'entity_group_entity');
+    }
+
+    /**
+     * Restrict to entities the user holds the given permission in.
+     *
+     * @param  Builder<Entity>  $query
+     */
+    public function scopeAccessibleBy(Builder $query, User $user, Permission $permission): void
+    {
+        $ids = $user->access()->entityIdsWith($permission);
+
+        if ($ids !== null) {
+            $query->whereIn($this->qualifyColumn('id'), $ids);
+        }
+    }
+}

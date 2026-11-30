@@ -1,0 +1,372 @@
+import type { InertiaLinkProps } from '@inertiajs/react';
+import type { LucideIcon } from 'lucide-react';
+import {
+    ArrowLeftRight,
+    Banknote,
+    Building2,
+    Contact,
+    FileSignature,
+    FileSpreadsheet,
+    Inbox,
+    LayoutGrid,
+    PieChart,
+    Settings2,
+    Target,
+    UserRound,
+    Wallet,
+} from 'lucide-react';
+import { dashboard, portal } from '@/routes';
+import { auditLog } from '@/routes/admin';
+import roles from '@/routes/admin/roles';
+import integrations from '@/routes/admin/integrations';
+import ssoMappings from '@/routes/admin/sso-mappings';
+import users from '@/routes/admin/users';
+import budgets from '@/routes/budgets';
+import equity from '@/routes/equity';
+import bankInbox from '@/routes/finance/bank-inbox';
+import chart from '@/routes/finance/chart';
+import counterparties from '@/routes/finance/counterparties';
+import exchangeRates from '@/routes/finance/exchange-rates';
+import moneyAccounts from '@/routes/finance/money-accounts';
+import periods from '@/routes/finance/periods';
+import recurring from '@/routes/finance/recurring';
+import reports from '@/routes/finance/reports';
+import financeSettings from '@/routes/finance/settings';
+import transactions from '@/routes/finance/transactions';
+import wallets from '@/routes/finance/wallets';
+import walletRules from '@/routes/finance/wallets/rules';
+import { structure } from '@/routes/holding';
+import entities from '@/routes/holding/entities';
+import entityGroups from '@/routes/holding/groups';
+import payroll from '@/routes/payroll';
+import agreements from '@/routes/people/agreements';
+import templates from '@/routes/people/templates';
+import persons from '@/routes/persons';
+import pnl from '@/routes/pnl';
+import { toUrl } from '@/lib/utils';
+
+type Href = NonNullable<InertiaLinkProps['href']>;
+
+/** One screen; shown as a tab inside its section. */
+export type NavPage = { title: string; href: Href; group?: string };
+
+/** One sidebar entry: a job to be done, with its related screens as tabs. */
+export type NavSection = {
+    key: string;
+    title: string;
+    icon: LucideIcon;
+    pages: NavPage[];
+    badge?: number;
+};
+
+export type NavSectionGroup = { label: string | null; sections: NavSection[] };
+
+type Can = Record<string, boolean | undefined>;
+
+/**
+ * The whole navigation in one place (navigation only; every endpoint
+ * authorises itself). Sections without a permitted page disappear.
+ */
+export function buildNavigation(
+    t: (key: string) => string,
+    can: Can,
+    inboxCount: number,
+): { main: NavSectionGroup[]; footer: NavSection[] } {
+    const pages = (...list: (NavPage | false)[]) =>
+        list.filter((p): p is NavPage => p !== false);
+    const section = (
+        key: string,
+        title: string,
+        icon: LucideIcon,
+        list: NavPage[],
+        badge?: number,
+    ): NavSection[] =>
+        list.length > 0 ? [{ key, title, icon, pages: list, badge }] : [];
+
+    const work: NavSection[] = [
+        ...section(
+            'inbox',
+            t('Inbox'),
+            Inbox,
+            pages(
+                !!can['finance.view'] && {
+                    title: t('Bank lines'),
+                    href: bankInbox.index(),
+                },
+                !!can['wallets.view'] && {
+                    title: t('Wallet transfers'),
+                    href: wallets.inbox(),
+                },
+            ),
+            inboxCount,
+        ),
+    ];
+
+    const money: NavSection[] = [
+        ...section(
+            'transactions',
+            t('Transactions'),
+            ArrowLeftRight,
+            pages(
+                !!can['finance.view'] && {
+                    title: t('Transactions'),
+                    href: transactions.index(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Recurring'),
+                    href: recurring.index(),
+                },
+            ),
+        ),
+        ...section(
+            'accounts',
+            t('Accounts'),
+            Wallet,
+            pages(
+                !!can['finance.view'] && {
+                    title: t('Bank and cash'),
+                    href: moneyAccounts.index(),
+                },
+                !!can['wallets.view'] && {
+                    title: t('Crypto wallets'),
+                    href: wallets.index(),
+                },
+                !!can['wallets.view'] && {
+                    title: t('Wallet rules'),
+                    href: walletRules.index(),
+                },
+            ),
+        ),
+        ...section(
+            'reports',
+            t('Reports'),
+            FileSpreadsheet,
+            pages(
+                !!can['finance.view'] && { title: t('P&L'), href: pnl.index() },
+                !!can['reports.consolidated'] && {
+                    title: t('P&L by entity'),
+                    href: pnl.matrix(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Trial balance'),
+                    href: reports.trialBalance(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Account statement'),
+                    href: reports.statement(),
+                },
+            ),
+        ),
+        ...section(
+            'budgets',
+            t('Budgets'),
+            Target,
+            pages(
+                !!can['budget.view'] && {
+                    title: t('Budgets'),
+                    href: budgets.index(),
+                },
+            ),
+        ),
+    ];
+
+    const people: NavSection[] = [
+        ...section(
+            'people',
+            t('People'),
+            Contact,
+            pages(
+                !!can['people.view'] && {
+                    title: t('People'),
+                    href: persons.index(),
+                },
+            ),
+        ),
+        ...section(
+            'agreements',
+            t('Agreements'),
+            FileSignature,
+            pages(
+                !!can['agreements.manage'] && {
+                    title: t('Agreements'),
+                    href: agreements.index(),
+                },
+                !!can['agreements.manage'] && {
+                    title: t('Templates'),
+                    href: templates.index(),
+                },
+            ),
+        ),
+        ...section(
+            'payroll',
+            t('Payroll'),
+            Banknote,
+            pages(
+                !!can['payroll.view'] && {
+                    title: t('Payroll'),
+                    href: payroll.index(),
+                },
+            ),
+        ),
+        ...section(
+            'equity',
+            t('Equity'),
+            PieChart,
+            pages(
+                !!can['equity.view'] && {
+                    title: t('Equity'),
+                    href: equity.index(),
+                },
+            ),
+        ),
+    ];
+
+    const company: NavSection[] = [
+        ...section(
+            'entities',
+            t('Entities'),
+            Building2,
+            pages(
+                !!can['entities.view'] && {
+                    title: t('Entities'),
+                    href: entities.index(),
+                },
+                !!can['entities.view'] && {
+                    title: t('Structure'),
+                    href: structure(),
+                },
+                !!can['entities.manage:global'] && {
+                    title: t('Entity groups'),
+                    href: entityGroups.index(),
+                },
+            ),
+        ),
+    ];
+
+    // Setup that is touched rarely lives behind one entry.
+    const footer: NavSection[] = section(
+        'settings',
+        t('Settings'),
+        Settings2,
+        pages(
+            !!can['users.manage'] && {
+                title: t('Users'),
+                href: users.index(),
+                group: 'access',
+            },
+            !!can['users.manage'] && {
+                title: t('Roles'),
+                href: roles.index(),
+                group: 'access',
+            },
+            !!can['users.manage'] && {
+                title: t('SSO mappings'),
+                href: ssoMappings.index(),
+                group: 'access',
+            },
+            !!can['settings.manage'] && {
+                title: t('Integrations'),
+                href: integrations.index(),
+                group: 'access',
+            },
+            !!can['finance.view'] && {
+                title: t('Chart of accounts'),
+                href: chart.index(),
+                group: 'books',
+            },
+            !!can['finance.view'] && {
+                title: t('P&L structure'),
+                href: pnl.structure(),
+                group: 'books',
+            },
+            !!can['finance.view'] && {
+                title: t('Counterparties'),
+                href: counterparties.index(),
+                group: 'books',
+            },
+            !!can['finance.view'] && {
+                title: t('Accounting periods'),
+                href: periods.index(),
+                group: 'books',
+            },
+            !!can['finance.view'] && {
+                title: t('Exchange rates'),
+                href: exchangeRates.index(),
+                group: 'books',
+            },
+            !!can['settings.manage'] && {
+                title: t('Finance settings'),
+                href: financeSettings.edit(),
+                group: 'books',
+            },
+            !!can['audit.view'] && {
+                title: t('Audit log'),
+                href: auditLog(),
+                group: 'audit',
+            },
+        ),
+    );
+
+    const staff = [...work, ...money, ...people, ...company].length > 0;
+    const home: NavSection[] = [
+        {
+            key: 'dashboard',
+            title: t('Dashboard'),
+            icon: LayoutGrid,
+            pages: [{ title: t('Dashboard'), href: dashboard() }],
+        },
+        ...work,
+        // Employees without other screens get their portal up front; staff find it in the user menu.
+        ...(staff
+            ? []
+            : [
+                  {
+                      key: 'portal',
+                      title: t('My portal'),
+                      icon: UserRound,
+                      pages: [{ title: t('My portal'), href: portal() }],
+                  },
+              ]),
+    ];
+
+    return {
+        main: [
+            { label: null, sections: home },
+            { label: t('Money'), sections: money },
+            { label: t('People'), sections: people },
+            { label: t('Company'), sections: company },
+        ].filter((g) => g.sections.length > 0),
+        footer,
+    };
+}
+
+function pathOf(href: Href): string {
+    const url = toUrl(href);
+
+    return url.startsWith('http') ? new URL(url).pathname : url.split('?')[0];
+}
+
+/**
+ * The section and page the current path belongs to: the longest page path
+ * that prefixes it (so /finance/wallets/inbox is the inbox, not wallets).
+ */
+export function locate(
+    sections: NavSection[],
+    currentPath: string,
+): { section: NavSection; page: NavPage } | null {
+    let best: { section: NavSection; page: NavPage; length: number } | null =
+        null;
+    for (const section of sections) {
+        for (const page of section.pages) {
+            const path = pathOf(page.href);
+            const matches =
+                currentPath === path ||
+                currentPath.startsWith(path.endsWith('/') ? path : `${path}/`);
+            if (matches && (best === null || path.length > best.length)) {
+                best = { section, page, length: path.length };
+            }
+        }
+    }
+
+    return best ? { section: best.section, page: best.page } : null;
+}

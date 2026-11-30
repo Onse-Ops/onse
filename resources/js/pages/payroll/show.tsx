@@ -1,0 +1,1252 @@
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { action } from '@/lib/action';
+import { Money } from '@/components/money';
+import {
+    Banknote,
+    CheckCircle2,
+    Download,
+    FileUp,
+    Pencil,
+    Plus,
+    RefreshCw,
+    Send,
+    Trash2,
+    Undo2,
+} from 'lucide-react';
+import {
+    useEffect,
+    useMemo,
+    useState,
+    type FormEvent,
+    type ReactNode,
+} from 'react';
+import { ConfirmButton } from '@/components/admin/confirm-button';
+import { PageHeader } from '@/components/admin/page-header';
+import InputError from '@/components/input-error';
+import { statusVariant, type PayrollTotal } from '@/components/payroll/status';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
+import { useTrans } from '@/hooks/use-trans';
+import { formatDate, todayLocal, formatMonth } from '@/lib/intl';
+import { formatAmount, isZero } from '@/lib/money';
+import transactions from '@/routes/finance/transactions';
+import payroll from '@/routes/payroll';
+import { Combobox } from '@/components/ui/combobox';
+import { CurrencyPicker } from '@/components/finance/pickers';
+
+type Line = {
+    id: number;
+    person: {
+        id: number;
+        name: string;
+        cryptoAddress: string | null;
+        iban: string | null;
+    };
+    engagement: string | null;
+    kind: string;
+    currency: string;
+    computedBase: string;
+    base: string;
+    baseOverridden: boolean;
+    skipped: boolean;
+    entryRequired: boolean;
+    bonus: string;
+    allowance: string;
+    deduction: string;
+    employerTax: string;
+    gross: string;
+    net: string;
+    settled: string;
+    remaining: string;
+    payoutMethod: string;
+    note: string | null;
+    calculation: string | null;
+    hasInvoice: boolean;
+    invoiceName: string | null;
+};
+
+type Payment = {
+    id: number;
+    date: string;
+    account: string;
+    currency: string;
+    entry: { id: number; number: string | null };
+    reference: string | null;
+    reversed: boolean;
+    matched: boolean;
+    items: {
+        person: string;
+        paid: string;
+        settled: string;
+        lineCurrency: string;
+    }[];
+};
+
+type MoneyAccountOption = {
+    id: number;
+    name: string;
+    currency: string;
+    crypto: boolean;
+};
+
+type Props = {
+    run: {
+        id: number;
+        entity: { id: number; code: string; name: string; currency: string };
+        period: string;
+        status: string;
+        statusLabel: string;
+        accrualEntry: { id: number; number: string | null } | null;
+        createdBy: string | null;
+        approvedBy: string | null;
+        approvedAt: string | null;
+        totals: PayrollTotal[];
+        lines: Line[];
+        payments: Payment[];
+    };
+    moneyAccounts: MoneyAccountOption[];
+    engagements: { id: number; label: string }[];
+    currencies: string[];
+    can: { prepare: boolean; approve: boolean; pay: boolean };
+};
+
+export default function PayrollShow({
+    run,
+    moneyAccounts,
+    engagements,
+    currencies,
+    can,
+}: Props) {
+    const { t, locale } = useTrans();
+    const errors = usePage().props.errors as Record<string, string>;
+    const draft = run.status === 'draft';
+    const post = (url: string) =>
+        action.post(url, {}, { preserveScroll: true });
+
+    return (
+        <>
+            <Head
+                title={`${t('Payroll')} ${formatMonth(run.period, locale)}`}
+            />
+            <div className="flex flex-col gap-6 p-4">
+                <PageHeader
+                    title={`${t('Payroll')} ${formatMonth(run.period, locale)} · ${run.entity.code}`}
+                    description={run.entity.name}
+                    actions={
+                        <>
+                            {draft && can.prepare && (
+                                <>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() =>
+                                            post(payroll.regenerate.url(run.id))
+                                        }
+                                    >
+                                        <RefreshCw />
+                                        {t('Recalculate')}
+                                    </Button>
+                                    <Button
+                                        onClick={() =>
+                                            post(payroll.submit.url(run.id))
+                                        }
+                                    >
+                                        <Send />
+                                        {t('Submit for approval')}
+                                    </Button>
+                                </>
+                            )}
+                            {run.status === 'submitted' &&
+                                (can.prepare || can.approve) && (
+                                    <Button
+                                        variant="outline"
+                                        onClick={() =>
+                                            post(payroll.return.url(run.id))
+                                        }
+                                    >
+                                        <Undo2 />
+                                        {t('Back to draft')}
+                                    </Button>
+                                )}
+                            {run.status === 'submitted' && can.approve && (
+                                <ConfirmButton
+                                    tone="positive"
+                                    title={t('Approve this payroll?')}
+                                    description={t(
+                                        'The accrual is posted to the books on the last day of the month.',
+                                    )}
+                                    confirmLabel={t('Approve')}
+                                    onConfirm={() =>
+                                        post(payroll.approve.url(run.id))
+                                    }
+                                >
+                                    <CheckCircle2 />
+                                    {t('Approve')}
+                                </ConfirmButton>
+                            )}
+                            {run.status === 'approved' &&
+                                can.pay &&
+                                moneyAccounts.length > 0 && (
+                                    <PayDialog
+                                        run={run}
+                                        accounts={moneyAccounts}
+                                    />
+                                )}
+                            {(run.status === 'approved' ||
+                                run.status === 'paid') &&
+                                can.approve &&
+                                run.payments.every((p) => p.reversed) && (
+                                    <ConfirmButton
+                                        title={t('Reopen this payroll?')}
+                                        description={t(
+                                            'The accrual is reversed and the payroll goes back to draft.',
+                                        )}
+                                        confirmLabel={t('Reopen')}
+                                        onConfirm={() =>
+                                            post(payroll.reopen.url(run.id))
+                                        }
+                                    >
+                                        <Undo2 />
+                                        {t('Reopen')}
+                                    </ConfirmButton>
+                                )}
+                        </>
+                    }
+                />
+                <InputError
+                    message={
+                        errors.run ??
+                        errors.items ??
+                        errors.period ??
+                        errors.entry ??
+                        errors.lines ??
+                        errors.date ??
+                        errors.payment ??
+                        errors.invoice
+                    }
+                />
+
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <Badge variant={statusVariant(run.status)}>
+                        {run.statusLabel}
+                    </Badge>
+                    {run.accrualEntry && (
+                        <Link
+                            href={transactions.show(run.accrualEntry.id)}
+                            className="text-muted-foreground hover:underline"
+                        >
+                            {t('Accrual :number', {
+                                number: run.accrualEntry.number ?? '',
+                            })}
+                        </Link>
+                    )}
+                    {run.approvedBy && (
+                        <span className="text-muted-foreground">
+                            {t('Approved by :name', { name: run.approvedBy })}
+                        </span>
+                    )}
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                    {run.totals.map((x) => (
+                        <Card key={x.currency}>
+                            <CardContent className="space-y-1 pt-6 text-sm">
+                                <div className="text-muted-foreground">
+                                    {t('Net pay')}
+                                </div>
+                                <div className="text-2xl font-semibold tabular-nums">
+                                    <Money
+                                        value={x.net}
+                                        currency={x.currency}
+                                    />
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                    {t('Gross :gross · employer taxes :tax', {
+                                        gross: formatAmount(
+                                            x.gross,
+                                            x.currency,
+                                            locale,
+                                        ),
+                                        tax: formatAmount(
+                                            x.employerTax,
+                                            x.currency,
+                                            locale,
+                                        ),
+                                    })}
+                                </div>
+                            </CardContent>
+                        </Card>
+                    ))}
+                </div>
+
+                <Card>
+                    <CardHeader className="flex flex-row items-start justify-between gap-4">
+                        <CardTitle>{t('People')}</CardTitle>
+                        {draft && can.prepare && engagements.length > 0 && (
+                            <AddLineDialog
+                                runId={run.id}
+                                engagements={engagements}
+                                currencies={currencies}
+                                defaultCurrency={run.entity.currency}
+                            />
+                        )}
+                    </CardHeader>
+                    <CardContent className="overflow-x-auto">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>{t('Person')}</TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Base pay')}
+                                    </TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Bonus')}
+                                    </TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Allowance')}
+                                    </TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Deductions')}
+                                    </TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Net pay')}
+                                    </TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Employer taxes')}
+                                    </TableHead>
+                                    <TableHead className="text-right">
+                                        {t('Paid')}
+                                    </TableHead>
+                                    <TableHead className="w-28" />
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {run.lines.length === 0 && (
+                                    <TableRow>
+                                        <TableCell
+                                            colSpan={9}
+                                            className="py-8 text-center text-muted-foreground"
+                                        >
+                                            {t(
+                                                'Nobody has pay in this month. Add pay on the person’s page, then recalculate.',
+                                            )}
+                                        </TableCell>
+                                    </TableRow>
+                                )}
+                                {run.lines.map((l) => {
+                                    const n = (v: string) =>
+                                        isZero(v)
+                                            ? '—'
+                                            : formatAmount(v, null, locale);
+
+                                    return (
+                                        <TableRow key={l.id}>
+                                            <TableCell>
+                                                <div className="font-medium">
+                                                    {l.person.name}
+                                                </div>
+                                                <div className="text-xs text-muted-foreground">
+                                                    {l.engagement} ·{' '}
+                                                    {l.currency} ·{' '}
+                                                    {l.kind === 'contractor'
+                                                        ? t('Contractor')
+                                                        : t('Salary')}
+                                                </div>
+                                                {l.calculation && (
+                                                    <div className="max-w-sm text-xs text-muted-foreground">
+                                                        {l.calculation}
+                                                    </div>
+                                                )}
+                                                {l.note && (
+                                                    <div className="text-xs italic">
+                                                        {l.note}
+                                                    </div>
+                                                )}
+                                                {l.skipped && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="mt-1"
+                                                    >
+                                                        {t(
+                                                            'Nothing to enter this month',
+                                                        )}
+                                                    </Badge>
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="text-right tabular-nums">
+                                                {n(l.base)}
+                                                {l.baseOverridden && (
+                                                    <div className="text-xs text-warning">
+                                                        {t('was :amount', {
+                                                            amount: formatAmount(
+                                                                l.computedBase,
+                                                                null,
+                                                                locale,
+                                                            ),
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="text-right tabular-nums">
+                                                {n(l.bonus)}
+                                            </TableCell>
+                                            <TableCell className="text-right tabular-nums">
+                                                {n(l.allowance)}
+                                            </TableCell>
+                                            <TableCell className="text-right tabular-nums">
+                                                {n(l.deduction)}
+                                            </TableCell>
+                                            <TableCell className="text-right font-medium tabular-nums">
+                                                <Money value={l.net} />
+                                            </TableCell>
+                                            <TableCell className="text-right tabular-nums">
+                                                {n(l.employerTax)}
+                                            </TableCell>
+                                            <TableCell className="text-right tabular-nums">
+                                                {n(l.settled)}
+                                            </TableCell>
+                                            <TableCell className="text-right whitespace-nowrap">
+                                                {draft && can.prepare && (
+                                                    <LineDialog line={l} />
+                                                )}
+                                                {(can.prepare ||
+                                                    l.hasInvoice) && (
+                                                    <InvoiceButton
+                                                        line={l}
+                                                        canUpload={can.prepare}
+                                                    />
+                                                )}
+                                                {run.status !== 'draft' &&
+                                                    run.status !==
+                                                        'submitted' && (
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            asChild
+                                                            aria-label={t(
+                                                                'Payslip',
+                                                            )}
+                                                        >
+                                                            <a
+                                                                href={payroll.lines.payslip.url(
+                                                                    l.id,
+                                                                )}
+                                                            >
+                                                                <Download />
+                                                            </a>
+                                                        </Button>
+                                                    )}
+                                                {draft && can.prepare && (
+                                                    <ConfirmButton
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        aria-label={t('Remove')}
+                                                        title={t(
+                                                            'Remove :name from this payroll?',
+                                                            {
+                                                                name: l.person
+                                                                    .name,
+                                                            },
+                                                        )}
+                                                        confirmLabel={t(
+                                                            'Remove',
+                                                        )}
+                                                        onConfirm={() =>
+                                                            action.delete(
+                                                                payroll.lines.destroy.url(
+                                                                    l.id,
+                                                                ),
+                                                                {
+                                                                    preserveScroll: true,
+                                                                },
+                                                            )
+                                                        }
+                                                    >
+                                                        <Trash2 />
+                                                    </ConfirmButton>
+                                                )}
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
+                            </TableBody>
+                        </Table>
+                    </CardContent>
+                </Card>
+
+                {run.payments.length > 0 && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t('Payments')}</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            <ul className="divide-y text-sm">
+                                {run.payments.map((p) => (
+                                    <li
+                                        key={p.id}
+                                        className={`flex flex-wrap items-start justify-between gap-2 py-3 ${p.reversed ? 'text-muted-foreground line-through' : ''}`}
+                                    >
+                                        <div>
+                                            <div className="font-medium">
+                                                {formatDate(p.date, locale)} ·{' '}
+                                                {p.account}
+                                                {p.matched && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="ml-2 no-underline"
+                                                    >
+                                                        {t('Matched on-chain')}
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <div className="text-xs">
+                                                {p.items
+                                                    .map(
+                                                        (i) =>
+                                                            `${i.person}: ${formatAmount(i.paid, p.currency, locale)}${p.currency !== i.lineCurrency ? ` (${formatAmount(i.settled, i.lineCurrency, locale)})` : ''}`,
+                                                    )
+                                                    .join(' · ')}
+                                            </div>
+                                            {p.reference && (
+                                                <div className="text-xs">
+                                                    {p.reference}
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <Link
+                                                href={transactions.show(
+                                                    p.entry.id,
+                                                )}
+                                                className="text-xs hover:underline"
+                                            >
+                                                {p.entry.number}
+                                            </Link>
+                                            {!p.reversed && can.pay && (
+                                                <ConfirmButton
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    title={t(
+                                                        'Reverse this payment?',
+                                                    )}
+                                                    description={t(
+                                                        'A reversing entry is posted; a matched transfer goes back to the wallet inbox.',
+                                                    )}
+                                                    confirmLabel={t('Reverse')}
+                                                    onConfirm={() =>
+                                                        post(
+                                                            payroll.payments.reverse.url(
+                                                                p.id,
+                                                            ),
+                                                        )
+                                                    }
+                                                >
+                                                    {t('Reverse')}
+                                                </ConfirmButton>
+                                            )}
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        </CardContent>
+                    </Card>
+                )}
+            </div>
+        </>
+    );
+}
+
+function LineDialog({ line }: { line: Line }) {
+    const { t, locale } = useTrans();
+    const [open, setOpen] = useState(false);
+    const form = useForm({
+        base: line.baseOverridden ? line.base : '',
+        bonus: isZero(line.bonus) ? '' : line.bonus,
+        allowance: isZero(line.allowance) ? '' : line.allowance,
+        deduction: isZero(line.deduction) ? '' : line.deduction,
+        employer_tax: isZero(line.employerTax) ? '' : line.employerTax,
+        note: line.note ?? '',
+        skipped: line.skipped,
+    });
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        form.put(payroll.lines.update.url(line.id), {
+            preserveScroll: true,
+            onSuccess: () => setOpen(false),
+        });
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label={t('Edit')}>
+                    <Pencil />
+                </Button>
+            </DialogTrigger>
+            <DialogContent>
+                <form onSubmit={submit} className="grid gap-4">
+                    <DialogHeader>
+                        <DialogTitle>{line.person.name}</DialogTitle>
+                        <DialogDescription>
+                            {t(
+                                'Amounts in :currency. Leave the base empty to use the calculated :amount.',
+                                {
+                                    currency: line.currency,
+                                    amount: formatAmount(
+                                        line.computedBase,
+                                        null,
+                                        locale,
+                                    ),
+                                },
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Amount
+                            id="base"
+                            label={t('Base pay')}
+                            value={form.data.base}
+                            placeholder={line.computedBase}
+                            onChange={(v) => form.setData('base', v)}
+                            error={form.errors.base}
+                        />
+                        <Amount
+                            id="bonus"
+                            label={t('Bonus')}
+                            value={form.data.bonus}
+                            onChange={(v) => form.setData('bonus', v)}
+                            error={form.errors.bonus}
+                        />
+                        <Amount
+                            id="allowance"
+                            label={t('Allowance')}
+                            value={form.data.allowance}
+                            onChange={(v) => form.setData('allowance', v)}
+                            error={form.errors.allowance}
+                        />
+                        <Amount
+                            id="deduction"
+                            label={t('Deductions (withheld)')}
+                            value={form.data.deduction}
+                            onChange={(v) => form.setData('deduction', v)}
+                            error={form.errors.deduction}
+                        />
+                        <Amount
+                            id="employer_tax"
+                            label={t('Employer taxes')}
+                            value={form.data.employer_tax}
+                            onChange={(v) => form.setData('employer_tax', v)}
+                            error={form.errors.employer_tax}
+                        />
+                    </div>
+                    {(line.entryRequired || line.skipped) && (
+                        <div className="flex items-start gap-2">
+                            <Checkbox
+                                id="skipped"
+                                checked={form.data.skipped}
+                                onCheckedChange={(v) =>
+                                    form.setData('skipped', v === true)
+                                }
+                            />
+                            <Label
+                                htmlFor="skipped"
+                                className="grid gap-1 font-normal"
+                            >
+                                <span className="font-medium">
+                                    {t('Nothing to enter this month')}
+                                </span>
+                                <span className="text-xs text-muted-foreground">
+                                    {t(
+                                        'No hours, days or deliverables to pay this month. The line stays when the payroll is recalculated.',
+                                    )}
+                                </span>
+                            </Label>
+                        </div>
+                    )}
+                    <div className="grid gap-2">
+                        <Label htmlFor="note">{t('Note')}</Label>
+                        <Textarea
+                            id="note"
+                            rows={2}
+                            value={form.data.note}
+                            onChange={(e) =>
+                                form.setData('note', e.target.value)
+                            }
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button type="submit" disabled={form.processing}>
+                            {t('Save')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function AddLineDialog({
+    runId,
+    engagements,
+    currencies,
+    defaultCurrency,
+}: {
+    runId: number;
+    engagements: { id: number; label: string }[];
+    currencies: string[];
+    defaultCurrency: string;
+}) {
+    const { t } = useTrans();
+    const [open, setOpen] = useState(false);
+    const form = useForm({
+        engagement_id: String(engagements[0]?.id ?? ''),
+        currency_code: defaultCurrency,
+    });
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        form.post(payroll.lines.store.url(runId), {
+            preserveScroll: true,
+            onSuccess: () => setOpen(false),
+        });
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+                <Button variant="outline" size="sm">
+                    <Plus />
+                    {t('Add person')}
+                </Button>
+            </DialogTrigger>
+            <DialogContent>
+                <form onSubmit={submit} className="grid gap-4">
+                    <DialogHeader>
+                        <DialogTitle>{t('Add person')}</DialogTitle>
+                    </DialogHeader>
+                    <div className="grid gap-2">
+                        <Label htmlFor="engagement_id">{t('Engagement')}</Label>
+                        <Combobox
+                            id="engagement_id"
+                            value={
+                                form.data.engagement_id == null
+                                    ? ''
+                                    : String(form.data.engagement_id)
+                            }
+                            onChange={(v) => form.setData('engagement_id', v)}
+                            options={engagements.map((e) => ({
+                                value: String(e.id),
+                                label: e.label,
+                            }))}
+                        />
+                        <InputError message={form.errors.engagement_id} />
+                    </div>
+                    <div className="grid gap-2">
+                        <Label htmlFor="currency_code">{t('Currency')}</Label>
+                        <CurrencyPicker
+                            id="currency_code"
+                            currencies={currencies}
+                            value={form.data.currency_code}
+                            onChange={(v) => form.setData('currency_code', v)}
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button type="submit" disabled={form.processing}>
+                            {t('Add')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function InvoiceButton({
+    line,
+    canUpload,
+}: {
+    line: Line;
+    canUpload: boolean;
+}) {
+    const { t } = useTrans();
+
+    if (line.hasInvoice) {
+        return (
+            <Button
+                variant="ghost"
+                size="icon"
+                asChild
+                aria-label={t('Invoice: :name', {
+                    name: line.invoiceName ?? '',
+                })}
+                title={line.invoiceName ?? ''}
+            >
+                <a href={payroll.lines.invoice.show.url(line.id)}>
+                    <FileUp />
+                </a>
+            </Button>
+        );
+    }
+    if (!canUpload || line.kind !== 'contractor') {
+        return null;
+    }
+
+    return (
+        <label
+            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent"
+            title={t('Attach invoice')}
+        >
+            <FileUp className="size-4" />
+            <input
+                type="file"
+                className="sr-only"
+                accept="application/pdf,image/png,image/jpeg"
+                aria-label={t('Attach invoice')}
+                onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                        action.post(
+                            payroll.lines.invoice.store.url(line.id),
+                            { invoice: file },
+                            { forceFormData: true, preserveScroll: true },
+                        );
+                    }
+                }}
+            />
+        </label>
+    );
+}
+
+type Candidate = {
+    id: number;
+    date: string;
+    amount: string;
+    currency: string;
+    to: string;
+    txHash: string;
+    knownPayee: boolean;
+};
+
+function PayDialog({
+    run,
+    accounts,
+}: {
+    run: Props['run'];
+    accounts: MoneyAccountOption[];
+}) {
+    const { t, locale } = useTrans();
+    const [open, setOpen] = useState(false);
+    const open_lines = run.lines.filter((l) => !isZero(l.remaining));
+    const [selected, setSelected] = useState<
+        Record<number, { paid: string; settled: string } | undefined>
+    >({});
+    const form = useForm({
+        money_account_id: String(accounts[0]?.id ?? ''),
+        date: todayLocal(),
+        rate: '',
+        reference: '',
+        wallet_transaction_id: '',
+    });
+    const account = accounts.find(
+        (a) => String(a.id) === form.data.money_account_id,
+    );
+    const [candidates, setCandidates] = useState<Candidate[]>([]);
+    const errors = form.errors as Record<string, string | undefined>;
+
+    useEffect(() => {
+        if (!open || !account?.crypto) {
+            setCandidates([]);
+            return;
+        }
+        fetch(
+            payroll.candidates.url(run.id, {
+                query: { money_account_id: account.id },
+            }),
+            { headers: { Accept: 'application/json' } },
+        )
+            .then((r) => (r.ok ? r.json() : []))
+            .then(setCandidates)
+            .catch(() => setCandidates([]));
+    }, [open, account?.id, account?.crypto, run.id]);
+
+    const toggle = (l: Line, on: boolean) =>
+        setSelected((s) => ({
+            ...s,
+            [l.id]: on
+                ? {
+                      paid:
+                          account && account.currency === l.currency
+                              ? l.remaining
+                              : '',
+                      settled: l.remaining,
+                  }
+                : undefined,
+        }));
+
+    const items = useMemo(
+        () =>
+            Object.entries(selected)
+                // Only lines still owed (a payment elsewhere may have closed one).
+                .filter(
+                    ([id, v]) =>
+                        v && open_lines.some((l) => l.id === Number(id)),
+                )
+                .map(([id, v]) => ({
+                    line_id: Number(id),
+                    paid: v!.paid,
+                    settled: v!.settled,
+                })),
+        [selected, open_lines],
+    );
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        form.transform((d) => ({
+            ...d,
+            rate: d.rate || null,
+            wallet_transaction_id: d.wallet_transaction_id || null,
+            items,
+        }));
+        form.post(payroll.pay.url(run.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setOpen(false);
+                setSelected({});
+            },
+        });
+    };
+
+    const differentCurrency = open_lines.some(
+        (l) => selected[l.id] && account && l.currency !== account.currency,
+    );
+
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(o) => {
+                // Start fresh each time: amounts owed may have changed.
+                if (o) {
+                    setSelected({});
+                }
+                setOpen(o);
+            }}
+        >
+            <DialogTrigger asChild>
+                <Button>
+                    <Banknote />
+                    {t('Record payment')}
+                </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-2xl">
+                <form onSubmit={submit} className="grid gap-4">
+                    <DialogHeader>
+                        <DialogTitle>{t('Record payment')}</DialogTitle>
+                        <DialogDescription>
+                            {t(
+                                'One payment from one account; pick everyone it covers. Partial amounts are fine.',
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 sm:grid-cols-3">
+                        <Field
+                            id="pay-account"
+                            label={t('Paid from')}
+                            error={errors.money_account_id}
+                        >
+                            <Combobox
+                                id="pay-account"
+                                value={
+                                    form.data.money_account_id == null
+                                        ? ''
+                                        : String(form.data.money_account_id)
+                                }
+                                onChange={(v) => {
+                                    form.setData((d) => ({
+                                        ...d,
+                                        money_account_id: v,
+                                        wallet_transaction_id: '',
+                                    }));
+                                    setSelected({});
+                                }}
+                                options={accounts.map((a) => ({
+                                    value: String(a.id),
+                                    label: `${a.name} (${a.currency})`,
+                                }))}
+                            />
+                        </Field>
+                        <Field
+                            id="pay-date"
+                            label={t('Date')}
+                            error={errors.date}
+                        >
+                            <Input
+                                id="pay-date"
+                                type="date"
+                                value={form.data.date}
+                                onChange={(e) =>
+                                    form.setData('date', e.target.value)
+                                }
+                                required
+                            />
+                        </Field>
+                        <Field id="pay-ref" label={t('Reference')}>
+                            <Input
+                                id="pay-ref"
+                                value={form.data.reference}
+                                onChange={(e) =>
+                                    form.setData('reference', e.target.value)
+                                }
+                            />
+                        </Field>
+                    </div>
+
+                    <div className="max-h-72 space-y-2 overflow-y-auto">
+                        {open_lines.map((l) => {
+                            const s = selected[l.id];
+                            const sameCurrency =
+                                account?.currency === l.currency;
+
+                            return (
+                                <div
+                                    key={l.id}
+                                    className="grid items-center gap-2 rounded-md border p-2 sm:grid-cols-[1fr_9rem_9rem]"
+                                >
+                                    <label className="flex items-center gap-2 text-sm">
+                                        <Checkbox
+                                            checked={!!s}
+                                            onCheckedChange={(v) =>
+                                                toggle(l, v === true)
+                                            }
+                                        />
+                                        <span>
+                                            {l.person.name}
+                                            <span className="block text-xs text-muted-foreground">
+                                                {t(':amount owed', {
+                                                    amount: formatAmount(
+                                                        l.remaining,
+                                                        l.currency,
+                                                        locale,
+                                                    ),
+                                                })}
+                                            </span>
+                                        </span>
+                                    </label>
+                                    {s && (
+                                        <>
+                                            <Input
+                                                aria-label={t(
+                                                    'Paid (:currency)',
+                                                    {
+                                                        currency:
+                                                            account?.currency ??
+                                                            '',
+                                                    },
+                                                )}
+                                                inputMode="decimal"
+                                                placeholder={account?.currency}
+                                                value={s.paid}
+                                                onChange={(e) =>
+                                                    setSelected((x) => ({
+                                                        ...x,
+                                                        [l.id]: {
+                                                            ...s,
+                                                            paid: e.target
+                                                                .value,
+                                                            settled:
+                                                                sameCurrency
+                                                                    ? e.target
+                                                                          .value
+                                                                    : s.settled,
+                                                        },
+                                                    }))
+                                                }
+                                            />
+                                            {!sameCurrency ? (
+                                                <Input
+                                                    aria-label={t(
+                                                        'Settles (:currency)',
+                                                        {
+                                                            currency:
+                                                                l.currency,
+                                                        },
+                                                    )}
+                                                    inputMode="decimal"
+                                                    placeholder={l.currency}
+                                                    value={s.settled}
+                                                    onChange={(e) =>
+                                                        setSelected((x) => ({
+                                                            ...x,
+                                                            [l.id]: {
+                                                                ...s,
+                                                                settled:
+                                                                    e.target
+                                                                        .value,
+                                                            },
+                                                        }))
+                                                    }
+                                                />
+                                            ) : (
+                                                <span />
+                                            )}
+                                        </>
+                                    )}
+                                </div>
+                            );
+                        })}
+                        <InputError
+                            message={
+                                Object.entries(errors).find(([k]) =>
+                                    k.startsWith('items'),
+                                )?.[1]
+                            }
+                        />
+                    </div>
+
+                    {account && account.currency !== run.entity.currency && (
+                        <Field
+                            id="pay-rate"
+                            label={t('Rate: 1 :from in :to (optional)', {
+                                from: account.currency,
+                                to: run.entity.currency,
+                            })}
+                            error={errors.rate}
+                        >
+                            <Input
+                                id="pay-rate"
+                                inputMode="decimal"
+                                value={form.data.rate}
+                                onChange={(e) =>
+                                    form.setData('rate', e.target.value)
+                                }
+                                placeholder={t('Stored rate of the day')}
+                            />
+                        </Field>
+                    )}
+                    {differentCurrency && (
+                        <p className="text-xs text-muted-foreground">
+                            {t(
+                                'Paid and settled amounts can differ; the difference is booked as an exchange gain or loss.',
+                            )}
+                        </p>
+                    )}
+
+                    {account?.crypto && (
+                        <Field
+                            id="pay-tx"
+                            label={t('Match an on-chain transfer (optional)')}
+                            error={errors.wallet_transaction_id}
+                        >
+                            <NativeSelect
+                                id="pay-tx"
+                                value={form.data.wallet_transaction_id}
+                                onChange={(e) =>
+                                    form.setData(
+                                        'wallet_transaction_id',
+                                        e.target.value,
+                                    )
+                                }
+                            >
+                                <option value="">{t('Do not match')}</option>
+                                {candidates.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                        {formatDate(c.date, locale)} ·{' '}
+                                        <Money
+                                            value={c.amount}
+                                            currency={c.currency}
+                                        />{' '}
+                                        → {c.to.slice(0, 8)}…
+                                        {c.knownPayee ? ` ✓ ${t('payee')}` : ''}
+                                    </option>
+                                ))}
+                            </NativeSelect>
+                        </Field>
+                    )}
+
+                    <DialogFooter>
+                        <Button
+                            type="submit"
+                            disabled={form.processing || items.length === 0}
+                        >
+                            {t('Record payment')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function Amount({
+    id,
+    label,
+    value,
+    onChange,
+    error,
+    placeholder,
+}: {
+    id: string;
+    label: string;
+    value: string;
+    onChange: (v: string) => void;
+    error?: string;
+    placeholder?: string;
+}) {
+    return (
+        <Field id={id} label={label} error={error}>
+            <Input
+                id={id}
+                inputMode="decimal"
+                value={value}
+                placeholder={placeholder ?? '0'}
+                onChange={(e) => onChange(e.target.value)}
+            />
+        </Field>
+    );
+}
+
+function Field({
+    id,
+    label,
+    error,
+    children,
+}: {
+    id: string;
+    label: string;
+    error?: string;
+    children: ReactNode;
+}) {
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor={id}>{label}</Label>
+            {children}
+            <InputError message={error} />
+        </div>
+    );
+}
+
+PayrollShow.layout = {
+    breadcrumbs: [{ title: 'Payroll', href: payroll.index() }],
+};

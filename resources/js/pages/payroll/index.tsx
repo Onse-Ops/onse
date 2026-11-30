@@ -1,0 +1,199 @@
+import { Head, Link, useForm } from '@inertiajs/react';
+import { formatMonth } from '@/lib/intl';
+import { Plus } from 'lucide-react';
+import type { FormEvent } from 'react';
+import { PageHeader } from '@/components/admin/page-header';
+import { Pagination } from '@/components/admin/pagination';
+import InputError from '@/components/input-error';
+import { statusVariant, type PayrollTotal } from '@/components/payroll/status';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import { useTrans } from '@/hooks/use-trans';
+import { formatAmount } from '@/lib/money';
+import payroll from '@/routes/payroll';
+import type { Paginated } from '@/types';
+import { Combobox } from '@/components/ui/combobox';
+
+type Run = {
+    id: number;
+    entity: string;
+    period: string;
+    status: string;
+    statusLabel: string;
+    people: number;
+    totals: PayrollTotal[];
+};
+
+type Props = {
+    runs: Paginated<Run>;
+    entities: { id: number; code: string; name: string }[];
+    defaults: { entityId: number | null; month: string };
+};
+
+export default function PayrollIndex({ runs, entities, defaults }: Props) {
+    const { t, locale } = useTrans();
+    const form = useForm({
+        entity_id: String(defaults.entityId ?? entities[0]?.id ?? ''),
+        month: defaults.month,
+    });
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        form.post(payroll.store.url());
+    };
+
+    return (
+        <>
+            <Head title={t('Payroll')} />
+            <div className="flex flex-col gap-6 p-4">
+                <PageHeader
+                    title={t('Payroll')}
+                    description={t(
+                        'Monthly runs drafted from pay records; approval posts the accrual, payments clear it.',
+                    )}
+                />
+
+                {entities.length > 0 && (
+                    <Card>
+                        <CardContent className="pt-6">
+                            <form
+                                onSubmit={submit}
+                                className="flex flex-wrap items-end gap-3"
+                            >
+                                <div className="grid gap-2">
+                                    <Label htmlFor="entity_id">
+                                        {t('Entity')}
+                                    </Label>
+                                    <Combobox
+                                        id="entity_id"
+                                        value={String(
+                                            form.data.entity_id ?? '',
+                                        )}
+                                        onChange={(v) =>
+                                            form.setData('entity_id', v)
+                                        }
+                                        options={entities.map((e) => ({
+                                            value: String(e.id),
+                                            label: e.name,
+                                            hint: e.code,
+                                        }))}
+                                    />
+                                </div>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="month">{t('Month')}</Label>
+                                    <Input
+                                        id="month"
+                                        type="month"
+                                        value={form.data.month}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'month',
+                                                e.target.value,
+                                            )
+                                        }
+                                        required
+                                    />
+                                </div>
+                                <Button
+                                    type="submit"
+                                    disabled={form.processing}
+                                >
+                                    <Plus />
+                                    {t('Draft payroll')}
+                                </Button>
+                                <InputError
+                                    message={
+                                        (
+                                            form.errors as Record<
+                                                string,
+                                                string | undefined
+                                            >
+                                        ).period ??
+                                        form.errors.month ??
+                                        form.errors.entity_id
+                                    }
+                                />
+                            </form>
+                        </CardContent>
+                    </Card>
+                )}
+
+                <div className="surface">
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead>{t('Month')}</TableHead>
+                                <TableHead>{t('Entity')}</TableHead>
+                                <TableHead>{t('People')}</TableHead>
+                                <TableHead>{t('Net pay')}</TableHead>
+                                <TableHead>{t('Status')}</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {runs.data.length === 0 && (
+                                <TableRow>
+                                    <TableCell
+                                        colSpan={5}
+                                        className="py-8 text-center text-muted-foreground"
+                                    >
+                                        {t('No payroll runs yet.')}
+                                    </TableCell>
+                                </TableRow>
+                            )}
+                            {runs.data.map((r) => (
+                                <TableRow key={r.id}>
+                                    <TableCell>
+                                        <Link
+                                            href={payroll.show(r.id)}
+                                            className="font-medium hover:underline"
+                                        >
+                                            {formatMonth(r.period, locale)}
+                                        </Link>
+                                    </TableCell>
+                                    <TableCell>{r.entity}</TableCell>
+                                    <TableCell className="tabular-nums">
+                                        {r.people}
+                                    </TableCell>
+                                    <TableCell className="tabular-nums">
+                                        {r.totals
+                                            .map((x) =>
+                                                formatAmount(
+                                                    x.net,
+                                                    x.currency,
+                                                    locale,
+                                                ),
+                                            )
+                                            .join(' · ') || '—'}
+                                    </TableCell>
+                                    <TableCell>
+                                        <Badge
+                                            variant={statusVariant(r.status)}
+                                        >
+                                            {r.statusLabel}
+                                        </Badge>
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                </div>
+                <Pagination page={runs} />
+            </div>
+        </>
+    );
+}
+
+PayrollIndex.layout = {
+    breadcrumbs: [{ title: 'Payroll', href: payroll.index() }],
+};

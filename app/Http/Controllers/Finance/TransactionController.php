@@ -1,0 +1,303 @@
+<?php
+
+namespace App\Http\Controllers\Finance;
+
+use App\Enums\JournalStatus;
+use App\Enums\JournalType;
+use App\Enums\Permission;
+use App\Http\Controllers\Controller;
+use App\Ledger\Approvals;
+use App\Ledger\EntryChanges;
+use App\Ledger\LedgerException;
+use App\Ledger\Money;
+use App\Models\Attachment;
+use App\Models\Entity;
+use App\Models\JournalEntry;
+use App\Models\JournalLine;
+use App\Models\User;
+use App\Support\CurrentEntity;
+use App\Support\Like;
+use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class TransactionController extends Controller
+{
+    /**
+     * The main line's own amount when it differs from the functional currency.
+     *
+     * @return array{amount: string, currency: string}|null
+     */
+    private function originalAmount(JournalEntry $entry): ?array
+    {
+        $main = $entry->lines->sortByDesc(fn ($l) => BigDecimal::of($l->debit))->first();
+        if ($main === null || $main->currency_code === $entry->entity->functional_currency) {
+            return null;
+        }
+
+        return ['amount' => Money::str(BigDecimal::of($main->amount)->abs()), 'currency' => $main->currency_code];
+    }
+
+    public function index(Request $request): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->access()->canAnywhere(Permission::FinanceView), 403);
+
+        $visible = $user->access()->entityIdsWith(Permission::FinanceView);
+        $current = CurrentEntity::get($request);
+        $entityId = $request->integer('entity') ?: ($current?->id);
+        if ($entityId && ! $user->can(Permission::FinanceView->value, $entityId)) {
+            $entityId = null;
+        }
+
+        $filters = [
+            'entity' => $entityId,
+            'status' => JournalStatus::tryFrom((string) $request->query('status'))?->value,
+            'type' => JournalType::tryFrom((string) $request->query('type'))?->value,
+            'from' => $this->date($request->query('from')),
+            'to' => $this->date($request->query('to')),
+            'search' => trim((string) $request->query('search', '')),
+            'account' => $request->integer('account') ?: null,
+        ];
+
+        $entries = JournalEntry::query()
+            ->with(['entity:id,code,functional_currency', 'lines:id,journal_entry_id,line_no,debit,amount,currency_code'])
+            ->withSum('lines as total', 'debit')
+            ->when($visible !== null, fn ($q) => $q->whereIn('entity_id', $visible))
+            ->when($filters['entity'], fn ($q, $id) => $q->where('entity_id', $id))
+            ->when($filters['status'], fn ($q, $s) => $q->where('status', $s))
+            ->when($filters['type'], fn ($q, $t) => $q->where('type', $t))
+            ->when($filters['from'], fn ($q, $d) => $q->whereDate('date', '>=', $d))
+            ->when($filters['to'], fn ($q, $d) => $q->whereDate('date', '<=', $d))
+            ->when($filters['account'], fn ($q, $a) => $q->whereHas('lines', fn ($l) => $l->where('gl_account_id', $a)))
+            ->when($filters['search'] !== '', function ($q) use ($filters) {
+                $q->where(function ($w) use ($filters) {
+                    Like::orWhereContains($w, 'description', $filters['search']);
+                    Like::orWhereContains($w, 'number', $filters['search']);
+                });
+            })
+            ->orderByDesc('date')->orderByDesc('id')
+            ->paginate(50)
+            ->withQueryString()
+            ->through(fn (JournalEntry $e) => [
+                'id' => $e->id,
+                'number' => $e->number,
+                'date' => $e->date->toDateString(),
+                'description' => $e->description,
+                'type' => $e->type->value,
+                'typeLabel' => $e->type->label(),
+                'status' => $e->status->value,
+                'entity' => $e->entity->code,
+                'total' => Money::str(BigDecimal::of((string) ($e->total ?? 0))),
+                'currency' => $e->entity->functional_currency,
+                // What was actually paid or received, when it was in another
+                // currency (e.g. 8 400 USD booked as 7 727.69 EUR).
+                'original' => $this->originalAmount($e),
+                'isIntercompany' => $e->group_uuid !== null,
+            ]);
+
+        return Inertia::render('finance/transactions/index', [
+            'entries' => $entries,
+            'filters' => $filters,
+            'entities' => Entity::query()->accessibleBy($user, Permission::FinanceView)->orderBy('code')->get(['id', 'code', 'name']),
+            'types' => JournalType::options(),
+            'canPost' => $user->access()->canAnywhere(Permission::FinancePost),
+            'canManual' => $user->access()->canAnywhere(Permission::FinanceJournalManual),
+        ]);
+    }
+
+    public function show(Request $request, JournalEntry $entry): Response
+    {
+        Gate::authorize(Permission::FinanceView->value, $entry->entity_id);
+
+        /** @var User $user */
+        $user = $request->user();
+        $entry->load(['entity', 'lines.account', 'lines.counterparty', 'creator:id,name', 'poster:id,name', 'reversalOf:id,number', 'reversedBy:id,number,reversal_of_id', 'attachments.uploader:id,name']);
+        $sibling = $entry->sibling();
+        $canPost = $user->can(Permission::FinancePost->value, $entry->entity_id)
+            && ($entry->type !== JournalType::Manual || $user->can(Permission::FinanceJournalManual->value, $entry->entity_id))
+            && ($sibling === null || $user->can(Permission::FinancePost->value, $sibling->entity_id));
+
+        // An intercompany pair is held as a whole: the receiving side follows the sender.
+        $approvals = app(Approvals::class);
+        $held = collect([$entry, $sibling])->filter()->first(fn (JournalEntry $e) => $approvals->needsApproval($e));
+        $needsApproval = ! $entry->isPosted() && $held !== null;
+
+        return Inertia::render('finance/transactions/show', [
+            'needsApproval' => $needsApproval,
+            'entry' => [
+                'id' => $entry->id,
+                'number' => $entry->number,
+                'date' => $entry->date->toDateString(),
+                'description' => $entry->description,
+                'type' => $entry->type->value,
+                'typeLabel' => $entry->type->label(),
+                'status' => $entry->status->value,
+                'statusLabel' => $entry->status->label(),
+                'entity' => ['id' => $entry->entity->id, 'code' => $entry->entity->code, 'name' => $entry->entity->name, 'currency' => $entry->entity->functional_currency],
+                'createdBy' => $entry->creator?->name,
+                'createdAt' => $entry->created_at?->toIso8601String(),
+                'postedBy' => $entry->poster?->name,
+                'postedAt' => $entry->posted_at?->toIso8601String(),
+                'reversalOf' => $entry->reversalOf ? ['id' => $entry->reversalOf->id, 'number' => $entry->reversalOf->number] : null,
+                'reversedBy' => $entry->reversedBy ? ['id' => $entry->reversedBy->id, 'number' => $entry->reversedBy->number] : null,
+                'sibling' => $sibling && $user->can(Permission::FinanceView->value, $sibling->entity_id)
+                    ? ['id' => $sibling->id, 'number' => $sibling->number, 'entity' => $sibling->entity->code]
+                    : null,
+                'lines' => $entry->lines->map(fn (JournalLine $l) => [
+                    'id' => $l->id,
+                    'account' => ['id' => $l->account->id, 'code' => $l->account->code, 'name' => $l->account->name],
+                    'debit' => Money::str(BigDecimal::of($l->debit)),
+                    'credit' => Money::str(BigDecimal::of($l->credit)),
+                    'amount' => Money::str(BigDecimal::of($l->amount)),
+                    'currency' => $l->currency_code,
+                    'rate' => Money::str(BigDecimal::of($l->rate)),
+                    'counterparty' => $l->counterparty?->name,
+                    'description' => $l->description,
+                ])->values(),
+                'totalDebit' => Money::str($entry->lines->reduce(fn (BigDecimal $s, JournalLine $l) => $s->plus($l->debit), BigDecimal::zero())),
+                'totalCredit' => Money::str($entry->lines->reduce(fn (BigDecimal $s, JournalLine $l) => $s->plus($l->credit), BigDecimal::zero())),
+                'attachments' => $entry->attachments->map(fn (Attachment $a) => [
+                    'id' => $a->id,
+                    'name' => $a->original_name,
+                    'size' => $a->size,
+                    'uploadedBy' => $a->uploader?->name,
+                ])->values(),
+            ],
+            'can' => [
+                'edit' => ! $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! in_array($entry->meta['source'] ?? null, ['wallet', 'bank_import'], true),
+                'post' => ! $entry->isPosted() && $canPost && (! $needsApproval || $approvals->canApprove($held, $user)),
+                'delete' => ! $entry->isPosted() && $canPost && ($entry->meta['source'] ?? null) !== 'bank_import',
+                'reverse' => $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! $entry->reversedBy && ($entry->meta['source'] ?? null) !== 'payroll',
+                'attach' => $user->can(Permission::FinancePost->value, $entry->entity_id),
+            ],
+        ]);
+    }
+
+    public function post(Request $request, JournalEntry $entry, EntryChanges $changes): RedirectResponse
+    {
+        $this->ledgerCall(fn () => $changes->post($entry, $request->user()));
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Entry posted.')]);
+
+        return back();
+    }
+
+    public function reverse(Request $request, JournalEntry $entry, EntryChanges $changes): RedirectResponse
+    {
+        $changes->authorize($request->user(), $changes->group($entry));
+
+        $data = $request->validate([
+            'date' => ['nullable', 'date'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+        $date = isset($data['date']) ? CarbonImmutable::parse($data['date'])->startOfDay() : null;
+
+        $reversal = $this->ledgerCall(fn () => $changes->reverse($entry, $date, $request->user(), $data['reason'] ?? null));
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Entry reversed.')]);
+
+        return to_route('finance.transactions.show', $reversal);
+    }
+
+    public function destroy(Request $request, JournalEntry $entry, EntryChanges $changes): RedirectResponse
+    {
+        $this->ledgerCall(fn () => $changes->delete($entry, $request->user()));
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Draft deleted.')]);
+
+        return to_route('finance.transactions.index');
+    }
+
+    public function storeAttachment(Request $request, JournalEntry $entry): RedirectResponse
+    {
+        Gate::authorize(Permission::FinancePost->value, $entry->entity_id);
+
+        $request->validate([
+            'files' => ['required', 'array', 'max:10'],
+            'files.*' => ['file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,heic,xlsx,xls,csv,docx,doc,txt'],
+        ]);
+
+        $disk = (string) config('filesystems.documents');
+
+        foreach ($request->file('files') as $file) {
+            $entry->attachments()->create([
+                'disk' => $disk,
+                'path' => $file->store('journal/'.$entry->entity_id.'/'.$entry->id, ['disk' => $disk]),
+                'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
+                'mime_type' => (string) $file->getMimeType(),
+                'size' => (int) $file->getSize(),
+                'uploaded_by' => $request->user()->id,
+            ]);
+        }
+
+        activity('finance')->performedOn($entry)->event('attachment_added')
+            ->withProperties(['files' => collect($request->file('files'))->map->getClientOriginalName()->all()])
+            ->log('attachment_added');
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Files attached.')]);
+
+        return back();
+    }
+
+    public function attachment(JournalEntry $entry, Attachment $attachment): StreamedResponse
+    {
+        Gate::authorize(Permission::FinanceView->value, $entry->entity_id);
+        abort_unless($attachment->attachable_type === $entry->getMorphClass() && $attachment->attachable_id === $entry->id, 404);
+
+        return Storage::disk($attachment->disk)->download($attachment->path, $attachment->original_name, [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function destroyAttachment(Request $request, JournalEntry $entry, Attachment $attachment): RedirectResponse
+    {
+        Gate::authorize(Permission::FinancePost->value, $entry->entity_id);
+        abort_unless($attachment->attachable_type === $entry->getMorphClass() && $attachment->attachable_id === $entry->id, 404);
+
+        // Evidence behind posted books stays.
+        if ($entry->isPosted()) {
+            throw (new LedgerException(__('Attachments of posted entries cannot be removed.'), 'attachments'))->toValidation();
+        }
+
+        Storage::disk($attachment->disk)->delete($attachment->path);
+        $attachment->delete();
+
+        return back();
+    }
+
+    /**
+     * @template T
+     *
+     * @param  callable(): T  $call
+     * @return T
+     */
+    private function ledgerCall(callable $call): mixed
+    {
+        try {
+            return $call();
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
+    }
+
+    private function date(mixed $value): ?string
+    {
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+
+        try {
+            return CarbonImmutable::createFromFormat('Y-m-d', $value)?->toDateString();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+}

@@ -1,0 +1,226 @@
+@import 'tailwindcss';
+
+@import 'tw-animate-css';
+
+@source '../views';
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+    --font-sans:
+        'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
+        'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-mono:
+        'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --radius-lg: var(--radius);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-sm: calc(var(--radius) - 4px);
+    --radius-xl: calc(var(--radius) + 4px);
+
+    --shadow-xs: 0 1px 2px 0 oklch(0.25 0.03 262 / 0.05);
+    --shadow-sm:
+        0 1px 2px 0 oklch(0.25 0.03 262 / 0.05),
+        0 1px 3px 0 oklch(0.25 0.03 262 / 0.04);
+    --shadow-md:
+        0 2px 4px -1px oklch(0.25 0.03 262 / 0.06),
+        0 6px 16px -4px oklch(0.25 0.03 262 / 0.1);
+
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-canvas: var(--canvas);
+
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+
+    /* Meaning of numbers: money in, money out, needs attention. */
+    --color-positive: var(--positive);
+    --color-positive-soft: var(--positive-soft);
+    --color-negative: var(--negative);
+    --color-negative-soft: var(--negative-soft);
+    --color-warning: var(--warning);
+    --color-warning-soft: var(--warning-soft);
+    --color-info: var(--info);
+    --color-info-soft: var(--info-soft);
+
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/* Light: cool ink on a softly tinted canvas, white surfaces, indigo accent. */
+:root {
+    --canvas: oklch(0.975 0.005 258);
+    --background: oklch(0.988 0.003 258);
+    --foreground: oklch(0.22 0.025 264);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.22 0.025 264);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.22 0.025 264);
+    --primary: oklch(0.488 0.183 268);
+    --primary-foreground: oklch(0.985 0.005 268);
+    --secondary: oklch(0.955 0.009 262);
+    --secondary-foreground: oklch(0.28 0.03 264);
+    --muted: oklch(0.962 0.007 260);
+    --muted-foreground: oklch(0.51 0.022 262);
+    --accent: oklch(0.951 0.022 268);
+    --accent-foreground: oklch(0.33 0.11 268);
+    --destructive: oklch(0.565 0.2 26);
+    --destructive-foreground: oklch(0.52 0.19 26);
+    --positive: oklch(0.52 0.125 158);
+    --positive-soft: oklch(0.955 0.04 160);
+    --negative: oklch(0.545 0.19 26);
+    --negative-soft: oklch(0.96 0.025 22);
+    --warning: oklch(0.54 0.12 62);
+    --warning-soft: oklch(0.965 0.045 85);
+    --info: oklch(0.5 0.13 245);
+    --info-soft: oklch(0.955 0.025 245);
+    --border: oklch(0.918 0.008 260);
+    --input: oklch(0.885 0.011 260);
+    --ring: oklch(0.6 0.16 268);
+    --chart-1: oklch(0.56 0.18 268);
+    --chart-2: oklch(0.66 0.12 175);
+    --chart-3: oklch(0.75 0.14 75);
+    --chart-4: oklch(0.62 0.17 15);
+    --chart-5: oklch(0.6 0.15 305);
+    --radius: 0.625rem;
+    --sidebar: oklch(0.968 0.007 260);
+    --sidebar-foreground: oklch(0.32 0.025 264);
+    --sidebar-primary: oklch(0.488 0.183 268);
+    --sidebar-primary-foreground: oklch(0.985 0.005 268);
+    --sidebar-accent: oklch(1 0 0);
+    --sidebar-accent-foreground: oklch(0.22 0.025 264);
+    --sidebar-border: oklch(0.912 0.009 260);
+    --sidebar-ring: oklch(0.6 0.16 268);
+}
+
+/* Dark: deep blue-grey layers, lifted indigo, softer signal colours. */
+.dark {
+    --canvas: oklch(0.165 0.012 264);
+    --background: oklch(0.19 0.013 264);
+    --foreground: oklch(0.945 0.006 260);
+    --card: oklch(0.218 0.015 264);
+    --card-foreground: oklch(0.945 0.006 260);
+    --popover: oklch(0.232 0.016 264);
+    --popover-foreground: oklch(0.945 0.006 260);
+    --primary: oklch(0.73 0.13 270);
+    --primary-foreground: oklch(0.19 0.04 270);
+    --secondary: oklch(0.27 0.017 264);
+    --secondary-foreground: oklch(0.93 0.006 260);
+    --muted: oklch(0.255 0.015 264);
+    --muted-foreground: oklch(0.7 0.018 262);
+    --accent: oklch(0.29 0.04 270);
+    --accent-foreground: oklch(0.93 0.03 270);
+    --destructive: oklch(0.56 0.18 26);
+    --destructive-foreground: oklch(0.74 0.15 24);
+    --positive: oklch(0.76 0.13 158);
+    --positive-soft: oklch(0.3 0.05 160);
+    --negative: oklch(0.73 0.15 24);
+    --negative-soft: oklch(0.31 0.06 22);
+    --warning: oklch(0.82 0.12 80);
+    --warning-soft: oklch(0.32 0.05 75);
+    --info: oklch(0.76 0.11 245);
+    --info-soft: oklch(0.3 0.05 245);
+    --border: oklch(0.295 0.015 264);
+    --input: oklch(0.34 0.017 264);
+    --ring: oklch(0.66 0.13 270);
+    --chart-1: oklch(0.7 0.14 270);
+    --chart-2: oklch(0.72 0.12 175);
+    --chart-3: oklch(0.8 0.13 80);
+    --chart-4: oklch(0.7 0.15 15);
+    --chart-5: oklch(0.7 0.13 305);
+    --sidebar: oklch(0.165 0.012 264);
+    --sidebar-foreground: oklch(0.85 0.01 262);
+    --sidebar-primary: oklch(0.73 0.13 270);
+    --sidebar-primary-foreground: oklch(0.19 0.04 270);
+    --sidebar-accent: oklch(0.245 0.017 264);
+    --sidebar-accent-foreground: oklch(0.96 0.006 260);
+    --sidebar-border: oklch(0.26 0.014 264);
+    --sidebar-ring: oklch(0.66 0.13 270);
+}
+
+@layer base {
+    * {
+        @apply border-border outline-ring/50;
+    }
+
+    html {
+        /* Inter: open digits (6 9), l with a tail (l vs 1), single-storey a. */
+        font-feature-settings: 'ss01', 'cv05', 'cv11';
+    }
+
+    body {
+        @apply bg-background text-foreground;
+    }
+
+    /* Columns of numbers line up everywhere numbers are typed or tabulated. */
+    table,
+    input,
+    [inputmode='decimal'],
+    [inputmode='numeric'] {
+        font-variant-numeric: tabular-nums;
+    }
+
+    h1,
+    h2,
+    h3 {
+        text-wrap: balance;
+    }
+
+    ::selection {
+        background: color-mix(in oklch, var(--primary) 22%, transparent);
+    }
+}
+
+/* A raised surface for tables, lists and panels. */
+@utility surface {
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--border);
+    background: var(--card);
+    box-shadow: var(--shadow-xs);
+    overflow: hidden;
+}
+
+/* Small uppercase label (table headers, KPI captions). */
+@utility eyebrow {
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+}

@@ -1,0 +1,369 @@
+<?php
+
+namespace App\Http\Controllers\Holding;
+
+use App\Enums\EntityStatus;
+use App\Enums\OfficerRole;
+use App\Enums\Permission;
+use App\Http\Controllers\Controller;
+use App\Models\Entity;
+use App\Models\EntityGroup;
+use App\Models\EntityOfficer;
+use App\Models\EntityOwnership;
+use App\Models\User;
+use App\Support\CurrentEntity;
+use App\Support\IsoCodes;
+use App\Support\Like;
+use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class EntityController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->access()->canAnywhere(Permission::EntitiesView), 403);
+
+        $search = trim((string) $request->query('search', ''));
+        $status = EntityStatus::tryFrom((string) $request->query('status'));
+        $groupId = $request->integer('group') ?: null;
+
+        $visibleIds = $user->access()->entityIdsWith(Permission::EntitiesView);
+
+        $entities = Entity::query()
+            ->accessibleBy($user, Permission::EntitiesView)
+            ->with('groups:id,name,color')
+            ->withCount([
+                'officers as officers_count' => fn ($q) => $q->activeOn(),
+                // Only subsidiaries the viewer may see.
+                'holdings as subsidiaries_count' => fn ($q) => $q->activeOn()
+                    ->when($visibleIds !== null, fn ($q2) => $q2->whereIn('entity_id', $visibleIds)),
+            ])
+            ->when($search !== '', fn ($q) => $q->where(function ($q) use ($search) {
+                foreach (['name', 'code', 'legal_name'] as $column) {
+                    Like::orWhereContains($q, $column, $search);
+                }
+            }))
+            ->when($status, fn ($q, $s) => $q->where('status', $s))
+            ->when($groupId, fn ($q, $g) => $q->whereHas('groups', fn ($g2) => $g2->whereKey($g)))
+            ->orderBy('code')
+            ->get()
+            ->map(fn (Entity $e) => [
+                'id' => $e->id,
+                'code' => $e->code,
+                'name' => $e->name,
+                'legalName' => $e->legal_name,
+                'country' => $e->country,
+                'currency' => $e->functional_currency,
+                'status' => $e->status->value,
+                'statusLabel' => $e->status->label(),
+                'groups' => $e->groups->map(fn (EntityGroup $g) => ['id' => $g->id, 'name' => $g->name, 'color' => $g->color])->values(),
+                'officersCount' => $e->officers_count,
+                'subsidiariesCount' => $e->subsidiaries_count,
+                'logoUrl' => $this->logoUrl($e),
+            ]);
+
+        return Inertia::render('holding/entities/index', [
+            'entities' => $entities,
+            'groups' => EntityGroup::query()->orderBy('name')->get(['id', 'name', 'color']),
+            'statuses' => $this->statuses(),
+            'filters' => ['search' => $search, 'status' => $status?->value, 'group' => $groupId],
+            'canCreate' => $user->can(Permission::EntitiesManage->value),
+            'currentEntityId' => CurrentEntity::id($request),
+        ]);
+    }
+
+    public function show(Request $request, Entity $entity): Response
+    {
+        Gate::authorize(Permission::EntitiesView->value, $entity);
+
+        /** @var User $user */
+        $user = $request->user();
+        $today = CarbonImmutable::today();
+        $entity->load(['groups:id,name,color']);
+
+        $shareholders = $entity->shareholders()
+            ->with(['ownerEntity:id,code,name', 'ownerPerson:id,legal_name,preferred_name'])
+            ->orderByRaw('effective_to is not null')->orderByDesc('effective_from')
+            ->get();
+
+        $visibleEntityIds = Entity::query()->accessibleBy($user, Permission::EntitiesView)->pluck('id')->all();
+
+        return Inertia::render('holding/entities/show', [
+            'entity' => [
+                ...$this->present($entity),
+                'statusLabel' => $entity->status->label(),
+                'groups' => $entity->groups->map(fn (EntityGroup $g) => ['id' => $g->id, 'name' => $g->name, 'color' => $g->color])->values(),
+                'logoUrl' => $this->logoUrl($entity),
+            ],
+            'shareholders' => $shareholders->map(fn (EntityOwnership $o) => [
+                ...$this->presentOwnership($o),
+                // An owner entity the viewer may not see is shown redacted, as
+                // the structure graph does (the id is kept so edits can keep it).
+                'owner' => $o->ownerEntity
+                    ? (in_array($o->ownerEntity->id, $visibleEntityIds, true)
+                        ? ['kind' => 'entity', 'id' => $o->ownerEntity->id, 'name' => $o->ownerEntity->name, 'code' => $o->ownerEntity->code, 'visible' => true]
+                        : ['kind' => 'entity', 'id' => $o->ownerEntity->id, 'name' => null, 'code' => null, 'visible' => false])
+                    : ['kind' => 'person', 'id' => $o->owner_person_id, 'name' => $o->ownerPerson?->displayName(), 'code' => null, 'visible' => $user->can(Permission::PeopleView->value)],
+                'isActive' => $o->isActiveOn($today),
+            ]),
+            'subsidiaries' => $entity->holdings()->activeOn($today)->with('entity:id,code,name')->get()
+                ->filter(fn (EntityOwnership $o) => in_array($o->entity_id, $visibleEntityIds, true))
+                ->map(fn (EntityOwnership $o) => [
+                    'id' => $o->id,
+                    'entity' => ['id' => $o->entity->id, 'code' => $o->entity->code, 'name' => $o->entity->name],
+                    'percentage' => (string) $o->percentage,
+                ])->values(),
+            'officers' => $entity->officers()->with('person:id,legal_name,preferred_name')
+                ->orderByRaw('effective_to is not null')->orderBy('role')->get()
+                ->map(fn (EntityOfficer $o) => [
+                    'id' => $o->id,
+                    'person' => ['id' => $o->person_id, 'name' => $o->person->displayName()],
+                    'role' => $o->role->value,
+                    'roleLabel' => $o->role->label(),
+                    'title' => $o->title,
+                    'canSign' => $o->can_sign,
+                    'effectiveFrom' => $o->effective_from->toDateString(),
+                    'effectiveTo' => $o->effective_to?->toDateString(),
+                    'notes' => $o->notes,
+                    'isActive' => $o->isActiveOn($today),
+                ]),
+            'totalOwnedToday' => round($shareholders->filter(fn (EntityOwnership $o) => $o->isActiveOn($today))->sum(fn (EntityOwnership $o) => $o->units()) / 10000, 4),
+            'officerRoles' => OfficerRole::options(),
+            'ownerEntities' => Entity::query()->accessibleBy($user, Permission::EntitiesView)->whereKeyNot($entity->id)->orderBy('code')->get(['id', 'code', 'name']),
+            'canManage' => $user->can(Permission::EntitiesManage->value, $entity),
+            'canViewPeople' => $user->can(Permission::PeopleView->value),
+        ]);
+    }
+
+    public function create(): Response
+    {
+        Gate::authorize(Permission::EntitiesManage->value);
+
+        return Inertia::render('holding/entities/form', ['entity' => null, ...$this->formOptions(), 'canSetApprovalLimit' => request()->user()?->can(Permission::FinanceApprove->value) ?? false]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        Gate::authorize(Permission::EntitiesManage->value);
+
+        $data = $this->validated($request);
+
+        $entity = DB::transaction(function () use ($data) {
+            $entity = Entity::create($data);
+            $entity->groups()->sync($data['groups'] ?? []);
+
+            return $entity;
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Entity created.')]);
+
+        return to_route('holding.entities.show', $entity);
+    }
+
+    public function edit(Entity $entity): Response
+    {
+        Gate::authorize(Permission::EntitiesManage->value, $entity);
+
+        return Inertia::render('holding/entities/form', [
+            'entity' => [...$this->present($entity), 'groups' => $entity->groups()->pluck('entity_groups.id'), 'logoUrl' => $this->logoUrl($entity)],
+            ...$this->formOptions(),
+            'canSetApprovalLimit' => request()->user()?->can(Permission::FinanceApprove->value, $entity) ?? false,
+        ]);
+    }
+
+    public function update(Request $request, Entity $entity): RedirectResponse
+    {
+        Gate::authorize(Permission::EntitiesManage->value, $entity);
+
+        $data = $this->validated($request, $entity);
+
+        DB::transaction(function () use ($entity, $data, $request) {
+            $entity->update($data);
+
+            // Groups are holding-wide; only global entity managers change them.
+            if ($request->user()->can(Permission::EntitiesManage->value)) {
+                $entity->groups()->sync($data['groups'] ?? []);
+            }
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Entity saved.')]);
+
+        return to_route('holding.entities.show', $entity);
+    }
+
+    public function updateLogo(Request $request, Entity $entity): RedirectResponse
+    {
+        Gate::authorize(Permission::EntitiesManage->value, $entity);
+
+        $request->validate(['logo' => ['required', 'image', 'mimes:png,jpg,jpeg,webp', 'max:1024', 'dimensions:max_width=2000,max_height=2000']]);
+
+        $disk = Storage::disk(config('filesystems.documents'));
+        $old = $entity->logo_path;
+        $path = $request->file('logo')->store('entities/'.$entity->id, ['disk' => config('filesystems.documents')]);
+
+        $entity->forceFill(['logo_path' => $path])->save();
+
+        if ($old !== null && $old !== $path) {
+            $disk->delete($old);
+        }
+
+        activity('admin')->performedOn($entity)->event('logo_updated')->log('logo_updated');
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Logo updated.')]);
+
+        return back();
+    }
+
+    public function destroyLogo(Entity $entity): RedirectResponse
+    {
+        Gate::authorize(Permission::EntitiesManage->value, $entity);
+
+        if ($entity->logo_path !== null) {
+            Storage::disk(config('filesystems.documents'))->delete($entity->logo_path);
+            $entity->forceFill(['logo_path' => null])->save();
+
+            activity('admin')->performedOn($entity)->event('logo_removed')->log('logo_removed');
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Logo removed.')]);
+
+        return back();
+    }
+
+    public function logo(Entity $entity): StreamedResponse
+    {
+        Gate::authorize(Permission::EntitiesView->value, $entity);
+        abort_if($entity->logo_path === null, 404);
+
+        $disk = Storage::disk(config('filesystems.documents'));
+        abort_unless($disk->exists($entity->logo_path), 404);
+
+        return $disk->response($entity->logo_path, null, [
+            'Cache-Control' => 'private, max-age=3600',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
+     * Versioned by the stored file name (new on every upload), so the
+     * long-lived private cache never shows a stale logo.
+     */
+    private function logoUrl(Entity $entity): ?string
+    {
+        return $entity->logo_path === null
+            ? null
+            : route('holding.entities.logo', ['entity' => $entity, 'v' => substr(sha1($entity->logo_path), 0, 10)]);
+    }
+
+    /** @return array<string, mixed> */
+    private function present(Entity $entity): array
+    {
+        return [
+            'id' => $entity->id,
+            'code' => $entity->code,
+            'name' => $entity->name,
+            'legal_name' => $entity->legal_name,
+            'legal_form' => $entity->legal_form,
+            'country' => $entity->country,
+            'functional_currency' => $entity->functional_currency,
+            'status' => $entity->status->value,
+            'registration_number' => $entity->registration_number,
+            'tax_id' => $entity->tax_id,
+            'vat_id' => $entity->vat_id,
+            'address' => $entity->address,
+            'incorporation_date' => $entity->incorporation_date?->toDateString(),
+            'fiscal_year_start_month' => $entity->fiscal_year_start_month,
+            'expense_approval_threshold' => $entity->expense_approval_threshold !== null ? (string) BigDecimal::of($entity->expense_approval_threshold)->strippedOfTrailingZeros() : '',
+            'website' => $entity->website,
+            'email' => $entity->email,
+            'notes' => $entity->notes,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function presentOwnership(EntityOwnership $o): array
+    {
+        return [
+            'id' => $o->id,
+            'percentage' => (string) $o->percentage,
+            'shareClass' => $o->share_class,
+            'shares' => $o->shares,
+            'effectiveFrom' => $o->effective_from->toDateString(),
+            'effectiveTo' => $o->effective_to?->toDateString(),
+            'notes' => $o->notes,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function formOptions(): array
+    {
+        return [
+            'statuses' => $this->statuses(),
+            'countries' => IsoCodes::countries(),
+            'currencies' => IsoCodes::currencies(),
+            'groups' => EntityGroup::query()->orderBy('name')->get(['id', 'name', 'color']),
+            'canEditGroups' => request()->user()->can(Permission::EntitiesManage->value),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function validated(Request $request, ?Entity $entity = null): array
+    {
+        $upper = fn (string $key) => $request->filled($key) ? mb_strtoupper(trim((string) $request->input($key))) : null;
+        $request->merge([
+            'code' => $upper('code'),
+            'country' => $upper('country'),
+            'functional_currency' => $upper('functional_currency'),
+        ]);
+
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:16', 'regex:/^[A-Z0-9][A-Z0-9_-]*$/', Rule::unique('entities', 'code')->ignore($entity?->id)],
+            'name' => ['required', 'string', 'max:255'],
+            'legal_name' => ['nullable', 'string', 'max:255'],
+            'legal_form' => ['nullable', 'string', 'max:64'],
+            'country' => ['nullable', Rule::in(IsoCodes::countries())],
+            'functional_currency' => ['required', Rule::in(IsoCodes::currencies())],
+            'status' => ['required', Rule::enum(EntityStatus::class)],
+            'registration_number' => ['nullable', 'string', 'max:64'],
+            'tax_id' => ['nullable', 'string', 'max:64'],
+            'vat_id' => ['nullable', 'string', 'max:64'],
+            'address' => ['nullable', 'string', 'max:1000'],
+            'incorporation_date' => ['nullable', 'date', 'before_or_equal:today'],
+            'fiscal_year_start_month' => ['required', 'integer', 'between:1,12'],
+            'expense_approval_threshold' => ['nullable', 'numeric', 'min:0', 'max:1000000000000'],
+            'website' => ['nullable', 'url:http,https', 'max:255'],
+            'email' => ['nullable', 'email', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:5000'],
+            'groups' => ['sometimes', 'array'],
+            'groups.*' => ['integer', 'exists:entity_groups,id'],
+        ]);
+
+        // The approval limit is a finance control: only approvers set it.
+        $canSetLimit = $entity !== null ? $request->user()?->can(Permission::FinanceApprove->value, $entity) : $request->user()?->can(Permission::FinanceApprove->value);
+        if (! $canSetLimit) {
+            unset($data['expense_approval_threshold']);
+        } elseif ($entity !== null && (string) ($data['expense_approval_threshold'] ?? '') !== (string) ($entity->expense_approval_threshold !== null ? BigDecimal::of($entity->expense_approval_threshold)->strippedOfTrailingZeros() : '')) {
+            activity('finance')->causedBy($request->user())->performedOn($entity)->event('approval_limit_changed')
+                ->withProperties(['old' => $entity->expense_approval_threshold, 'new' => $data['expense_approval_threshold'] ?? null])->log('approval_limit_changed');
+        }
+
+        return $data;
+    }
+
+    /** @return list<array{value: string, label: string}> */
+    private function statuses(): array
+    {
+        return array_map(fn (EntityStatus $s) => ['value' => $s->value, 'label' => $s->label()], EntityStatus::cases());
+    }
+}

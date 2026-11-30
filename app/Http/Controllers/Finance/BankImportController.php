@@ -1,0 +1,170 @@
+<?php
+
+namespace App\Http\Controllers\Finance;
+
+use App\Banking\BankInbox;
+use App\Enums\Permission;
+use App\Http\Controllers\Controller;
+use App\Ledger\LedgerException;
+use App\Ledger\Money;
+use App\Models\BankImport;
+use App\Models\BankImportRow;
+use App\Models\Entity;
+use App\Models\MoneyAccount;
+use App\Models\User;
+use App\Support\CurrentEntity;
+use App\Support\FinanceContext;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * CSV bank statements → inbox (finance.view to read, finance.post to import
+ * and book, per entity of the money account).
+ */
+class BankImportController extends Controller
+{
+    public function __construct(private readonly BankInbox $inbox) {}
+
+    public function index(Request $request): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->access()->canAnywhere(Permission::FinanceView), 403);
+        $status = in_array($request->query('status'), ['pending', 'booked', 'ignored', 'duplicate'], true) ? (string) $request->query('status') : 'pending';
+        $current = CurrentEntity::get($request);
+        $visible = Entity::query()->accessibleBy($user, Permission::FinanceView)->select('id');
+
+        $rows = BankImportRow::query()->with(['moneyAccount:id,entity_id,name,currency_code', 'moneyAccount.entity:id,code', 'journalEntry:id,number'])
+            ->whereHas('moneyAccount', fn ($q) => $q->whereIn('entity_id', $visible)->when($current && $user->can(Permission::FinanceView->value, $current), fn ($w) => $w->where('entity_id', $current->id)))
+            ->when($request->integer('account'), fn ($q, $id) => $q->where('money_account_id', $id))
+            ->where('status', $status)
+            ->orderByDesc('date')->orderByDesc('id')
+            ->paginate(50)->withQueryString();
+
+        $accounts = MoneyAccount::query()->active()->with('entity:id,code')->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinancePost)->select('id'))->orderBy('name')->get();
+        $last = BankImport::query()->whereIn('money_account_id', $accounts->pluck('id'))->latest('id')->get()->unique('money_account_id')->mapWithKeys(fn (BankImport $i) => [$i->money_account_id => $i->mapping]);
+
+        return Inertia::render('finance/bank-inbox', [
+            'rows' => $rows->through(fn (BankImportRow $r) => [
+                'id' => $r->id,
+                'date' => $r->date->toDateString(),
+                'amount' => Money::str(Money::of($r->amount)),
+                'currency' => $r->moneyAccount->currency_code,
+                'account' => $r->moneyAccount->name,
+                'accountId' => $r->money_account_id,
+                'entityId' => $r->moneyAccount->entity_id,
+                'entity' => $r->moneyAccount->entity->code,
+                'description' => $r->description,
+                'reference' => $r->reference,
+                'counterparty' => $r->counterparty_name,
+                'status' => $r->status,
+                'entry' => $r->journalEntry ? ['id' => $r->journalEntry->id, 'number' => $r->journalEntry->number] : null,
+                'canBook' => $user->can(Permission::FinancePost->value, $r->moneyAccount->entity_id),
+            ]),
+            'status' => $status,
+            'importAccounts' => $accounts->map(fn (MoneyAccount $m) => ['id' => $m->id, 'name' => $m->name, 'entity' => $m->entity->code, 'currency' => $m->currency_code, 'mapping' => $last[$m->id] ?? null])->values(),
+            ...FinanceContext::formOptions($user),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'money_account_id' => ['required', 'integer'],
+            'file' => ['required', 'file', 'mimes:csv,txt', 'max:5120'],
+            'mapping' => ['required', 'array'],
+            'mapping.delimiter' => ['required', Rule::in([',', ';', "\t", '|'])],
+            'mapping.has_header' => ['required', 'boolean'],
+            'mapping.date' => ['required', 'integer', 'min:0', 'max:100'],
+            'mapping.date_format' => ['required', Rule::in(['Y-m-d', 'd.m.Y', 'd/m/Y', 'm/d/Y', 'd-m-Y', 'Y/m/d'])],
+            'mapping.amount' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'mapping.debit' => ['nullable', 'required_without:mapping.amount', 'integer', 'min:0', 'max:100'],
+            'mapping.credit' => ['nullable', 'required_without:mapping.amount', 'integer', 'min:0', 'max:100'],
+            'mapping.description' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'mapping.reference' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'mapping.counterparty' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'mapping.fee' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'mapping.decimal' => ['required', Rule::in(['.', ','])],
+        ]);
+        $account = MoneyAccount::query()->active()->whereKey($data['money_account_id'])->firstOrFail();
+        Gate::authorize(Permission::FinancePost->value, $account->entity_id);
+
+        $mapping = Arr::only($data['mapping'], ['delimiter', 'has_header', 'date', 'date_format', 'amount', 'debit', 'credit', 'description', 'reference', 'counterparty', 'fee', 'decimal']);
+        $mapping['has_header'] = (bool) $mapping['has_header'];
+        // Debit/credit columns win over a single amount column.
+        if (filled($mapping['debit'] ?? null) || filled($mapping['credit'] ?? null)) {
+            $mapping['amount'] = null;
+        }
+
+        $import = $this->call(fn () => $this->inbox->import($account, (string) file_get_contents((string) $request->file('file')->getRealPath()), (string) $request->file('file')->getClientOriginalName(), $mapping, $request->user()));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __(':n lines imported, :d already known.', ['n' => $import->rows_count, 'd' => $import->duplicates_count])]);
+
+        return back();
+    }
+
+    public function book(Request $request, BankImportRow $row): RedirectResponse
+    {
+        Gate::authorize(Permission::FinancePost->value, $row->moneyAccount->entity_id);
+        $data = $request->validate([
+            'kind' => ['sometimes', Rule::in(['cashflow', 'transfer'])],
+            'category_id' => ['exclude_if:kind,transfer', 'required', 'integer'],
+            'counterparty_id' => ['exclude_if:kind,transfer', 'nullable', 'integer', 'exists:counterparties,id'],
+            'other_account_id' => ['exclude_unless:kind,transfer', 'required', 'integer'],
+            'amount_other' => ['exclude_unless:kind,transfer', 'nullable', 'string', 'max:60'],
+            'rate_other' => ['exclude_unless:kind,transfer', 'nullable', 'string', 'max:40'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'rate' => ['nullable', 'string', 'max:40'],
+            'post' => ['sometimes', 'boolean'],
+            'confirm_duplicate' => ['sometimes', 'boolean'],
+        ]);
+
+        $this->call(fn () => $this->inbox->book($row, $data, $request->user(), (bool) ($data['post'] ?? false)));
+
+        return back();
+    }
+
+    public function link(Request $request, BankImportRow $row): RedirectResponse
+    {
+        Gate::authorize(Permission::FinancePost->value, $row->moneyAccount->entity_id);
+        $id = (int) $request->validate(['journal_entry_id' => ['required', 'integer']])['journal_entry_id'];
+        $this->call(fn () => $this->inbox->link($row, $id, $request->user()));
+
+        return back();
+    }
+
+    public function ignore(Request $request, BankImportRow $row): RedirectResponse
+    {
+        Gate::authorize(Permission::FinancePost->value, $row->moneyAccount->entity_id);
+        $this->call(fn () => $this->inbox->ignore($row, $request->user()));
+
+        return back();
+    }
+
+    public function reopen(Request $request, BankImportRow $row): RedirectResponse
+    {
+        Gate::authorize(Permission::FinancePost->value, $row->moneyAccount->entity_id);
+        $this->call(fn () => $this->inbox->reopen($row, $request->user()));
+
+        return back();
+    }
+
+    /**
+     * @template T
+     *
+     * @param  callable(): T  $call
+     * @return T
+     */
+    private function call(callable $call): mixed
+    {
+        try {
+            return $call();
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
+    }
+}

@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Ledger;
+
+use App\Enums\AccountType;
+use App\Enums\JournalType;
+use App\Enums\Permission;
+use App\Models\JournalEntry;
+use App\Models\JournalLine;
+use App\Models\User;
+use App\Notifications\ExpenseAwaitingApproval;
+use Brick\Math\BigDecimal;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+
+/**
+ * Approval rule (PRD §5.4): an entry above the entity's threshold (in its
+ * functional currency) is posted only by a second person with
+ * finance.approve, who neither created nor last edited it. What is measured:
+ * - expenses and manual journals: debits on expense accounts;
+ * - intercompany: money leaving the entity (credits on its money accounts),
+ *   so only the sending side of a pair is held — and since the pair posts
+ *   together, holding the sender keeps both entries as drafts.
+ * Automation never self-approves: it leaves a draft and asks the approvers.
+ * Payroll has its own approval step.
+ */
+final class Approvals
+{
+    private const COVERED = [JournalType::Expense, JournalType::Manual, JournalType::Intercompany];
+
+    public function needsApproval(JournalEntry $entry): bool
+    {
+        if (! in_array($entry->type, self::COVERED, true)) {
+            return false;
+        }
+        $threshold = $entry->entity()->value('expense_approval_threshold');
+        if ($threshold === null) {
+            return false;
+        }
+
+        return $this->measured($entry)->isGreaterThan((string) $threshold);
+    }
+
+    /** The functional amount the threshold is compared with (see class doc). */
+    private function measured(JournalEntry $entry): BigDecimal
+    {
+        $lines = $entry->lines()->with(['account:id,type', 'account.moneyAccount:id,gl_account_id'])->get();
+
+        if ($entry->type === JournalType::Intercompany) {
+            return $lines
+                ->filter(fn (JournalLine $l) => $l->account->moneyAccount !== null)
+                ->reduce(fn (BigDecimal $c, JournalLine $l) => $c->plus($l->credit), BigDecimal::zero());
+        }
+
+        return $lines
+            ->filter(fn (JournalLine $l) => $l->account->type === AccountType::Expense)
+            ->reduce(fn (BigDecimal $c, JournalLine $l) => $c->plus($l->debit), BigDecimal::zero());
+    }
+
+    public function canApprove(JournalEntry $entry, ?User $user): bool
+    {
+        return $user !== null
+            && $user->id !== $entry->created_by
+            && $user->id !== $entry->last_edited_by
+            && $user->can(Permission::FinanceApprove->value, $entry->entity_id);
+    }
+
+    /** Throws unless $user may post $entry. */
+    public function assertCanPost(JournalEntry $entry, ?User $user): void
+    {
+        if ($this->needsApproval($entry) && ! $this->canApprove($entry, $user)) {
+            throw new LedgerException($entry->type === JournalType::Intercompany
+                ? __('This transfer is above the approval limit: someone else with approval rights must post it.')
+                : __('This expense is above the approval limit: someone else with approval rights must post it.'), 'post');
+        }
+    }
+
+    /**
+     * Post now, or — above the limit without the right approver — keep the
+     * draft and tell the approvers. Returns the (possibly still draft) entry.
+     */
+    public function postOrHold(Ledger $ledger, JournalEntry $entry, ?User $user): JournalEntry
+    {
+        if ($this->needsApproval($entry) && ! $this->canApprove($entry, $user)) {
+            $this->requestApproval($entry, $user);
+
+            return $entry;
+        }
+
+        return $ledger->post($entry, $user);
+    }
+
+    /** Tell the approvers (after commit). */
+    public function requestApproval(JournalEntry $entry, ?User $requester): void
+    {
+        $approvers = User::query()->humans()->where('is_active', true)
+            ->whereNotIn('id', array_filter([$requester?->id, $entry->created_by, $entry->last_edited_by]))
+            ->get()
+            ->filter(fn (User $u) => $u->can(Permission::FinanceApprove->value, $entry->entity_id));
+
+        DB::afterCommit(fn () => Notification::send($approvers, new ExpenseAwaitingApproval($entry, $requester !== null ? $requester->name : __('Automation'))));
+    }
+}

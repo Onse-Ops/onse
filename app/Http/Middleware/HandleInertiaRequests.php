@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Enums\Permission;
+use App\Models\BankImportRow;
+use App\Models\Entity;
+use App\Models\User;
+use App\Models\WalletTransaction;
+use App\Support\CurrentEntity;
+use App\Support\Translations;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Middleware;
+
+class HandleInertiaRequests extends Middleware
+{
+    /**
+     * The root template that's loaded on the first page visit.
+     *
+     * @see https://inertiajs.com/server-side-setup#root-template
+     *
+     * @var string
+     */
+    protected $rootView = 'app';
+
+    /**
+     * Determines the current asset version.
+     *
+     * @see https://inertiajs.com/asset-versioning
+     */
+    public function version(Request $request): ?string
+    {
+        return parent::version($request);
+    }
+
+    /**
+     * Define the props that are shared by default.
+     *
+     * @see https://inertiajs.com/shared-data
+     *
+     * @return array<string, mixed>
+     */
+    public function share(Request $request): array
+    {
+        $user = $request->user();
+        $locale = app()->getLocale();
+
+        return [
+            ...parent::share($request),
+            'name' => config('app.name'),
+            // Sidebar badge: statement lines and wallet transfers waiting to be booked.
+            'inboxCount' => fn () => $user instanceof User ? $this->inboxCount($user) : 0,
+            'auth' => [
+                'user' => $user,
+                'ssoLinked' => $user instanceof User && $user->isSsoLinked(),
+                // permission => held globally or in at least one entity.
+                // Drives navigation only; every endpoint authorises itself.
+                'can' => $user instanceof User ? [
+                    ...$user->access()->toNavigationFlags(),
+                    'owner' => $user->access()->isOwner,
+                    // Screens that need the permission for all entities.
+                    'entities.manage:global' => $user->access()->can(Permission::EntitiesManage),
+                    'people.view:global' => $user->access()->can(Permission::PeopleView),
+                    'agreements.manage:global' => $user->access()->can(Permission::AgreementsManage),
+                ] : [],
+            ],
+            // Header entity switcher: "All entities" (null) or one entity.
+            'entitySwitcher' => fn () => $user instanceof User && $user->access()->canAnywhere(Permission::EntitiesView) ? [
+                'current' => CurrentEntity::id($request),
+                'entities' => Entity::query()->accessibleBy($user, Permission::EntitiesView)->orderBy('code')
+                    ->get(['id', 'code', 'name'])->map(fn (Entity $e) => ['id' => $e->id, 'code' => $e->code, 'name' => $e->name]),
+            ] : null,
+            'locale' => $locale,
+            'locales' => config('onse.locales'),
+            'translations' => Inertia::once(fn () => Translations::forLocale($locale))->as('translations-'.$locale),
+            'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+        ];
+    }
+
+    private function inboxCount(User $user): int
+    {
+        $access = $user->access();
+        $count = 0;
+        if ($access->canAnywhere(Permission::FinanceView)) {
+            $count += BankImportRow::query()->where('status', 'pending')
+                ->whereHas('moneyAccount', fn ($q) => $q->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinanceView)->select('id')))
+                ->count();
+        }
+        if ($access->canAnywhere(Permission::WalletsView)) {
+            $count += WalletTransaction::query()->where('status', WalletTransaction::PENDING)
+                ->whereHas('wallet', fn ($q) => $q->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::WalletsView)->select('id')))
+                ->count();
+        }
+
+        return $count;
+    }
+}

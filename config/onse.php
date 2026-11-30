@@ -1,0 +1,73 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| onse-ops application settings
+|--------------------------------------------------------------------------
+|
+| Everything here is environment-driven so a deployment can switch between
+| "local passwords", "Authentik SSO" or both without code changes.
+|
+*/
+
+$csv = fn (mixed $value): array => is_string($value) ? array_values(array_filter(array_map(
+    fn (string $item) => strtolower(trim($item)),
+    explode(',', $value),
+))) : [];
+
+return [
+
+    'auth' => [
+        // Email + password (and passkeys). When false, only SSO can log in,
+        // except for the break-glass emails below.
+        'local_enabled' => (bool) env('AUTH_LOCAL_ENABLED', true),
+
+        // Accounts that may always use the password form, even with local
+        // login disabled — a way back in if the identity provider is down.
+        'break_glass_emails' => $csv(env('AUTH_BREAK_GLASS_EMAILS')),
+    ],
+
+    'authentik' => [
+        'enabled' => (bool) env('AUTHENTIK_ENABLED', false),
+
+        // Button text on the login page.
+        'label' => env('AUTHENTIK_LABEL', 'Authentik'),
+
+        // Create a local user on first SSO login when no user matches.
+        'auto_provision' => (bool) env('AUTHENTIK_AUTO_PROVISION', true),
+
+        // Role (by name) given to auto-provisioned users. Empty = none.
+        'default_role' => env('AUTHENTIK_DEFAULT_ROLE', 'employee'),
+
+        // Re-sync roles from Authentik groups on every login.
+        'group_sync' => (bool) env('AUTHENTIK_GROUP_SYNC', true),
+
+        // Only link an existing account by email when the IdP asserts
+        // `email_verified: true`. Without it, anyone who can get an Authentik
+        // account with a matching email (self-enrolment, an edited profile)
+        // would take over that user — including the seeded owner. Turn off
+        // only if your Authentik never lets users choose their own email.
+        'require_verified_email' => (bool) env('AUTHENTIK_REQUIRE_VERIFIED_EMAIL', true),
+
+        // Optional RP-initiated logout, e.g.
+        // https://auth.example.com/application/o/onse-ops/end-session/
+        'logout_url' => env('AUTHENTIK_LOGOUT_URL'),
+
+        'scopes' => ['openid', 'profile', 'email'],
+    ],
+
+    'locales' => [
+        'en' => 'English',
+        'uk' => 'Українська',
+    ],
+
+    // Seeded owner account (see AdminUserSeeder).
+    'admin' => [
+        'email' => env('ADMIN_EMAIL'),
+        'name' => env('ADMIN_NAME', 'Owner'),
+        'password' => env('ADMIN_PASSWORD'),
+    ],
+
+    'seed_demo_data' => (bool) env('SEED_DEMO_DATA', false),
+
+];

@@ -1,0 +1,933 @@
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Money } from '@/components/money';
+import { TriangleAlert, Upload } from 'lucide-react';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { PageHeader } from '@/components/admin/page-header';
+import { Pagination } from '@/components/admin/pagination';
+import InputError from '@/components/input-error';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Textarea } from '@/components/ui/textarea';
+import { useTrans } from '@/hooks/use-trans';
+import { formatDate } from '@/lib/intl';
+import bankInbox from '@/routes/finance/bank-inbox';
+import transactions from '@/routes/finance/transactions';
+import type { Paginated } from '@/types';
+import {
+    AmountInput,
+    CategoryPicker,
+    CounterpartyPicker,
+    MoneyAccountPicker,
+} from '@/components/finance/pickers';
+
+type Row = {
+    id: number;
+    date: string;
+    amount: string;
+    currency: string;
+    account: string;
+    accountId: number;
+    entityId: number;
+    entity: string;
+    description: string | null;
+    reference: string | null;
+    counterparty: string | null;
+    status: string;
+    entry: { id: number; number: string | null } | null;
+    canBook: boolean;
+};
+
+type Mapping = Record<string, string | number | boolean | null>;
+
+type Props = {
+    rows: Paginated<Row>;
+    status: string;
+    importAccounts: {
+        id: number;
+        name: string;
+        entity: string;
+        currency: string;
+        mapping: Mapping | null;
+    }[];
+    expenseCategories: { id: number; entityId: number; label: string }[];
+    incomeCategories: { id: number; entityId: number; label: string }[];
+    counterparties: { id: number; name: string }[];
+    moneyAccounts: MoneyAccountOption[];
+};
+
+type MoneyAccountOption = {
+    id: number;
+    entityId: number;
+    name: string;
+    currency: string;
+};
+
+export default function BankInbox({
+    rows,
+    status,
+    importAccounts,
+    expenseCategories,
+    incomeCategories,
+    counterparties,
+    moneyAccounts,
+}: Props) {
+    const { t, locale } = useTrans();
+    const errors = usePage().props.errors as Record<string, string>;
+    const labels: Record<string, string> = {
+        pending: t('To book'),
+        duplicate: t('Possible duplicates'),
+        booked: t('Booked'),
+        ignored: t('Ignored'),
+    };
+
+    return (
+        <>
+            <Head title={t('Bank inbox')} />
+            <div className="flex flex-col gap-6 p-4">
+                <PageHeader
+                    title={t('Bank inbox')}
+                    description={t(
+                        'Import bank statements (CSV) and book each line.',
+                    )}
+                    actions={
+                        importAccounts.length > 0 && (
+                            <ImportDialog accounts={importAccounts} />
+                        )
+                    }
+                />
+                <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    value={status}
+                    onValueChange={(v) =>
+                        v &&
+                        router.get(
+                            bankInbox.index().url,
+                            { status: v },
+                            { preserveState: true, replace: true },
+                        )
+                    }
+                >
+                    {Object.entries(labels).map(([k, l]) => (
+                        <ToggleGroupItem key={k} value={k}>
+                            {l}
+                        </ToggleGroupItem>
+                    ))}
+                </ToggleGroup>
+                <InputError
+                    message={
+                        errors.row ??
+                        errors.journal_entry_id ??
+                        errors.category_id ??
+                        errors.confirm_duplicate ??
+                        errors.post ??
+                        errors.date
+                    }
+                />
+                <div className="surface">
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead>{t('Date')}</TableHead>
+                                <TableHead>{t('Description')}</TableHead>
+                                <TableHead>{t('Account')}</TableHead>
+                                <TableHead className="text-right">
+                                    {t('Amount')}
+                                </TableHead>
+                                <TableHead className="w-56" />
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {rows.data.length === 0 && (
+                                <TableRow>
+                                    <TableCell
+                                        colSpan={5}
+                                        className="py-8 text-center text-muted-foreground"
+                                    >
+                                        {t('Nothing here.')}
+                                    </TableCell>
+                                </TableRow>
+                            )}
+                            {rows.data.map((r) => (
+                                <TableRow key={r.id}>
+                                    <TableCell className="whitespace-nowrap">
+                                        {formatDate(r.date, locale)}
+                                    </TableCell>
+                                    <TableCell className="max-w-md">
+                                        <div className="flex items-center gap-2">
+                                            <span className="truncate">
+                                                {r.description ?? '—'}
+                                            </span>
+                                            {r.status === 'duplicate' && (
+                                                <Badge variant="warning">
+                                                    <TriangleAlert />
+                                                    {t('Possible duplicate')}
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <div className="text-xs text-muted-foreground">
+                                            {[r.counterparty, r.reference]
+                                                .filter(Boolean)
+                                                .join(' · ')}
+                                        </div>
+                                    </TableCell>
+                                    <TableCell className="whitespace-nowrap">
+                                        {r.account}{' '}
+                                        <span className="text-xs text-muted-foreground">
+                                            {r.entity}
+                                        </span>
+                                    </TableCell>
+                                    <TableCell
+                                        className={`text-right tabular-nums ${r.amount.startsWith('-') ? '' : 'text-positive'}`}
+                                    >
+                                        <Money
+                                            value={r.amount}
+                                            currency={r.currency}
+                                            signed={true}
+                                        />
+                                    </TableCell>
+                                    <TableCell className="text-right whitespace-nowrap">
+                                        {r.entry && (
+                                            <Link
+                                                href={transactions.show(
+                                                    r.entry.id,
+                                                )}
+                                                className="mr-2 text-xs hover:underline"
+                                            >
+                                                {r.entry.number ?? t('Draft')}
+                                            </Link>
+                                        )}
+                                        {r.canBook &&
+                                            (r.status === 'pending' ||
+                                                r.status === 'duplicate') && (
+                                                <>
+                                                    <BookDialog
+                                                        row={r}
+                                                        categories={(r.amount.startsWith(
+                                                            '-',
+                                                        )
+                                                            ? expenseCategories
+                                                            : incomeCategories
+                                                        ).filter(
+                                                            (c) =>
+                                                                c.entityId ===
+                                                                r.entityId,
+                                                        )}
+                                                        counterparties={
+                                                            counterparties
+                                                        }
+                                                        otherAccounts={moneyAccounts.filter(
+                                                            (m) =>
+                                                                m.entityId ===
+                                                                    r.entityId &&
+                                                                m.id !==
+                                                                    r.accountId,
+                                                        )}
+                                                    />
+                                                    <LinkDialog row={r} />
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            router.post(
+                                                                bankInbox.ignore.url(
+                                                                    r.id,
+                                                                ),
+                                                                {},
+                                                                {
+                                                                    preserveScroll: true,
+                                                                },
+                                                            )
+                                                        }
+                                                    >
+                                                        {t('Ignore')}
+                                                    </Button>
+                                                </>
+                                            )}
+                                        {r.canBook &&
+                                            (r.status === 'booked' ||
+                                                r.status === 'ignored') && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    onClick={() =>
+                                                        router.post(
+                                                            bankInbox.reopen.url(
+                                                                r.id,
+                                                            ),
+                                                            {},
+                                                            {
+                                                                preserveScroll: true,
+                                                            },
+                                                        )
+                                                    }
+                                                >
+                                                    {t('Reopen')}
+                                                </Button>
+                                            )}
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                </div>
+                <Pagination page={rows} />
+            </div>
+        </>
+    );
+}
+
+function BookDialog({
+    row,
+    categories,
+    counterparties,
+    otherAccounts,
+}: {
+    row: Row;
+    categories: { id: number; label: string }[];
+    counterparties: { id: number; name: string }[];
+    otherAccounts: MoneyAccountOption[];
+}) {
+    const { t } = useTrans();
+    const [open, setOpen] = useState(false);
+    // A possible duplicate needs a second, explicit "Book anyway".
+    const [confirming, setConfirming] = useState(false);
+    const out = row.amount.startsWith('-');
+    const duplicate = row.status === 'duplicate';
+    const form = useForm({
+        kind: 'cashflow' as 'cashflow' | 'transfer',
+        category_id: '',
+        counterparty_id: '',
+        other_account_id: '',
+        amount_other: '',
+        rate_other: '',
+        description: row.description ?? '',
+        post: true,
+        confirm_duplicate: false,
+    });
+    const other = otherAccounts.find(
+        (a) => String(a.id) === form.data.other_account_id,
+    );
+    const otherCurrency = other && other.currency !== row.currency;
+
+    const send = (confirmDuplicate: boolean) => {
+        form.transform((d) => ({
+            ...d,
+            counterparty_id: d.counterparty_id || null,
+            amount_other: d.amount_other || null,
+            rate_other: d.rate_other || null,
+            confirm_duplicate: confirmDuplicate,
+        }));
+        form.post(bankInbox.book.url(row.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setConfirming(false);
+                setOpen(false);
+            },
+        });
+    };
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        if (duplicate && !confirming) {
+            setConfirming(true);
+
+            return;
+        }
+        send(duplicate);
+    };
+
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(v) => {
+                setOpen(v);
+                setConfirming(false);
+            }}
+        >
+            <DialogTrigger asChild>
+                <Button size="sm">{t('Book')}</Button>
+            </DialogTrigger>
+            <DialogContent>
+                <form onSubmit={submit} className="grid gap-4">
+                    <DialogHeader>
+                        <DialogTitle>
+                            {form.data.kind === 'transfer'
+                                ? out
+                                    ? t('Book as transfer out')
+                                    : t('Book as transfer in')
+                                : out
+                                  ? t('Book as expense')
+                                  : t('Book as income')}
+                        </DialogTitle>
+                        {duplicate && (
+                            <DialogDescription className="flex items-start gap-2 text-warning">
+                                <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                                {t(
+                                    'An earlier import already has a line with this date, amount and reference. Book it only if it is a separate payment.',
+                                )}
+                            </DialogDescription>
+                        )}
+                    </DialogHeader>
+                    {otherAccounts.length > 0 && (
+                        <ToggleGroup
+                            type="single"
+                            variant="outline"
+                            value={form.data.kind}
+                            onValueChange={(v) =>
+                                v &&
+                                form.setData(
+                                    'kind',
+                                    v as 'cashflow' | 'transfer',
+                                )
+                            }
+                        >
+                            <ToggleGroupItem value="cashflow">
+                                {out ? t('Expense') : t('Income')}
+                            </ToggleGroupItem>
+                            <ToggleGroupItem value="transfer">
+                                {t('Transfer between own accounts')}
+                            </ToggleGroupItem>
+                        </ToggleGroup>
+                    )}
+                    {form.data.kind === 'transfer' ? (
+                        <>
+                            <F
+                                id={`other-${row.id}`}
+                                label={
+                                    out ? t('To account') : t('From account')
+                                }
+                                error={form.errors.other_account_id}
+                            >
+                                <MoneyAccountPicker
+                                    id={`other-${row.id}`}
+                                    accounts={otherAccounts}
+                                    value={form.data.other_account_id}
+                                    onChange={(v) =>
+                                        form.setData('other_account_id', v)
+                                    }
+                                />
+                            </F>
+                            {otherCurrency && (
+                                <F
+                                    id={`amt-${row.id}`}
+                                    label={
+                                        out
+                                            ? t('Amount received')
+                                            : t('Amount sent')
+                                    }
+                                    error={form.errors.amount_other}
+                                >
+                                    <AmountInput
+                                        id={`amt-${row.id}`}
+                                        currency={other.currency}
+                                        value={form.data.amount_other}
+                                        onChange={(v) =>
+                                            form.setData('amount_other', v)
+                                        }
+                                        required
+                                    />
+                                </F>
+                            )}
+                        </>
+                    ) : (
+                        <>
+                            <F
+                                id={`cat-${row.id}`}
+                                label={t('Category')}
+                                error={form.errors.category_id}
+                            >
+                                <CategoryPicker
+                                    id={`cat-${row.id}`}
+                                    categories={categories}
+                                    value={form.data.category_id}
+                                    onChange={(v) =>
+                                        form.setData('category_id', v)
+                                    }
+                                />
+                            </F>
+                            <F id={`cp-${row.id}`} label={t('Counterparty')}>
+                                <CounterpartyPicker
+                                    id={`cp-${row.id}`}
+                                    counterparties={counterparties}
+                                    value={form.data.counterparty_id}
+                                    onChange={(v) =>
+                                        form.setData('counterparty_id', v)
+                                    }
+                                />
+                            </F>
+                        </>
+                    )}
+                    <F id={`desc-${row.id}`} label={t('Description')}>
+                        <Textarea
+                            id={`desc-${row.id}`}
+                            rows={2}
+                            value={form.data.description}
+                            onChange={(e) =>
+                                form.setData('description', e.target.value)
+                            }
+                        />
+                    </F>
+                    <label className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                            checked={form.data.post}
+                            onCheckedChange={(v) =>
+                                form.setData('post', v === true)
+                            }
+                        />
+                        {t('Post now')}
+                    </label>
+                    <InputError
+                        message={
+                            (form.errors as Record<string, string | undefined>)
+                                .row ??
+                            (form.errors as Record<string, string | undefined>)
+                                .rate ??
+                            (form.errors as Record<string, string | undefined>)
+                                .rate_other
+                        }
+                    />
+                    {confirming && (
+                        <p
+                            role="alert"
+                            className="rounded-md bg-warning-soft p-3 text-sm text-warning"
+                        >
+                            {t(
+                                'This line may already be in the books. Book it anyway?',
+                            )}
+                        </p>
+                    )}
+                    <DialogFooter>
+                        {confirming && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setConfirming(false)}
+                            >
+                                {t('Cancel')}
+                            </Button>
+                        )}
+                        <Button type="submit" disabled={form.processing}>
+                            {confirming ? t('Book anyway') : t('Book')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function LinkDialog({ row }: { row: Row }) {
+    const { t } = useTrans();
+    const [open, setOpen] = useState(false);
+    const form = useForm({ journal_entry_id: '' });
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+                <Button variant="ghost" size="sm">
+                    {t('Match')}
+                </Button>
+            </DialogTrigger>
+            <DialogContent>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        form.post(bankInbox.link.url(row.id), {
+                            preserveScroll: true,
+                            onSuccess: () => setOpen(false),
+                        });
+                    }}
+                    className="grid gap-4"
+                >
+                    <DialogHeader>
+                        <DialogTitle>
+                            {t('Match to an existing entry')}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {t(
+                                'When the payment is already in the books, enter the entry’s ID (from its address).',
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <Input
+                        aria-label={t('Entry ID')}
+                        inputMode="numeric"
+                        value={form.data.journal_entry_id}
+                        onChange={(e) =>
+                            form.setData('journal_entry_id', e.target.value)
+                        }
+                        required
+                    />
+                    <InputError message={form.errors.journal_entry_id} />
+                    <DialogFooter>
+                        <Button type="submit" disabled={form.processing}>
+                            {t('Match')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+const COLUMN_FIELDS = [
+    'date',
+    'amount',
+    'debit',
+    'credit',
+    'description',
+    'reference',
+    'counterparty',
+    'fee',
+] as const;
+
+function ImportDialog({ accounts }: { accounts: Props['importAccounts'] }) {
+    const { t } = useTrans();
+    const [open, setOpen] = useState(false);
+    const [header, setHeader] = useState<string[]>([]);
+    const initial = (id: string) => {
+        const m = accounts.find((a) => String(a.id) === id)?.mapping ?? {};
+
+        return {
+            delimiter: ',',
+            has_header: true,
+            date: '0',
+            date_format: 'Y-m-d',
+            amount: '1',
+            debit: '',
+            credit: '',
+            description: String(2),
+            reference: '',
+            counterparty: '',
+            fee: '',
+            decimal: '.',
+            ...Object.fromEntries(
+                Object.entries(m).map(([k, v]) => [
+                    k,
+                    // Stored flags may come back as "1"/"0".
+                    k === 'has_header'
+                        ? v === true || v === 1 || v === '1'
+                        : v === null
+                          ? ''
+                          : typeof v === 'boolean'
+                            ? v
+                            : String(v),
+                ]),
+            ),
+        } as Record<string, string | boolean>;
+    };
+    const form = useForm<{
+        money_account_id: string;
+        file: File | null;
+        mapping: Record<string, string | boolean>;
+    }>({
+        money_account_id: String(accounts[0]?.id ?? ''),
+        file: null,
+        mapping: initial(String(accounts[0]?.id ?? '')),
+    });
+    const errors = form.errors as Record<string, string | undefined>;
+    const setMap = (k: string, v: string | boolean) => {
+        const next = { ...form.data.mapping, [k]: v };
+        // One signed amount column, or separate money out/in columns.
+        if ((k === 'debit' || k === 'credit') && v !== '') {
+            next.amount = '';
+        }
+        if (k === 'amount' && v !== '') {
+            next.debit = '';
+            next.credit = '';
+        }
+        form.setData('mapping', next);
+    };
+
+    const readHeader = async (file: File, delimiter: string) => {
+        const first =
+            (await file.slice(0, 4096).text())
+                .replace(/^﻿/, '')
+                .split(/\r?\n/)[0] ?? '';
+        setHeader(splitCsvLine(first, delimiter));
+    };
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        form.transform((d) => ({
+            ...d,
+            mapping: Object.fromEntries(
+                Object.entries(d.mapping).map(([k, v]) => [
+                    k,
+                    v === '' ? null : v,
+                ]),
+            ),
+        }));
+        form.post(bankInbox.store.url(), {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => setOpen(false),
+        });
+    };
+
+    const columnSelect = (field: string, label: string) => (
+        <F id={`map-${field}`} label={label}>
+            <NativeSelect
+                id={`map-${field}`}
+                value={String(form.data.mapping[field] ?? '')}
+                onChange={(e) => setMap(field, e.target.value)}
+            >
+                <option value="">—</option>
+                {(header.length
+                    ? header
+                    : Array.from({ length: 10 }, (_, i) =>
+                          t('Column :n', { n: i + 1 }),
+                      )
+                ).map((h, i) => (
+                    <option key={i} value={i}>
+                        {h || t('Column :n', { n: i + 1 })}
+                    </option>
+                ))}
+            </NativeSelect>
+        </F>
+    );
+    const fieldLabels: Record<(typeof COLUMN_FIELDS)[number], string> = {
+        date: t('Date'),
+        amount: t('Amount (signed)'),
+        debit: t('Money out'),
+        credit: t('Money in'),
+        description: t('Description'),
+        reference: t('Reference'),
+        counterparty: t('Counterparty'),
+        fee: t('Fee (money out)'),
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+                <Button>
+                    <Upload />
+                    {t('Import statement')}
+                </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-2xl">
+                <form onSubmit={submit} className="grid gap-4">
+                    <DialogHeader>
+                        <DialogTitle>
+                            {t('Import a bank statement')}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {t(
+                                'Lines already imported (same date, amount and reference) are set aside as possible duplicates.',
+                            )}{' '}
+                            {t(
+                                'A time after the date is ignored; a fee column is added to the money out.',
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <F
+                            id="imp-account"
+                            label={t('Account')}
+                            error={errors.money_account_id}
+                        >
+                            <NativeSelect
+                                id="imp-account"
+                                value={form.data.money_account_id}
+                                onChange={(e) =>
+                                    form.setData((d) => ({
+                                        ...d,
+                                        money_account_id: e.target.value,
+                                        mapping: initial(e.target.value),
+                                    }))
+                                }
+                            >
+                                {accounts.map((a) => (
+                                    <option key={a.id} value={a.id}>
+                                        {a.name} ({a.entity}, {a.currency})
+                                    </option>
+                                ))}
+                            </NativeSelect>
+                        </F>
+                        <F
+                            id="imp-file"
+                            label={t('CSV file')}
+                            error={errors.file}
+                        >
+                            <Input
+                                id="imp-file"
+                                type="file"
+                                accept=".csv,text/csv,text/plain"
+                                onChange={(e) => {
+                                    const f = e.target.files?.[0] ?? null;
+                                    form.setData('file', f);
+                                    if (f)
+                                        void readHeader(
+                                            f,
+                                            String(form.data.mapping.delimiter),
+                                        );
+                                }}
+                            />
+                        </F>
+                        <F id="imp-delim" label={t('Separator')}>
+                            <NativeSelect
+                                id="imp-delim"
+                                value={String(form.data.mapping.delimiter)}
+                                onChange={(e) => {
+                                    setMap('delimiter', e.target.value);
+                                    if (form.data.file)
+                                        void readHeader(
+                                            form.data.file,
+                                            e.target.value,
+                                        );
+                                }}
+                            >
+                                <option value=",">,</option>
+                                <option value=";">;</option>
+                                <option value={'\t'}>{t('Tab')}</option>
+                                <option value="|">|</option>
+                            </NativeSelect>
+                        </F>
+                        <F id="imp-dfmt" label={t('Date format')}>
+                            <NativeSelect
+                                id="imp-dfmt"
+                                value={String(form.data.mapping.date_format)}
+                                onChange={(e) =>
+                                    setMap('date_format', e.target.value)
+                                }
+                            >
+                                {[
+                                    'Y-m-d',
+                                    'd.m.Y',
+                                    'd/m/Y',
+                                    'm/d/Y',
+                                    'd-m-Y',
+                                    'Y/m/d',
+                                ].map((f) => (
+                                    <option key={f} value={f}>
+                                        {f
+                                            .replace('Y', 'YYYY')
+                                            .replace('m', 'MM')
+                                            .replace('d', 'DD')}
+                                    </option>
+                                ))}
+                            </NativeSelect>
+                        </F>
+                        <F id="imp-dec" label={t('Decimal separator')}>
+                            <NativeSelect
+                                id="imp-dec"
+                                value={String(form.data.mapping.decimal)}
+                                onChange={(e) =>
+                                    setMap('decimal', e.target.value)
+                                }
+                            >
+                                <option value=".">1234.56</option>
+                                <option value=",">1234,56</option>
+                            </NativeSelect>
+                        </F>
+                        <label className="flex items-center gap-2 self-end pb-2 text-sm">
+                            <Checkbox
+                                checked={form.data.mapping.has_header === true}
+                                onCheckedChange={(v) =>
+                                    setMap('has_header', v === true)
+                                }
+                            />
+                            {t('First line is a header')}
+                        </label>
+                        {COLUMN_FIELDS.map((f) => (
+                            <div key={f}>{columnSelect(f, fieldLabels[f])}</div>
+                        ))}
+                    </div>
+                    <InputError
+                        message={
+                            errors.mapping ??
+                            Object.entries(errors).find(([k]) =>
+                                k.startsWith('mapping.'),
+                            )?.[1]
+                        }
+                    />
+                    <DialogFooter>
+                        <Button
+                            type="submit"
+                            disabled={form.processing || !form.data.file}
+                        >
+                            {t('Import')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function F({
+    id,
+    label,
+    error,
+    children,
+}: {
+    id: string;
+    label: string;
+    error?: string;
+    children: ReactNode;
+}) {
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor={id}>{label}</Label>
+            {children}
+            <InputError message={error} />
+        </div>
+    );
+}
+
+BankInbox.layout = {
+    breadcrumbs: [{ title: 'Bank inbox', href: bankInbox.index() }],
+};
+
+/** Split one CSV line, honouring "quoted, fields" and "" escapes. */
+function splitCsvLine(line: string, delimiter: string): string[] {
+    const cells: string[] = [];
+    let cell = '';
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (quoted) {
+            if (c === '"' && line[i + 1] === '"') {
+                cell += '"';
+                i++;
+            } else if (c === '"') {
+                quoted = false;
+            } else {
+                cell += c;
+            }
+        } else if (c === '"') {
+            quoted = true;
+        } else if (c === delimiter) {
+            cells.push(cell.trim());
+            cell = '';
+        } else {
+            cell += c;
+        }
+    }
+    cells.push(cell.trim());
+
+    return cells;
+}

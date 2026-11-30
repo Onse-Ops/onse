@@ -1,0 +1,169 @@
+<?php
+
+namespace App\Authorization;
+
+use App\Enums\Permission;
+use App\Enums\SystemRole;
+use App\Models\Entity;
+use App\Models\Integration;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Resolved permissions of one user, loaded with a single query.
+ *
+ * Rules:
+ * - A global owner assignment grants everything.
+ * - A global assignment grants its role's permissions in every entity.
+ * - An entity assignment grants its role's permissions in that entity only,
+ *   and never grants global-only permissions (users.manage, audit.view…).
+ * - Inactive users have no permissions at all.
+ * - An integration's service user holds only what its abilities map to, in
+ *   its entities (or all of them); never through roles, never owner.
+ */
+final class UserAccess
+{
+    /**
+     * @param  array<string, true>  $global
+     * @param  array<int, array<string, true>>  $byEntity
+     */
+    private function __construct(
+        public readonly bool $isOwner,
+        private readonly array $global,
+        private readonly array $byEntity,
+    ) {}
+
+    public static function for(User $user): self
+    {
+        if (! $user->is_active || ! $user->exists) {
+            return new self(false, [], []);
+        }
+        if ($user->isIntegration()) {
+            return self::forIntegration($user);
+        }
+
+        $rows = DB::table('role_assignments')
+            ->join('roles', 'roles.id', '=', 'role_assignments.role_id')
+            ->leftJoin('role_permissions', 'role_permissions.role_id', '=', 'roles.id')
+            ->where('role_assignments.user_id', $user->id)
+            ->get(['roles.name as role', 'role_assignments.entity_id', 'role_permissions.permission']);
+
+        $isOwner = false;
+        $global = [];
+        $byEntity = [];
+
+        foreach ($rows as $row) {
+            $entityId = $row->entity_id === null ? null : (int) $row->entity_id;
+
+            if ($row->role === SystemRole::Owner->value && $entityId === null) {
+                $isOwner = true;
+            }
+
+            if ($row->permission === null) {
+                continue;
+            }
+
+            if ($entityId === null) {
+                $global[$row->permission] = true;
+            } elseif (! Permission::tryFrom($row->permission)?->isGlobalOnly()) {
+                $byEntity[$entityId][$row->permission] = true;
+            }
+        }
+
+        return new self($isOwner, $global, $byEntity);
+    }
+
+    private static function forIntegration(User $user): self
+    {
+        $integration = Integration::query()->where('user_id', $user->id)->first();
+        if ($integration === null || $integration->isRevoked()) {
+            return new self(false, [], []);
+        }
+        $permissions = [];
+        foreach ($integration->abilityList() as $ability) {
+            foreach ($ability->permissions() as $p) {
+                $permissions[$p->value] = true;
+            }
+        }
+        $entityIds = $integration->entityIds();
+        if ($entityIds === null) {
+            return new self(false, $permissions, []);
+        }
+        $scoped = array_filter($permissions, fn ($v, string $p) => ! Permission::from($p)->isGlobalOnly(), ARRAY_FILTER_USE_BOTH);
+
+        return new self(false, [], array_fill_keys($entityIds, $scoped));
+    }
+
+    /**
+     * Check a permission globally (no entity) or within one entity.
+     */
+    public function can(Permission $permission, Entity|int|null $entity = null): bool
+    {
+        if ($this->isOwner || isset($this->global[$permission->value])) {
+            return true;
+        }
+
+        if ($entity === null) {
+            return false;
+        }
+
+        $entityId = $entity instanceof Entity ? $entity->id : $entity;
+
+        return isset($this->byEntity[$entityId][$permission->value]);
+    }
+
+    /**
+     * Whether the user holds the permission globally or in at least one entity
+     * (used to decide which navigation sections to show).
+     */
+    public function canAnywhere(Permission $permission): bool
+    {
+        if ($this->can($permission)) {
+            return true;
+        }
+
+        foreach ($this->byEntity as $permissions) {
+            if (isset($permissions[$permission->value])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Entity IDs the permission applies to, or null meaning "all entities".
+     *
+     * @return list<int>|null
+     */
+    public function entityIdsWith(Permission $permission): ?array
+    {
+        if ($this->can($permission)) {
+            return null;
+        }
+
+        $ids = [];
+        foreach ($this->byEntity as $entityId => $permissions) {
+            if (isset($permissions[$permission->value])) {
+                $ids[] = $entityId;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Flat map for the frontend: permission => true when held anywhere.
+     *
+     * @return array<string, bool>
+     */
+    public function toNavigationFlags(): array
+    {
+        $flags = [];
+        foreach (Permission::cases() as $permission) {
+            $flags[$permission->value] = $this->canAnywhere($permission);
+        }
+
+        return $flags;
+    }
+}

@@ -1,0 +1,135 @@
+# onse-ops local stack — mirrors the production topology (one image, three modes).
+#
+#   docker compose up -d postgres redis          # datastores only (run Laravel on the host)
+#   docker compose up --build                    # full stack on http://localhost:8180
+#   docker compose --profile sso up --build      # + a local Authentik on http://localhost:9000
+#
+# Host ports are remapped (Postgres 5446, Redis 6393) to avoid clashing with other stacks.
+
+x-app: &app
+    build:
+        context: .
+        dockerfile: Dockerfile
+        target: dev
+    image: onse-ops:dev
+    environment: &app-env
+        APP_ENV: local
+        APP_DEBUG: 'true'
+        APP_URL: http://localhost:8180
+        DB_CONNECTION: pgsql
+        DB_HOST: postgres
+        DB_PORT: 5432
+        DB_DATABASE: onse_ops
+        DB_USERNAME: onse_ops
+        DB_PASSWORD: secret
+        REDIS_CLIENT: predis
+        REDIS_HOST: redis
+        REDIS_PORT: 6379
+        CACHE_STORE: redis
+        QUEUE_CONNECTION: redis
+        SESSION_DRIVER: redis
+        MAIL_MAILER: log
+        SEED_DEMO_DATA: 'true'
+        ADMIN_EMAIL: '${ADMIN_EMAIL:-admin@example.com}'
+        ADMIN_NAME: '${ADMIN_NAME:-Admin}'
+        ADMIN_PASSWORD: '${ADMIN_PASSWORD:-password}'
+        # SSO: values come from the host .env (see README → Authentik).
+        AUTHENTIK_ENABLED: '${AUTHENTIK_ENABLED:-false}'
+        # Must resolve the same from the browser AND from inside the container,
+        # hence host.docker.internal rather than localhost.
+        AUTHENTIK_BASE_URL: '${AUTHENTIK_BASE_URL:-http://host.docker.internal:9000}'
+        AUTHENTIK_CLIENT_ID: '${AUTHENTIK_CLIENT_ID:-}'
+        AUTHENTIK_CLIENT_SECRET: '${AUTHENTIK_CLIENT_SECRET:-}'
+        AUTHENTIK_REDIRECT_URI: http://localhost:8180/auth/authentik/callback
+    extra_hosts:
+        - 'host.docker.internal:host-gateway'
+    volumes:
+        - storage:/app/storage
+    depends_on:
+        postgres:
+            condition: service_healthy
+        redis:
+            condition: service_healthy
+
+services:
+    app:
+        <<: *app
+        environment:
+            <<: *app-env
+            CONTAINER_MODE: app
+        ports:
+            - '${ONSE_HTTP_PORT:-8180}:80'
+
+    queue:
+        <<: *app
+        environment:
+            <<: *app-env
+            CONTAINER_MODE: queue
+
+    scheduler:
+        <<: *app
+        environment:
+            <<: *app-env
+            CONTAINER_MODE: scheduler
+
+    postgres:
+        image: postgres:17-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: onse_ops
+            POSTGRES_USER: onse_ops
+            POSTGRES_PASSWORD: secret
+        ports:
+            - '${ONSE_DB_PORT:-5446}:5432'
+        volumes:
+            - pgdata:/var/lib/postgresql/data
+            # Creates the extra databases (testing, authentik) on first start.
+            - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U onse_ops -d onse_ops']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    redis:
+        image: redis:7-alpine
+        restart: unless-stopped
+        ports:
+            - '${ONSE_REDIS_PORT:-6393}:6379'
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    # --- Optional local identity provider (docker compose --profile sso) ---
+    authentik-server:
+        profiles: [sso]
+        image: ghcr.io/goauthentik/server:2026.8.1
+        command: server
+        environment: &authentik-env
+            AUTHENTIK_SECRET_KEY: local-dev-only-change-me-0123456789abcdef
+            AUTHENTIK_POSTGRESQL__HOST: postgres
+            AUTHENTIK_POSTGRESQL__NAME: authentik
+            AUTHENTIK_POSTGRESQL__USER: onse_ops
+            AUTHENTIK_POSTGRESQL__PASSWORD: secret
+            AUTHENTIK_BOOTSTRAP_EMAIL: '${ADMIN_EMAIL:-admin@example.com}'
+            AUTHENTIK_BOOTSTRAP_PASSWORD: '${AUTHENTIK_BOOTSTRAP_PASSWORD:-password}'
+        ports:
+            - '9000:9000'
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    authentik-worker:
+        profiles: [sso]
+        image: ghcr.io/goauthentik/server:2026.8.1
+        command: worker
+        environment: *authentik-env
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+volumes:
+    storage:
+    pgdata:

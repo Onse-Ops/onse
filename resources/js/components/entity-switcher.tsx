@@ -1,0 +1,51 @@
+import { router, usePage } from '@inertiajs/react';
+import { Building2 } from 'lucide-react';
+import { useTrans } from '@/hooks/use-trans';
+import { update } from '@/routes/current-entity';
+import { Combobox } from '@/components/ui/combobox';
+
+type Switcher = {
+    current: number | null;
+    entities: { id: number; code: string; name: string }[];
+} | null;
+
+/**
+ * Header filter: "All entities" or one entity. A viewing filter only; the
+ * server re-checks access on every request.
+ */
+export function EntitySwitcher() {
+    const { t } = useTrans();
+    const switcher = usePage().props.entitySwitcher as Switcher;
+
+    if (!switcher || switcher.entities.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="flex items-center gap-2">
+            <Building2 className="size-4 text-muted-foreground" aria-hidden />
+            <Combobox
+                className="h-8 w-48 sm:w-60"
+                aria-label={t('Entity')}
+                value={
+                    switcher.current === null ? '' : String(switcher.current)
+                }
+                clearable
+                clearLabel={t('All entities')}
+                placeholder={t('All entities')}
+                options={switcher.entities.map((e) => ({
+                    value: String(e.id),
+                    label: e.name,
+                    hint: e.code,
+                }))}
+                onChange={(v) =>
+                    router.put(
+                        update().url,
+                        { entity_id: v ? Number(v) : null },
+                        { preserveScroll: true },
+                    )
+                }
+            />
+        </div>
+    );
+}

@@ -1,0 +1,137 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Enums\Permission;
+use App\Http\Controllers\Controller;
+use App\Models\Role;
+use App\Support\AdminOptions;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class RoleController extends Controller
+{
+    public function index(): Response
+    {
+        $permissionCounts = DB::table('role_permissions')->select('role_id', DB::raw('count(*) as total'))
+            ->groupBy('role_id')->pluck('total', 'role_id');
+
+        return Inertia::render('admin/roles/index', [
+            'roles' => Role::query()->withCount('assignments')->orderByDesc('is_system')->orderBy('id')->get()
+                ->map(fn (Role $role) => [
+                    'id' => $role->id,
+                    'name' => $role->name,
+                    'label' => $role->label,
+                    'description' => $role->description,
+                    'isSystem' => $role->is_system,
+                    'isOwner' => $role->isOwner(),
+                    'assignmentsCount' => $role->assignments_count,
+                    'permissionsCount' => (int) ($permissionCounts[$role->id] ?? 0),
+                ]),
+        ]);
+    }
+
+    public function create(): Response
+    {
+        return Inertia::render('admin/roles/form', [
+            'role' => null,
+            'catalogue' => AdminOptions::permissionCatalogue(),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:64', 'regex:/^[a-z][a-z0-9_-]*$/', 'unique:roles,name'],
+            ...$this->commonRules(),
+        ]);
+
+        $role = DB::transaction(function () use ($data) {
+            $role = Role::create(['name' => $data['name'], 'label' => $data['label'], 'description' => $data['description'] ?? null]);
+            $this->syncPermissions($role, $data['permissions']);
+
+            return $role;
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Role created.')]);
+
+        return to_route('admin.roles.edit', $role);
+    }
+
+    public function edit(Role $role): Response
+    {
+        return Inertia::render('admin/roles/form', [
+            'role' => [
+                'id' => $role->id,
+                'name' => $role->name,
+                'label' => $role->label,
+                'description' => $role->description,
+                'isSystem' => $role->is_system,
+                'isOwner' => $role->isOwner(),
+                'permissions' => $role->permissions(),
+            ],
+            'catalogue' => AdminOptions::permissionCatalogue(),
+        ]);
+    }
+
+    public function update(Request $request, Role $role): RedirectResponse
+    {
+        $data = $request->validate($this->commonRules());
+
+        DB::transaction(function () use ($role, $data) {
+            $role->update(['label' => $data['label'], 'description' => $data['description'] ?? null]);
+            $this->syncPermissions($role, $data['permissions']);
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Role saved.')]);
+
+        return to_route('admin.roles.edit', $role);
+    }
+
+    public function destroy(Role $role): RedirectResponse
+    {
+        if ($role->is_system) {
+            throw ValidationException::withMessages(['role' => __('System roles cannot be deleted.')]);
+        }
+
+        if ($role->assignments()->exists() || DB::table('sso_group_mappings')->where('role_id', $role->id)->exists()) {
+            throw ValidationException::withMessages(['role' => __('Remove this role from all users and SSO mappings first.')]);
+        }
+
+        $role->delete();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Role deleted.')]);
+
+        return to_route('admin.roles.index');
+    }
+
+    /** @return array<string, mixed> */
+    private function commonRules(): array
+    {
+        return [
+            'label' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'permissions' => ['present', 'array'],
+            'permissions.*' => ['string', Rule::in(Permission::values())],
+        ];
+    }
+
+    /** @param list<string> $permissions */
+    private function syncPermissions(Role $role, array $permissions): void
+    {
+        $before = $role->permissions();
+        $role->syncPermissions($permissions);
+        $after = $role->permissions();
+
+        if ($before !== $after) {
+            activity('rbac')->performedOn($role)->event('permissions_changed')
+                ->withProperties(['old' => $before, 'new' => $after])
+                ->log('permissions_changed');
+        }
+    }
+}
