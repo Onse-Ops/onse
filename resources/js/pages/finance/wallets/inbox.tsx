@@ -88,7 +88,13 @@ type Options = {
 
 type Props = {
     items: Paginated<Item>;
-    filters: { status: string; wallet: number | null };
+    filters: {
+        status: string;
+        wallet: number | null;
+        sort: string;
+        currency: string | null;
+    };
+    currencies: string[];
     wallets: { id: number; label: string; chain: string }[];
     options: Options;
 };
@@ -96,6 +102,7 @@ type Props = {
 export default function WalletInbox({
     items,
     filters,
+    currencies,
     wallets: walletList,
     options,
 }: Props) {
@@ -163,6 +170,32 @@ export default function WalletInbox({
                                 {w.label} · {w.chain}
                             </option>
                         ))}
+                    </NativeSelect>
+                    <NativeSelect
+                        aria-label={t('Currency')}
+                        className="w-36"
+                        value={filters.currency ?? ''}
+                        onChange={(e) =>
+                            apply({ currency: e.target.value || null })
+                        }
+                    >
+                        <option value="">{t('All currencies')}</option>
+                        {currencies.map((c) => (
+                            <option key={c} value={c}>
+                                {c}
+                            </option>
+                        ))}
+                    </NativeSelect>
+                    <NativeSelect
+                        aria-label={t('Sort')}
+                        className="w-44"
+                        value={filters.sort}
+                        onChange={(e) => apply({ sort: e.target.value })}
+                    >
+                        <option value="newest">{t('Newest first')}</option>
+                        <option value="oldest">{t('Oldest first')}</option>
+                        <option value="largest">{t('Largest amount')}</option>
+                        <option value="smallest">{t('Smallest amount')}</option>
                     </NativeSelect>
                     {pending && selected.length > 0 && (
                         <>

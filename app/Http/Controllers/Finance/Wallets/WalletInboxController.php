@@ -28,6 +28,8 @@ use Inertia\Response;
  */
 class WalletInboxController extends Controller
 {
+    private const SORTS = ['newest', 'oldest', 'largest', 'smallest'];
+
     public function index(Request $request): Response
     {
         /** @var User $user */
@@ -38,6 +40,8 @@ class WalletInboxController extends Controller
         $current = CurrentEntity::get($request);
         $status = in_array($request->query('status'), ['pending', 'categorised', 'ignored'], true) ? $request->query('status') : 'pending';
         $walletId = $request->integer('wallet') ?: null;
+        $sort = in_array($request->query('sort'), self::SORTS, true) ? $request->query('sort') : 'newest';
+        $currency = is_string($request->query('currency')) && $request->query('currency') !== '' ? mb_strtoupper($request->query('currency')) : null;
 
         $items = WalletTransaction::query()
             ->with(['wallet:id,label,chain,address,entity_id', 'wallet.entity:id,code', 'journalEntry:id,number,status', 'rule:id,name'])
@@ -45,7 +49,14 @@ class WalletInboxController extends Controller
                 ->when($current && $visible->contains($current->id), fn ($q2) => $q2->where('entity_id', $current->id)))
             ->when($walletId, fn ($q, $id) => $q->where('wallet_id', $id))
             ->where('status', $status)
-            ->orderByDesc('occurred_at')->orderBy('id')
+            ->when($currency, fn ($q, $c) => $q->where('currency_code', $c))
+            ->tap(fn ($q) => match ($sort) {
+                'oldest' => $q->orderBy('occurred_at')->orderBy('id'),
+                // Amounts are stored unsigned (direction apart): sorts by size.
+                'largest' => $q->orderByDesc('amount')->orderByDesc('occurred_at')->orderBy('id'),
+                'smallest' => $q->orderBy('amount')->orderByDesc('occurred_at')->orderBy('id'),
+                default => $q->orderByDesc('occurred_at')->orderBy('id'),
+            })
             ->paginate(50)
             ->withQueryString()
             ->through(fn (WalletTransaction $tx) => [
@@ -71,7 +82,9 @@ class WalletInboxController extends Controller
 
         return Inertia::render('finance/wallets/inbox', [
             'items' => $items,
-            'filters' => ['status' => $status, 'wallet' => $walletId],
+            'filters' => ['status' => $status, 'wallet' => $walletId, 'sort' => $sort, 'currency' => $currency],
+            'currencies' => WalletTransaction::query()->whereHas('wallet', fn ($q) => $q->whereIn('entity_id', $visible))
+                ->distinct()->orderBy('currency_code')->pluck('currency_code'),
             'wallets' => Wallet::query()->whereIn('entity_id', $visible)->orderBy('label')->get(['id', 'label', 'chain']),
             'options' => [
                 'expenseCategories' => $this->categories(array_values($postable->all()), AccountType::Expense),
