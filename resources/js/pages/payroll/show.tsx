@@ -23,6 +23,10 @@ import {
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
 import InputError from '@/components/input-error';
+import {
+    PayrollProgressNote,
+    type PayrollProgress,
+} from '@/components/payroll/progress';
 import { statusVariant, type PayrollTotal } from '@/components/payroll/status';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -131,6 +135,7 @@ type Props = {
         period: string;
         status: string;
         statusLabel: string;
+        progress: PayrollProgress;
         accrualEntry: { id: number; number: string | null } | null;
         createdBy: string | null;
         approvedBy: string | null;
@@ -284,6 +289,10 @@ export default function PayrollShow({
                     <Badge variant={statusVariant(run.status)}>
                         {run.statusLabel}
                     </Badge>
+                    <PayrollProgressNote
+                        status={run.status}
+                        progress={run.progress}
+                    />
                     {run.accrualEntry && (
                         <Link
                             href={transactions.show(run.accrualEntry.id)}

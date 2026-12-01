@@ -139,4 +139,17 @@ class PayrollOverpaymentTest extends LedgerTestCase
         $this->assertSame('categorised', $back->fresh()->status);
         $this->assertTrue($payment->fresh()->owedBack()->isZero());
     }
+
+    public function test_the_payroll_shows_how_far_paying_is(): void
+    {
+        $run = $this->approvedRun();
+        $this->get(route('payroll.show', $run))->assertInertia(fn ($p) => $p->where('run.progress', ['paid' => 0, 'total' => 1, 'owedBack' => false]));
+
+        $out = $this->transfer('out', '4000');
+        $this->post(route('payroll.pay', $run), ['money_account_id' => $this->usdt->id, 'date' => '2026-11-27', 'wallet_transaction_id' => $out->id, 'owed_back' => true,
+            'items' => [['line_id' => $run->lines()->sole()->id, 'paid' => '2000']]])->assertSessionHasNoErrors();
+
+        $this->get(route('payroll.index'))->assertInertia(fn ($p) => $p->where('runs.data.0.status', 'paid')
+            ->where('runs.data.0.progress', ['paid' => 1, 'total' => 1, 'owedBack' => true]));
+    }
 }

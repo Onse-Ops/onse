@@ -50,7 +50,7 @@ class PayrollController extends Controller
         abort_unless($user->access()->canAnywhere(Permission::PayrollView), 403);
         $current = CurrentEntity::get($request);
 
-        $runs = PayrollRun::query()->with(['entity:id,code,name', 'lines'])
+        $runs = PayrollRun::query()->with(['entity:id,code,name', 'lines.paymentItems.payment', 'payments.refunds'])
             ->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::PayrollView)->select('id'))
             ->when($current && $user->can(Permission::PayrollView->value, $current), fn ($q) => $q->where('entity_id', $current->id))
             ->orderByDesc('period')->orderBy('entity_id')
@@ -65,6 +65,7 @@ class PayrollController extends Controller
                 'statusLabel' => $r->status->label(),
                 'people' => $r->lines->count(),
                 'totals' => $this->totals($r->lines),
+                'progress' => $this->progress($r),
             ]),
             'entities' => Entity::query()->accessibleBy($user, Permission::PayrollPrepare)->where('status', '!=', 'liquidated')->orderBy('code')->get(['id', 'code', 'name']),
             'defaults' => ['entityId' => CurrentEntity::id($request), 'month' => now()->format('Y-m')],
@@ -100,6 +101,7 @@ class PayrollController extends Controller
                 'period' => $run->label(),
                 'status' => $run->status->value,
                 'statusLabel' => $run->status->label(),
+                'progress' => $this->progress($run),
                 'notes' => $run->notes,
                 'accrualEntry' => $run->accrualEntry ? ['id' => $run->accrualEntry->id, 'number' => $run->accrualEntry->number] : null,
                 'createdBy' => $run->creator?->name,
@@ -478,6 +480,27 @@ class PayrollController extends Controller
         ksort($by);
 
         return array_map(fn (string $c, array $t) => ['currency' => $c, 'gross' => $this->str($t['gross']), 'net' => $this->str($t['net']), 'employerTax' => $this->str($t['tax'])], array_keys($by), $by);
+    }
+
+    /**
+     * How far paying is: people whose every line is settled, of those owed
+     * anything, and overpayments still to be paid back.
+     *
+     * @return array{paid: int, total: int, owedBack: bool}
+     */
+    private function progress(PayrollRun $run): array
+    {
+        $owed = $run->lines->filter(fn (PayrollLine $l) => $l->net()->isPositive());
+        $settled = fn (PayrollLine $l) => $l->paymentItems->filter(fn (PayrollPaymentItem $i) => $i->payment->reversed_at === null)
+            ->reduce(fn (BigDecimal $c, PayrollPaymentItem $i) => $c->plus((string) $i->settled), BigDecimal::zero());
+        $people = $owed->groupBy('person_id');
+
+        return [
+            'paid' => $people->filter(fn ($lines) => $lines->every(fn (PayrollLine $l) => ! $l->net()->isGreaterThan($settled($l))))->count(),
+            'total' => $people->count(),
+            'owedBack' => $run->payments->contains(fn (PayrollPayment $p) => $p->overpaid !== null && $p->reversed_at === null
+                && BigDecimal::of($p->overpaid)->isGreaterThan($p->refunds->whereNull('reversed_at')->reduce(fn (BigDecimal $c, PayrollRefund $r) => $c->plus((string) $r->amount), BigDecimal::zero()))),
+        ];
     }
 
     private function str(BigDecimal|string|null $v): string

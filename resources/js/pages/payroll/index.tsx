@@ -5,6 +5,10 @@ import type { FormEvent } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
 import InputError from '@/components/input-error';
+import {
+    PayrollProgressNote,
+    type PayrollProgress,
+} from '@/components/payroll/progress';
 import { statusVariant, type PayrollTotal } from '@/components/payroll/status';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,6 +35,7 @@ type Run = {
     period: string;
     status: string;
     statusLabel: string;
+    progress: PayrollProgress;
     people: number;
     totals: PayrollTotal[];
 };
@@ -177,11 +182,19 @@ export default function PayrollIndex({ runs, entities, defaults }: Props) {
                                             .join(' · ') || '—'}
                                     </TableCell>
                                     <TableCell>
-                                        <Badge
-                                            variant={statusVariant(r.status)}
-                                        >
-                                            {r.statusLabel}
-                                        </Badge>
+                                        <div className="flex flex-col items-start gap-1">
+                                            <Badge
+                                                variant={statusVariant(
+                                                    r.status,
+                                                )}
+                                            >
+                                                {r.statusLabel}
+                                            </Badge>
+                                            <PayrollProgressNote
+                                                status={r.status}
+                                                progress={r.progress}
+                                            />
+                                        </div>
                                     </TableCell>
                                 </TableRow>
                             ))}
