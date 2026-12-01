@@ -51,7 +51,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useTrans } from '@/hooks/use-trans';
 import { formatDate, todayLocal, formatMonth } from '@/lib/intl';
-import { formatAmount, isZero } from '@/lib/money';
+import { formatAmount, isZero, signOf, sumDecimals } from '@/lib/money';
 import transactions from '@/routes/finance/transactions';
 import payroll from '@/routes/payroll';
 import { Combobox } from '@/components/ui/combobox';
@@ -97,6 +97,18 @@ type Payment = {
     reference: string | null;
     reversed: boolean;
     matched: boolean;
+    overpaid: string | null;
+    owedBack: string | null;
+    overpaidPerson: string | null;
+    refunds: {
+        id: number;
+        date: string;
+        amount: string;
+        account: string;
+        entry: { id: number; number: string | null };
+        reversed: boolean;
+        matched: boolean;
+    }[];
     items: {
         person: string;
         paid: string;
@@ -534,6 +546,100 @@ export default function PayrollShow({
                                                     {p.reference}
                                                 </div>
                                             )}
+                                            {p.overpaid && !p.reversed && (
+                                                <div className="mt-1 text-xs">
+                                                    {isZero(p.owedBack)
+                                                        ? t(
+                                                              ':amount sent too much, paid back by :name.',
+                                                              {
+                                                                  amount: formatAmount(
+                                                                      p.overpaid,
+                                                                      p.currency,
+                                                                      locale,
+                                                                  ),
+                                                                  name:
+                                                                      p.overpaidPerson ??
+                                                                      '',
+                                                              },
+                                                          )
+                                                        : t(
+                                                              ':amount sent too much: :name owes back :owed.',
+                                                              {
+                                                                  amount: formatAmount(
+                                                                      p.overpaid,
+                                                                      p.currency,
+                                                                      locale,
+                                                                  ),
+                                                                  name:
+                                                                      p.overpaidPerson ??
+                                                                      '',
+                                                                  owed: formatAmount(
+                                                                      p.owedBack ??
+                                                                          '0',
+                                                                      p.currency,
+                                                                      locale,
+                                                                  ),
+                                                              },
+                                                          )}
+                                                </div>
+                                            )}
+                                            {p.refunds.map((r) => (
+                                                <div
+                                                    key={r.id}
+                                                    className={`mt-1 flex flex-wrap items-center gap-2 text-xs ${r.reversed ? 'text-muted-foreground line-through' : ''}`}
+                                                >
+                                                    <span>
+                                                        {t(
+                                                            'Refund :date · :account · :amount',
+                                                            {
+                                                                date: formatDate(
+                                                                    r.date,
+                                                                    locale,
+                                                                ),
+                                                                account:
+                                                                    r.account,
+                                                                amount: formatAmount(
+                                                                    r.amount,
+                                                                    p.currency,
+                                                                    locale,
+                                                                ),
+                                                            },
+                                                        )}
+                                                    </span>
+                                                    <Link
+                                                        href={transactions.show(
+                                                            r.entry.id,
+                                                        )}
+                                                        className="hover:underline"
+                                                    >
+                                                        {r.entry.number}
+                                                    </Link>
+                                                    {!r.reversed && can.pay && (
+                                                        <ConfirmButton
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            title={t(
+                                                                'Reverse this refund?',
+                                                            )}
+                                                            description={t(
+                                                                'A reversing entry is posted; a matched transfer goes back to the wallet inbox.',
+                                                            )}
+                                                            confirmLabel={t(
+                                                                'Reverse',
+                                                            )}
+                                                            onConfirm={() =>
+                                                                post(
+                                                                    payroll.refunds.reverse.url(
+                                                                        r.id,
+                                                                    ),
+                                                                )
+                                                            }
+                                                        >
+                                                            {t('Reverse')}
+                                                        </ConfirmButton>
+                                                    )}
+                                                </div>
+                                            ))}
                                         </div>
                                         <div className="flex items-center gap-2">
                                             <Link
@@ -544,6 +650,22 @@ export default function PayrollShow({
                                             >
                                                 {p.entry.number}
                                             </Link>
+                                            {!p.reversed &&
+                                                can.pay &&
+                                                !isZero(p.owedBack) && (
+                                                    <RefundDialog
+                                                        payment={p}
+                                                        runId={run.id}
+                                                        entityCurrency={
+                                                            run.entity.currency
+                                                        }
+                                                        accounts={moneyAccounts.filter(
+                                                            (a) =>
+                                                                a.currency ===
+                                                                p.currency,
+                                                        )}
+                                                    />
+                                                )}
                                             {!p.reversed && can.pay && (
                                                 <ConfirmButton
                                                     variant="ghost"
@@ -846,6 +968,7 @@ type Candidate = {
     amount: string;
     currency: string;
     to: string;
+    from: string;
     txHash: string;
     knownPayee: boolean;
 };
@@ -869,6 +992,7 @@ function PayDialog({
         rate: '',
         reference: '',
         wallet_transaction_id: '',
+        owed_back: true,
     });
     const account = accounts.find(
         (a) => String(a.id) === form.data.money_account_id,
@@ -922,12 +1046,29 @@ function PayDialog({
         [selected, open_lines],
     );
 
+    // A transfer bigger than the payment: the rest is owed back (one person only).
+    const tx = candidates.find(
+        (c) => String(c.id) === form.data.wallet_transaction_id,
+    );
+    const excess = tx
+        ? sumDecimals([
+              tx.amount,
+              `-${sumDecimals(items.map((i) => i.paid || '0'))}`,
+          ])
+        : '0';
+    const overpaid = !!tx && items.length > 0 && signOf(excess) > 0;
+    const overpaidPerson =
+        items.length === 1
+            ? open_lines.find((l) => l.id === items[0].line_id)?.person.name
+            : undefined;
+
     const submit = (e: FormEvent) => {
         e.preventDefault();
         form.transform((d) => ({
             ...d,
             rate: d.rate || null,
             wallet_transaction_id: d.wallet_transaction_id || null,
+            owed_back: overpaid && d.owed_back,
             items,
         }));
         form.post(payroll.pay.url(run.id), {
@@ -1182,15 +1323,28 @@ function PayDialog({
                                         const line = open_lines.find(
                                             (l) => l.id === Number(id),
                                         );
+                                        const same =
+                                            line?.currency ===
+                                            account?.currency;
+                                        // Never more than owed: a bigger transfer offers "owed back".
+                                        const paid =
+                                            same &&
+                                            line &&
+                                            signOf(
+                                                sumDecimals([
+                                                    tx.amount,
+                                                    `-${line.remaining}`,
+                                                ]),
+                                            ) > 0
+                                                ? line.remaining
+                                                : tx.amount;
                                         setSelected((x) => ({
                                             ...x,
                                             [id]: {
-                                                paid: tx.amount,
-                                                settled:
-                                                    line?.currency ===
-                                                    account?.currency
-                                                        ? tx.amount
-                                                        : v!.settled,
+                                                paid,
+                                                settled: same
+                                                    ? paid
+                                                    : v!.settled,
                                             },
                                         }));
                                     }
@@ -1206,6 +1360,49 @@ function PayDialog({
                             </NativeSelect>
                         </Field>
                     )}
+                    {overpaid &&
+                        tx &&
+                        (overpaidPerson ? (
+                            <label className="flex items-start gap-2 rounded-md border p-3 text-sm">
+                                <Checkbox
+                                    checked={form.data.owed_back}
+                                    onCheckedChange={(v) =>
+                                        form.setData('owed_back', v === true)
+                                    }
+                                />
+                                <span>
+                                    {t(
+                                        'Book the extra :amount as owed back by :name',
+                                        {
+                                            amount: formatAmount(
+                                                excess,
+                                                tx.currency,
+                                                locale,
+                                            ),
+                                            name: overpaidPerson,
+                                        },
+                                    )}
+                                    <span className="block text-xs text-muted-foreground">
+                                        {t(
+                                            'The transfer was more than this payment. Record their refund on the payment later.',
+                                        )}
+                                    </span>
+                                </span>
+                            </label>
+                        ) : (
+                            <p className="text-xs text-muted-foreground">
+                                {t(
+                                    'The transfer is :amount more than this payment. Pay one person to book the rest as owed back.',
+                                    {
+                                        amount: formatAmount(
+                                            excess,
+                                            tx.currency,
+                                            locale,
+                                        ),
+                                    },
+                                )}
+                            </p>
+                        ))}
 
                     <DialogFooter>
                         <Button
@@ -1213,6 +1410,207 @@ function PayDialog({
                             disabled={form.processing || items.length === 0}
                         >
                             {t('Record payment')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function RefundDialog({
+    payment,
+    runId,
+    entityCurrency,
+    accounts,
+}: {
+    payment: Payment;
+    runId: number;
+    entityCurrency: string;
+    accounts: MoneyAccountOption[];
+}) {
+    const { t, locale } = useTrans();
+    const [open, setOpen] = useState(false);
+    const form = useForm({
+        money_account_id: String(accounts[0]?.id ?? ''),
+        date: todayLocal(),
+        amount: payment.owedBack ?? '',
+        rate: '',
+        wallet_transaction_id: '',
+    });
+    const errors = form.errors as Record<string, string | undefined>;
+    const account = accounts.find(
+        (a) => String(a.id) === form.data.money_account_id,
+    );
+    const [candidates, setCandidates] = useState<Candidate[]>([]);
+
+    useEffect(() => {
+        if (!open || !account?.crypto) {
+            setCandidates([]);
+            return;
+        }
+        fetch(
+            payroll.candidates.url(runId, {
+                query: { money_account_id: account.id, direction: 'in' },
+            }),
+            { headers: { Accept: 'application/json' } },
+        )
+            .then((r) => (r.ok ? r.json() : []))
+            .then(setCandidates)
+            .catch(() => setCandidates([]));
+    }, [open, account?.id, account?.crypto, runId]);
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        form.transform((d) => ({
+            ...d,
+            rate: d.rate || null,
+            amount: d.amount || null,
+            wallet_transaction_id: d.wallet_transaction_id || null,
+        }));
+        form.post(payroll.payments.refund.url(payment.id), {
+            preserveScroll: true,
+            onSuccess: () => setOpen(false),
+        });
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+                <Button variant="outline" size="sm">
+                    {t('Record refund')}
+                </Button>
+            </DialogTrigger>
+            <DialogContent>
+                <form onSubmit={submit} className="grid gap-4">
+                    <DialogHeader>
+                        <DialogTitle>{t('Record refund')}</DialogTitle>
+                        <DialogDescription>
+                            {t(':name owes back :amount.', {
+                                name: payment.overpaidPerson ?? '',
+                                amount: formatAmount(
+                                    payment.owedBack ?? '0',
+                                    payment.currency,
+                                    locale,
+                                ),
+                            })}
+                        </DialogDescription>
+                    </DialogHeader>
+                    {accounts.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                            {t(
+                                'Add a :currency account to receive the refund.',
+                                {
+                                    currency: payment.currency,
+                                },
+                            )}
+                        </p>
+                    ) : (
+                        <Field
+                            id="refund-account"
+                            label={t('Received in')}
+                            error={errors.money_account_id}
+                        >
+                            <Combobox
+                                id="refund-account"
+                                value={form.data.money_account_id}
+                                onChange={(v) =>
+                                    form.setData((d) => ({
+                                        ...d,
+                                        money_account_id: v,
+                                        wallet_transaction_id: '',
+                                    }))
+                                }
+                                options={accounts.map((a) => ({
+                                    value: String(a.id),
+                                    label: a.name,
+                                    hint: a.currency,
+                                }))}
+                            />
+                        </Field>
+                    )}
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Field
+                            id="refund-date"
+                            label={t('Date')}
+                            error={errors.date}
+                        >
+                            <Input
+                                id="refund-date"
+                                type="date"
+                                value={form.data.date}
+                                onChange={(e) =>
+                                    form.setData('date', e.target.value)
+                                }
+                                required
+                            />
+                        </Field>
+                        <Amount
+                            id="refund-amount"
+                            label={t('Amount (:currency)', {
+                                currency: payment.currency,
+                            })}
+                            value={form.data.amount}
+                            onChange={(v) => form.setData('amount', v)}
+                            error={errors.amount ?? errors.payment}
+                        />
+                    </div>
+                    {account?.crypto && (
+                        <Field
+                            id="refund-tx"
+                            label={t('Match an on-chain transfer (optional)')}
+                            error={errors.wallet_transaction_id}
+                        >
+                            <NativeSelect
+                                id="refund-tx"
+                                value={form.data.wallet_transaction_id}
+                                onChange={(e) => {
+                                    const tx = candidates.find(
+                                        (c) => String(c.id) === e.target.value,
+                                    );
+                                    form.setData((d) => ({
+                                        ...d,
+                                        wallet_transaction_id: e.target.value,
+                                        amount: tx ? tx.amount : d.amount,
+                                    }));
+                                }}
+                            >
+                                <option value="">{t('Do not match')}</option>
+                                {candidates.map((c) => (
+                                    // <option> may only hold text: a component here crashes the page.
+                                    <option key={c.id} value={c.id}>
+                                        {`${formatDate(c.date, locale)} · ${formatAmount(c.amount, c.currency, locale)} ← ${c.from.slice(0, 8)}…${c.knownPayee ? ` ✓ ${t('payee')}` : ''}`}
+                                    </option>
+                                ))}
+                            </NativeSelect>
+                        </Field>
+                    )}
+                    {account && account.currency !== entityCurrency && (
+                        <Field
+                            id="refund-rate"
+                            label={t('Rate: 1 :from in :to (optional)', {
+                                from: account.currency,
+                                to: entityCurrency,
+                            })}
+                            error={errors.rate}
+                        >
+                            <Input
+                                id="refund-rate"
+                                inputMode="decimal"
+                                value={form.data.rate}
+                                onChange={(e) =>
+                                    form.setData('rate', e.target.value)
+                                }
+                                placeholder={t('Stored rate of the day')}
+                            />
+                        </Field>
+                    )}
+                    <DialogFooter>
+                        <Button
+                            type="submit"
+                            disabled={form.processing || accounts.length === 0}
+                        >
+                            {t('Record refund')}
                         </Button>
                     </DialogFooter>
                 </form>

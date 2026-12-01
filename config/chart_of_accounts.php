@@ -17,6 +17,7 @@ return [
     ['code' => '1100', 'name' => 'Cash and cash equivalents', 'type' => 'asset', 'parent' => '1000', 'postable' => false, 'key' => 'cash_and_equivalents'],
     ['code' => '1200', 'name' => 'Crypto assets', 'type' => 'asset', 'parent' => '1000', 'postable' => false, 'key' => 'crypto_assets'],
     ['code' => '1300', 'name' => 'Accounts receivable', 'type' => 'asset', 'parent' => '1000'],
+    ['code' => '1350', 'name' => 'Owed by individuals', 'type' => 'asset', 'parent' => '1000', 'key' => 'owed_by_individuals'],
     ['code' => '1400', 'name' => 'Intercompany receivables', 'type' => 'asset', 'parent' => '1000', 'postable' => false, 'key' => 'ic_receivables'],
     ['code' => '1500', 'name' => 'Prepayments', 'type' => 'asset', 'parent' => '1000'],
     ['code' => '1600', 'name' => 'Loans receivable', 'type' => 'asset', 'parent' => '1000'],

@@ -18,10 +18,12 @@ use App\Models\MoneyAccount;
 use App\Models\PayrollLine;
 use App\Models\PayrollPayment;
 use App\Models\PayrollPaymentItem;
+use App\Models\PayrollRefund;
 use App\Models\PayrollRun;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -284,11 +286,15 @@ final class Payroll
     /**
      * Pay lines from one money account (posted at once).
      *
+     * `$owedBack`: the matched transfer was larger than the pay (sent by
+     * mistake); the extra is booked as owed back by the one person paid
+     * (1350, their sub-ledger) until refunds clear it.
+     *
      * @param  list<array{line_id: int, paid: mixed, settled?: mixed}>  $items
      */
-    public function pay(PayrollRun $run, MoneyAccount $account, CarbonImmutable $date, array $items, User $user, ?string $reference = null, mixed $rate = null, ?int $walletTransactionId = null): PayrollPayment
+    public function pay(PayrollRun $run, MoneyAccount $account, CarbonImmutable $date, array $items, User $user, ?string $reference = null, mixed $rate = null, ?int $walletTransactionId = null, bool $owedBack = false): PayrollPayment
     {
-        return DB::transaction(function () use ($run, $account, $date, $items, $user, $reference, $rate, $walletTransactionId) {
+        return DB::transaction(function () use ($run, $account, $date, $items, $user, $reference, $rate, $walletTransactionId, $owedBack) {
             $run = $this->lockRun($run);
             $this->assertStatus($run, PayrollStatus::Approved);
             $entity = $run->entity;
@@ -341,9 +347,25 @@ final class Payroll
                 if ($functional->isPositive()) {
                     $lines[] = new LineInput($payable, true, $line->currency_code, $settled, $accrualRate, null, "Payroll {$run->label()} — {$line->person->displayName()}", $functional, $line->person_id);
                 }
+                $paidLine = $line;
                 $rows[] = ['payroll_line_id' => $line->id, 'paid' => Money::str($paid), 'settled' => Money::str($settled), 'functional' => Money::str($functional)];
                 $totalPaid = $totalPaid->plus($paid);
                 $cleared = $cleared->plus($functional);
+            }
+
+            // The transfer is checked first: an overpayment changes the entry.
+            $tx = $walletTransactionId !== null ? $this->matchable($account, $walletTransactionId) : null;
+            $excess = BigDecimal::zero();
+            if ($tx !== null) {
+                $sent = BigDecimal::of($tx->amount);
+                if ($owedBack && $tx->currency_code === $currency && $sent->isGreaterThan($totalPaid)) {
+                    if (count($rows) !== 1) {
+                        throw new LedgerException(__('Pay one person when part of the transfer is to be paid back.'), 'items');
+                    }
+                    $excess = $sent->minus($totalPaid);
+                } elseif (! $sent->isEqualTo($totalPaid) || $tx->currency_code !== $currency) {
+                    throw new LedgerException(__('The transfer was :amount :currency; the payment is :paid.', ['amount' => (string) $sent->strippedOfTrailingZeros(), 'currency' => $tx->currency_code, 'paid' => (string) $totalPaid->strippedOfTrailingZeros()]), 'wallet_transaction_id');
+                }
             }
 
             $payRate = $this->support->rate($currency, $entity, $date, $rate);
@@ -358,6 +380,13 @@ final class Payroll
                 $lines[] = new LineInput(ChartOfAccounts::system($entity, 'fx_gain_loss'), $diff->isNegative(), $entity->functional_currency, $diff->abs(), BigDecimal::one(), null, "Payroll {$run->label()}: exchange difference", $diff->abs());
             }
 
+            $excessFunctional = null;
+            if ($excess->isPositive()) {
+                $excessFunctional = BigDecimal::max(Money::convert($excess, $payRate, $entity->functional_currency), Money::minorUnit($entity->functional_currency));
+                $lines[] = new LineInput(ChartOfAccounts::system($entity, 'owed_by_individuals'), true, $currency, $excess, $payRate, null, "Payroll {$run->label()} — overpaid, owed back by {$paidLine->person->displayName()}", $excessFunctional, $paidLine->person_id);
+                $lines[] = new LineInput($account->glAccount, false, $currency, $excess, $payRate, null, "Payroll {$run->label()} — overpaid", $excessFunctional);
+            }
+
             $entry = $this->ledger->createDraft($entity, $date->startOfDay(), "Payroll {$run->label()} payment", JournalType::PayrollPayment, $lines, $user, ['source' => 'payroll', 'payroll_run_id' => $run->id]);
             $this->ledger->post($entry, $user);
 
@@ -368,14 +397,13 @@ final class Payroll
                 'date' => $date->toDateString(),
                 'reference' => $reference,
                 'created_by' => $user->id,
+                'overpaid' => $excessFunctional !== null ? Money::str($excess) : null,
+                'overpaid_functional' => $excessFunctional !== null ? Money::str($excessFunctional) : null,
+                'overpaid_person_id' => $excessFunctional !== null ? $paidLine->person_id : null,
             ]);
             $payment->items()->createMany($rows);
 
-            if ($walletTransactionId !== null) {
-                $tx = $this->matchable($account, $walletTransactionId);
-                if (! BigDecimal::of($tx->amount)->isEqualTo($totalPaid) || $tx->currency_code !== $currency) {
-                    throw new LedgerException(__('The transfer was :amount :currency; the payment is :paid.', ['amount' => (string) BigDecimal::of($tx->amount)->strippedOfTrailingZeros(), 'currency' => $tx->currency_code, 'paid' => (string) $totalPaid->strippedOfTrailingZeros()]), 'wallet_transaction_id');
-                }
+            if ($tx !== null) {
                 $this->categorise->linkForPayroll($tx, $entry, $user);
                 $payment->wallet_transaction_id = $tx->id;
                 $payment->save();
@@ -388,6 +416,110 @@ final class Payroll
         });
     }
 
+    /**
+     * The person paid back (part of) what a payment sent them too much.
+     * Clears 1350 at the rate of the overpayment; the last refund clears
+     * exactly what is left, and a different rate today is an FX difference.
+     */
+    public function refund(PayrollPayment $payment, MoneyAccount $account, CarbonImmutable $date, mixed $amount, User $user, mixed $rate = null, ?int $walletTransactionId = null): PayrollRefund
+    {
+        return DB::transaction(function () use ($payment, $account, $date, $amount, $user, $rate, $walletTransactionId) {
+            $run = $this->lockRun($payment->run);
+            /** @var PayrollPayment $payment */
+            $payment = PayrollPayment::query()->with(['moneyAccount', 'overpaidPerson'])->whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            $entity = $run->entity;
+            $owed = $payment->owedBack();
+            if (! $owed->isPositive() || $payment->overpaid === null || $payment->overpaidPerson === null) {
+                throw new LedgerException(__('Nothing is owed back on this payment.'), 'payment');
+            }
+            $currency = $payment->moneyAccount->currency_code;
+            $account = $this->support->moneyAccount($account->id, $entity, 'money_account_id');
+            if ($account->currency_code !== $currency) {
+                throw new LedgerException(__('Choose a :currency account: the refund is in the currency that was overpaid.', ['currency' => $currency]), 'money_account_id');
+            }
+
+            $tx = $walletTransactionId !== null ? $this->matchable($account, $walletTransactionId, 'in') : null;
+            $value = $tx !== null ? BigDecimal::of($tx->amount) : $this->support->positiveAmount($amount, 'amount', $currency);
+            if ($tx !== null && $amount !== null && $amount !== '' && ! $this->support->positiveAmount($amount, 'amount', $currency)->isEqualTo($value)) {
+                throw new LedgerException(__('The transfer was :amount :currency.', ['amount' => (string) $value->strippedOfTrailingZeros(), 'currency' => $currency]), 'amount');
+            }
+            if ($value->isGreaterThan($owed)) {
+                throw new LedgerException(__('More than the :amount :currency owed back.', ['amount' => (string) $owed->strippedOfTrailingZeros(), 'currency' => $currency]), $tx !== null ? 'wallet_transaction_id' : 'amount');
+            }
+
+            // What this refund clears of 1350, in functional currency.
+            $clearedBefore = $payment->refunds()->whereNull('reversed_at')->get()
+                ->reduce(fn (BigDecimal $c, PayrollRefund $r) => $c->plus(BigDecimal::of($r->functional)), BigDecimal::zero());
+            $left = BigDecimal::of((string) $payment->overpaid_functional)->minus($clearedBefore);
+            $minor = Money::minorUnit($entity->functional_currency);
+            $originalRate = BigDecimal::of((string) $payment->overpaid_functional)->dividedBy(BigDecimal::of((string) $payment->overpaid), 18, RoundingMode::HalfUp);
+            $cleared = $value->isEqualTo($owed)
+                ? $left
+                : BigDecimal::min(Money::convert($value, $originalRate, $entity->functional_currency), $left->minus($minor));
+            $cleared = BigDecimal::max($cleared, $minor);
+
+            $refundRate = $this->support->rate($currency, $entity, $date, $rate);
+            $received = BigDecimal::max(Money::convert($value, $refundRate, $entity->functional_currency), $minor);
+            $person = $payment->overpaidPerson;
+
+            $lines = [
+                new LineInput($account->glAccount, true, $currency, $value, $refundRate, null, "Refund of payroll overpayment — {$person->displayName()}", $received),
+                new LineInput(ChartOfAccounts::system($entity, 'owed_by_individuals'), false, $currency, $value, $originalRate, null, "Refund of payroll overpayment — {$person->displayName()}", $cleared, $person->id),
+            ];
+            $diff = $received->minus($cleared);
+            if (! $diff->isZero()) {
+                // Received more in functional terms than was owed = gain (credit).
+                $lines[] = new LineInput(ChartOfAccounts::system($entity, 'fx_gain_loss'), $diff->isNegative(), $entity->functional_currency, $diff->abs(), BigDecimal::one(), null, 'Refund of payroll overpayment: exchange difference', $diff->abs());
+            }
+
+            $entry = $this->ledger->createDraft($entity, $date->startOfDay(), "Payroll {$run->label()} overpayment refund", JournalType::PayrollPayment, $lines, $user, ['source' => 'payroll', 'payroll_run_id' => $run->id]);
+            $this->ledger->post($entry, $user);
+
+            $refund = PayrollRefund::query()->create([
+                'payroll_payment_id' => $payment->id,
+                'journal_entry_id' => $entry->id,
+                'money_account_id' => $account->id,
+                'date' => $date->toDateString(),
+                'amount' => Money::str($value),
+                'functional' => Money::str($cleared),
+                'created_by' => $user->id,
+            ]);
+
+            if ($tx !== null) {
+                $this->categorise->linkForPayroll($tx, $entry, $user);
+                $refund->wallet_transaction_id = $tx->id;
+                $refund->save();
+            }
+
+            activity('payroll')->causedBy($user)->performedOn($run)->withProperties(['payment_id' => $payment->id, 'refund_id' => $refund->id, 'entry' => $entry->number])->event('refunded')->log('refunded');
+
+            return $refund;
+        });
+    }
+
+    public function reverseRefund(PayrollRefund $refund, User $user): void
+    {
+        DB::transaction(function () use ($refund, $user) {
+            $run = $this->lockRun($refund->payment->run);
+            /** @var PayrollRefund $refund */
+            $refund = PayrollRefund::query()->whereKey($refund->id)->lockForUpdate()->firstOrFail();
+            if ($refund->reversed_at !== null) {
+                throw new LedgerException(__('This refund is already reversed.'), 'refund');
+            }
+
+            $tx = $refund->walletTransaction;
+            if ($tx !== null && $tx->journal_entry_id === $refund->journal_entry_id) {
+                $this->categorise->reopen($tx, $user, fromPayroll: true);
+            }
+            $this->ledger->reverse($refund->journalEntry, $this->reversalDate($refund->journalEntry), $user, 'Payroll refund reversed');
+            $refund->reversed_at = now();
+            $refund->wallet_transaction_id = null;
+            $refund->save();
+
+            activity('payroll')->causedBy($user)->performedOn($run)->withProperties(['refund_id' => $refund->id])->event('refund_reversed')->log('refund_reversed');
+        });
+    }
+
     public function reversePayment(PayrollPayment $payment, User $user): void
     {
         DB::transaction(function () use ($payment, $user) {
@@ -396,6 +528,9 @@ final class Payroll
             $payment = PayrollPayment::query()->whereKey($payment->id)->lockForUpdate()->firstOrFail();
             if ($payment->reversed_at !== null) {
                 throw new LedgerException(__('This payment is already reversed.'), 'payment');
+            }
+            if ($payment->refunds()->whereNull('reversed_at')->exists()) {
+                throw new LedgerException(__('Reverse the refunds of this payment first.'), 'payment');
             }
 
             // Back to the inbox only if it is still linked to this payment.
@@ -419,25 +554,26 @@ final class Payroll
      *
      * @return Collection<int, WalletTransaction>
      */
-    public function matchCandidates(MoneyAccount $account): Collection
+    public function matchCandidates(MoneyAccount $account, string $direction = 'out'): Collection
     {
         return WalletTransaction::query()
             ->where('status', WalletTransaction::PENDING)
-            ->where('direction', 'out')
+            ->where('direction', $direction)
             ->whereHas('walletToken', fn ($q) => $q->where('money_account_id', $account->id))
             ->latest('occurred_at')
             ->limit(50)
             ->get();
     }
 
-    private function matchable(MoneyAccount $account, int $id): WalletTransaction
+    private function matchable(MoneyAccount $account, int $id, string $direction = 'out'): WalletTransaction
     {
-        $tx = $this->matchCandidates($account)->firstWhere('id', $id)
-            ?? WalletTransaction::query()->whereKey($id)->where('status', WalletTransaction::PENDING)->where('direction', 'out')
-                ->whereHas('walletToken', fn ($q) => $q->where('money_account_id', $account->id))->first();
+        $tx = WalletTransaction::query()->whereKey($id)->where('status', WalletTransaction::PENDING)->where('direction', $direction)
+            ->whereHas('walletToken', fn ($q) => $q->where('money_account_id', $account->id))->first();
 
         if ($tx === null) {
-            throw new LedgerException(__('Choose an unbooked outgoing transfer of this wallet.'), 'wallet_transaction_id');
+            throw new LedgerException($direction === 'in'
+                ? __('Choose an unbooked incoming transfer of this wallet.')
+                : __('Choose an unbooked outgoing transfer of this wallet.'), 'wallet_transaction_id');
         }
 
         return $tx;

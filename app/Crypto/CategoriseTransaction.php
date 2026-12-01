@@ -16,6 +16,7 @@ use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\MoneyAccount;
 use App\Models\PayrollPayment;
+use App\Models\PayrollRefund;
 use App\Models\User;
 use App\Models\WalletRule;
 use App\Models\WalletTransaction;
@@ -164,7 +165,8 @@ final class CategoriseTransaction
             $tx = WalletTransaction::query()->with('journalEntry')->whereKey($tx->id)->lockForUpdate()->firstOrFail();
             $entry = $tx->journalEntry;
             // Only a payout the payroll run actually holds is the run's to undo.
-            if (! $fromPayroll && PayrollPayment::query()->where('wallet_transaction_id', $tx->id)->whereNull('reversed_at')->exists()) {
+            if (! $fromPayroll && (PayrollPayment::query()->where('wallet_transaction_id', $tx->id)->whereNull('reversed_at')->exists()
+                || PayrollRefund::query()->where('wallet_transaction_id', $tx->id)->whereNull('reversed_at')->exists())) {
                 throw new LedgerException(__('This transfer is a payroll payment. Reverse the payment in the payroll run.'), 'action');
             }
 

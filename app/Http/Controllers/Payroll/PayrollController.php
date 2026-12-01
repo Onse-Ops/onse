@@ -14,6 +14,7 @@ use App\Models\MoneyAccount;
 use App\Models\PayrollLine;
 use App\Models\PayrollPayment;
 use App\Models\PayrollPaymentItem;
+use App\Models\PayrollRefund;
 use App\Models\PayrollRun;
 use App\Models\User;
 use App\Models\WalletTransaction;
@@ -89,7 +90,7 @@ class PayrollController extends Controller
         /** @var User $user */
         $user = $request->user();
         Gate::authorize(Permission::PayrollView->value, $run->entity_id);
-        $run->load(['entity', 'lines.person', 'lines.engagement', 'lines.paymentItems.payment', 'payments.items.line.person', 'payments.moneyAccount', 'payments.journalEntry:id,number', 'accrualEntry:id,number', 'creator:id,name', 'approver:id,name']);
+        $run->load(['entity', 'lines.person', 'lines.engagement', 'lines.paymentItems.payment', 'payments.items.line.person', 'payments.moneyAccount', 'payments.overpaidPerson', 'payments.refunds.moneyAccount', 'payments.refunds.journalEntry:id,number', 'payments.journalEntry:id,number', 'accrualEntry:id,number', 'creator:id,name', 'approver:id,name']);
         $can = fn (Permission $p) => $user->can($p->value, $run->entity_id);
 
         return Inertia::render('payroll/show', [
@@ -120,6 +121,18 @@ class PayrollController extends Controller
                     'reference' => $p->reference,
                     'reversed' => $p->reversed_at !== null,
                     'matched' => $p->wallet_transaction_id !== null,
+                    'overpaid' => $p->overpaid !== null ? $this->str($p->overpaid) : null,
+                    'owedBack' => $p->overpaid !== null ? $this->str((string) $p->owedBack()) : null,
+                    'overpaidPerson' => $p->overpaidPerson?->displayName(),
+                    'refunds' => $p->refunds->sortBy('id')->map(fn (PayrollRefund $r) => [
+                        'id' => $r->id,
+                        'date' => $r->date->toDateString(),
+                        'amount' => $this->str($r->amount),
+                        'account' => $r->moneyAccount->name,
+                        'entry' => ['id' => $r->journal_entry_id, 'number' => $r->journalEntry->number],
+                        'reversed' => $r->reversed_at !== null,
+                        'matched' => $r->wallet_transaction_id !== null,
+                    ])->values(),
                     'items' => $p->items->map(fn (PayrollPaymentItem $i) => [
                         'person' => $i->line->person->displayName(),
                         'paid' => $this->str($i->paid),
@@ -128,7 +141,8 @@ class PayrollController extends Controller
                     ])->values(),
                 ])->values(),
             ],
-            'moneyAccounts' => $run->status === PayrollStatus::Approved && $can(Permission::PayrollPay)
+            // Also after the run is paid, while an overpayment is still owed back.
+            'moneyAccounts' => ($run->status === PayrollStatus::Approved || $run->payments->contains(fn (PayrollPayment $p) => $p->owedBack()->isPositive())) && $can(Permission::PayrollPay)
                 ? MoneyAccount::query()->where('entity_id', $run->entity_id)->whereNull('archived_at')->orderBy('name')
                     ->get(['id', 'name', 'currency_code', 'type'])->map(fn (MoneyAccount $m) => ['id' => $m->id, 'name' => $m->name, 'currency' => $m->currency_code, 'crypto' => $m->type->value === 'crypto_wallet'])
                 : [],
@@ -241,6 +255,7 @@ class PayrollController extends Controller
             'rate' => ['nullable', 'string', 'max:40'],
             'reference' => ['nullable', 'string', 'max:255'],
             'wallet_transaction_id' => ['nullable', 'integer'],
+            'owed_back' => ['sometimes', 'boolean'],
             'items' => ['required', 'array', 'min:1', 'max:500'],
             'items.*.line_id' => ['required', 'integer', 'distinct'],
             'items.*.paid' => ['required'],
@@ -256,8 +271,43 @@ class PayrollController extends Controller
         $this->call(fn () => $this->payroll->pay(
             $run, $account, CarbonImmutable::parse($data['date']), $items, $request->user(),
             $data['reference'] ?? null, $data['rate'] ?? null, isset($data['wallet_transaction_id']) ? (int) $data['wallet_transaction_id'] : null,
+            $request->boolean('owed_back'),
         ));
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Payment recorded.')]);
+
+        return back();
+    }
+
+    /** The person paid back an overpayment (optionally matched to an incoming transfer). */
+    public function refund(Request $request, PayrollPayment $payment): RedirectResponse
+    {
+        Gate::authorize(Permission::PayrollPay->value, $payment->run->entity_id);
+        $data = $request->validate([
+            'money_account_id' => ['required', 'integer'],
+            'date' => ['required', 'date_format:Y-m-d'],
+            'amount' => ['nullable', 'string', 'max:40'],
+            'rate' => ['nullable', 'string', 'max:40'],
+            'wallet_transaction_id' => ['nullable', 'integer'],
+        ]);
+        $account = MoneyAccount::query()->whereKey($data['money_account_id'])->where('entity_id', $payment->run->entity_id)->first();
+        if ($account === null) {
+            throw (new LedgerException(__('Choose an account of :entity.', ['entity' => $payment->run->entity->code]), 'money_account_id'))->toValidation();
+        }
+
+        $this->call(fn () => $this->payroll->refund(
+            $payment, $account, CarbonImmutable::parse($data['date']), $data['amount'] ?? null, $request->user(),
+            $data['rate'] ?? null, isset($data['wallet_transaction_id']) ? (int) $data['wallet_transaction_id'] : null,
+        ));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Refund recorded.')]);
+
+        return back();
+    }
+
+    public function reverseRefund(Request $request, PayrollRefund $refund): RedirectResponse
+    {
+        Gate::authorize(Permission::PayrollPay->value, $refund->payment->run->entity_id);
+        $this->call(fn () => $this->payroll->reverseRefund($refund, $request->user()));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Refund reversed.')]);
 
         return back();
     }
@@ -280,14 +330,17 @@ class PayrollController extends Controller
             ->map(fn (PayrollLine $l) => mb_strtolower((string) ($l->person->payout_details['crypto_address'] ?? '')))
             ->filter()->all();
 
-        return response()->json($this->payroll->matchCandidates($account)->map(fn (WalletTransaction $tx) => [
+        $direction = $request->query('direction') === 'in' ? 'in' : 'out';
+
+        return response()->json($this->payroll->matchCandidates($account, $direction)->map(fn (WalletTransaction $tx) => [
             'id' => $tx->id,
             'date' => $tx->occurred_at->toIso8601String(),
             'amount' => $this->str($tx->amount),
             'currency' => $tx->currency_code,
             'to' => $tx->to_address,
+            'from' => $tx->from_address,
             'txHash' => $tx->tx_hash,
-            'knownPayee' => in_array(mb_strtolower($tx->to_address), $addresses, true),
+            'knownPayee' => in_array(mb_strtolower($direction === 'in' ? $tx->from_address : $tx->to_address), $addresses, true),
         ])->values());
     }
 

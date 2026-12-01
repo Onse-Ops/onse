@@ -194,6 +194,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('lines/{line}/invoice', 'uploadInvoice')->name('lines.invoice.store');
         Route::get('lines/{line}/invoice', 'invoice')->name('lines.invoice.show');
         Route::post('payments/{payment}/reverse', 'reversePayment')->name('payments.reverse');
+        Route::post('payments/{payment}/refunds', 'refund')->name('payments.refund');
+        Route::post('refunds/{refund}/reverse', 'reverseRefund')->name('refunds.reverse');
     });
 
     // P&L planning & control (PRD §8).
