@@ -1632,6 +1632,29 @@ function RefundDialog({
                             </NativeSelect>
                         </Field>
                     )}
+                    {form.data.wallet_transaction_id &&
+                        signOf(
+                            sumDecimals([
+                                form.data.amount,
+                                `-${payment.owedBack ?? '0'}`,
+                            ]),
+                        ) > 0 && (
+                            <p className="text-xs text-muted-foreground">
+                                {t(
+                                    'The transfer is :extra more than owed; the extra is booked as other income.',
+                                    {
+                                        extra: formatAmount(
+                                            sumDecimals([
+                                                form.data.amount,
+                                                `-${payment.owedBack ?? '0'}`,
+                                            ]),
+                                            payment.currency,
+                                            locale,
+                                        ),
+                                    },
+                                )}
+                            </p>
+                        )}
                     {account && account.currency !== entityCurrency && (
                         <Field
                             id="refund-rate"

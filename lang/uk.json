@@ -1524,6 +1524,7 @@
     "The team owner cannot be removed.": "The team owner cannot be removed.",
     "The text was filled in for the previous engagement or pay. Choose “From a template” to fill it in again.": "Текст заповнено для попередньої співпраці чи оплати. Виберіть «Із шаблону», щоб заповнити його знову.",
     "The transfer is :amount more than this payment. Pay one person to book the rest as owed back.": "Переказ на :amount більший за цю виплату. Щоб записати різницю як борг, виплачуйте одній людині.",
+    "The transfer is :extra more than owed; the extra is booked as other income.": "Переказ на :extra більший за борг; різницю записано як інший дохід.",
     "The transfer was :amount :currency.": "Переказ був :amount :currency.",
     "The transfer was :amount :currency; the payment is :paid.": "Переказ становив :amount :currency; виплата — :paid.",
     "The transfer was more than this payment. Record their refund on the payment later.": "Переказ більший за цю виплату. Повернення запишете пізніше на цій виплаті.",

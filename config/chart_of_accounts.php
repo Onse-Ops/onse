@@ -46,7 +46,7 @@ return [
     ['code' => '4100', 'name' => 'Sales revenue', 'type' => 'revenue', 'parent' => '4000'],
     ['code' => '4200', 'name' => 'Service revenue', 'type' => 'revenue', 'parent' => '4000'],
     ['code' => '4800', 'name' => 'Intercompany revenue', 'type' => 'revenue', 'parent' => '4000', 'ic' => true],
-    ['code' => '4900', 'name' => 'Other income', 'type' => 'revenue', 'parent' => '4000'],
+    ['code' => '4900', 'name' => 'Other income', 'type' => 'revenue', 'parent' => '4000', 'key' => 'other_income'],
 
     ['code' => '5000', 'name' => 'Cost of sales', 'type' => 'expense', 'postable' => false],
     ['code' => '5100', 'name' => 'Cost of goods sold', 'type' => 'expense', 'parent' => '5000'],

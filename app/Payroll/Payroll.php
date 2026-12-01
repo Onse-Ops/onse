@@ -630,9 +630,17 @@ final class Payroll
             if ($tx !== null && $amount !== null && $amount !== '' && ! $this->support->positiveAmount($amount, 'amount', $currency)->isEqualTo($value)) {
                 throw new LedgerException(__('The transfer was :amount :currency.', ['amount' => (string) $value->strippedOfTrailingZeros(), 'currency' => $currency]), 'amount');
             }
+            // A matched transfer may bring back a little more than owed (the
+            // sender added their fee…): the rest is other income. Typed
+            // amounts never exceed what is owed.
+            $extra = BigDecimal::zero();
             if ($value->isGreaterThan($owed)) {
-                throw new LedgerException(__('More than the :amount :currency owed back.', ['amount' => (string) $owed->strippedOfTrailingZeros(), 'currency' => $currency]), $tx !== null ? 'wallet_transaction_id' : 'amount');
+                if ($tx === null) {
+                    throw new LedgerException(__('More than the :amount :currency owed back.', ['amount' => (string) $owed->strippedOfTrailingZeros(), 'currency' => $currency]), 'amount');
+                }
+                $extra = $value->minus($owed);
             }
+            $applied = $value->minus($extra);
 
             // What this refund clears of 1350, in functional currency.
             $clearedBefore = $payment->refunds()->whereNull('reversed_at')->get()
@@ -640,9 +648,9 @@ final class Payroll
             $left = BigDecimal::of((string) $payment->overpaid_functional)->minus($clearedBefore);
             $minor = Money::minorUnit($entity->functional_currency);
             $originalRate = BigDecimal::of((string) $payment->overpaid_functional)->dividedBy(BigDecimal::of((string) $payment->overpaid), 18, RoundingMode::HalfUp);
-            $cleared = $value->isEqualTo($owed)
+            $cleared = $applied->isEqualTo($owed)
                 ? $left
-                : BigDecimal::min(Money::convert($value, $originalRate, $entity->functional_currency), $left->minus($minor));
+                : BigDecimal::min(Money::convert($applied, $originalRate, $entity->functional_currency), $left->minus($minor));
             $cleared = BigDecimal::max($cleared, $minor);
 
             $refundRate = $this->support->rate($currency, $entity, $date, $rate);
@@ -651,9 +659,14 @@ final class Payroll
 
             $lines = [
                 new LineInput($account->glAccount, true, $currency, $value, $refundRate, null, "Refund of payroll overpayment — {$person->displayName()}", $received),
-                new LineInput(ChartOfAccounts::system($entity, 'owed_by_individuals'), false, $currency, $value, $originalRate, null, "Refund of payroll overpayment — {$person->displayName()}", $cleared, $person->id),
+                new LineInput(ChartOfAccounts::system($entity, 'owed_by_individuals'), false, $currency, $applied, $originalRate, null, "Refund of payroll overpayment — {$person->displayName()}", $cleared, $person->id),
             ];
-            $diff = $received->minus($cleared);
+            $extraFunctional = BigDecimal::zero();
+            if ($extra->isPositive()) {
+                $extraFunctional = BigDecimal::max(Money::convert($extra, $refundRate, $entity->functional_currency), $minor);
+                $lines[] = new LineInput(ChartOfAccounts::system($entity, 'other_income'), false, $currency, $extra, $refundRate, null, "Refund of payroll overpayment — {$person->displayName()}: received above what was owed", $extraFunctional);
+            }
+            $diff = $received->minus($cleared)->minus($extraFunctional);
             if (! $diff->isZero()) {
                 // Received more in functional terms than was owed = gain (credit).
                 $lines[] = new LineInput(ChartOfAccounts::system($entity, 'fx_gain_loss'), $diff->isNegative(), $entity->functional_currency, $diff->abs(), BigDecimal::one(), null, 'Refund of payroll overpayment: exchange difference', $diff->abs());
@@ -667,7 +680,7 @@ final class Payroll
                 'journal_entry_id' => $entry->id,
                 'money_account_id' => $account->id,
                 'date' => $date->toDateString(),
-                'amount' => Money::str($value),
+                'amount' => Money::str($applied),
                 'functional' => Money::str($cleared),
                 'created_by' => $user->id,
             ]);

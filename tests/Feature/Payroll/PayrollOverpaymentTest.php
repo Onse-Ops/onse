@@ -122,4 +122,21 @@ class PayrollOverpaymentTest extends LedgerTestCase
         $this->assertSame('-10.00', $this->balance('7100'), 'received 100 EUR for 90 EUR owed: a gain');
         $this->post(route('payroll.payments.refund', $payment), ['money_account_id' => $this->usdt->id, 'date' => '2026-11-27', 'amount' => '1'])->assertSessionHasErrors('payment');
     }
+
+    public function test_a_refund_transfer_slightly_above_the_debt_books_the_rest_as_other_income(): void
+    {
+        $run = $this->approvedRun();
+        $out = $this->transfer('out', '4000');
+        $this->post(route('payroll.pay', $run), ['money_account_id' => $this->usdt->id, 'date' => '2026-11-27', 'wallet_transaction_id' => $out->id, 'owed_back' => true,
+            'items' => [['line_id' => $run->lines()->sole()->id, 'paid' => '2000']]])->assertSessionHasNoErrors();
+        $payment = PayrollPayment::query()->sole();
+
+        $back = $this->transfer('in', '2000.970471');
+        $this->post(route('payroll.payments.refund', $payment), ['money_account_id' => $this->usdt->id, 'date' => '2026-11-27', 'wallet_transaction_id' => $back->id])->assertSessionHasNoErrors();
+
+        $this->assertSame('0.00', $this->balance('1350', $this->jane));
+        $this->assertSame('-0.87', $this->balance('4900'), '0.970471 USDT at 0.9');
+        $this->assertSame('categorised', $back->fresh()->status);
+        $this->assertTrue($payment->fresh()->owedBack()->isZero());
+    }
 }
