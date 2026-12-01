@@ -60,7 +60,7 @@ final class OperationSupport
         try {
             return $this->rates->rate($currency, $entity->functional_currency, $date);
         } catch (MissingRateException $e) {
-            throw new LedgerException($e->getMessage(), $field);
+            throw new LedgerException($e->getMessage(), $field, $e->currency !== null && $e->date !== null ? ['currency' => $e->currency, 'date' => $e->date] : null);
         }
     }
 

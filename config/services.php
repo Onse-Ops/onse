@@ -42,6 +42,9 @@ return [
         'nbu_url' => env('FX_NBU_URL', 'https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange'),
         'coingecko_url' => env('FX_COINGECKO_URL', 'https://api.coingecko.com/api/v3'),
         'coingecko_key' => env('COINGECKO_API_KEY'),
+        // Fiat currencies the ECB and NBU do not publish: priced on CoinGecko
+        // through USDT (EUR value = USDT in EUR / USDT in that currency).
+        'market_fiat' => array_values(array_filter(explode(',', (string) env('FX_MARKET_FIAT', 'RUB,AED,ARS,BDT,BHD,CLP,GEL,KWD,LKR,NGN,PKR,SAR,TWD,VND')))),
     ],
 
     'authentik' => [

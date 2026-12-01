@@ -108,4 +108,20 @@ class PayrollCorrectionTest extends LedgerTestCase
         $this->post(route('payroll.recalculate', $run))->assertSessionHasNoErrors();
         $this->assertSame('3300.00', $this->balance('6150'));
     }
+
+    public function test_a_missing_rate_says_which_rate_to_enter(): void
+    {
+        $e = $this->engage($this->jane, '1000');
+        $this->post(route('payroll.store'), ['entity_id' => $this->entity->id, 'month' => '2026-10'])->assertSessionHasNoErrors();
+        $run = PayrollRun::query()->sole();
+        $this->post(route('payroll.submit', $run));
+        $this->post(route('payroll.approve', $run))->assertSessionHasNoErrors();
+        $e->compensations()->create(['amount' => '90000', 'currency_code' => 'RUB', 'effective_from' => '2026-01-01']);
+
+        $this->post(route('payroll.recalculate', $run))->assertSessionHasErrors(['run', 'missing_rate' => 'RUB|2026-10-31']);
+
+        $this->post(route('finance.exchange-rates.store'), ['date' => '2026-10-31', 'currency_code' => 'RUB', 'per_eur' => '90'])->assertSessionHasNoErrors();
+        $this->post(route('payroll.recalculate', $run))->assertSessionHasNoErrors();
+        $this->assertSame(2, $run->lines()->count());
+    }
 }

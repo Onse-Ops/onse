@@ -6,7 +6,10 @@ use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\FetchExchangeRates;
 use App\Ledger\Fx\MissingRateException;
 use App\Models\Currency;
+use App\Models\Engagement;
+use App\Models\Entity;
 use App\Models\ExchangeRate;
+use App\Models\Person;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
@@ -72,10 +75,34 @@ class ExchangeRatesTest extends LedgerTestCase
 
         $coins = Currency::query()->where('is_active', true)->whereNotNull('feed_id')->count();
         $this->assertGreaterThan(1, $coins);
-        $this->assertCount($coins, Http::recorded(fn ($request) => str_contains($request->url(), 'coingecko'))); // one per coin, not per day
+        // One per coin and one per market-priced fiat (USDT in RUB…), not per day.
+        $fiat = Currency::query()->where('is_active', true)->whereIn('code', config('services.fx.market_fiat'))->count();
+        $this->assertCount($coins + $fiat, Http::recorded(fn ($request) => str_contains($request->url(), 'coingecko')));
         $usdt = fn (string $d) => (string) BigDecimal::of(ExchangeRate::query()->where('currency_code', 'USDT')->whereDate('date', $d)->value('eur_value'))->toScale(3, RoundingMode::HalfUp);
         $this->assertSame('0.900', $usdt('2026-11-01'));
         $this->assertSame('0.928', $usdt('2026-11-29'));
+    }
+
+    public function test_roubles_are_priced_through_usdt_once_they_are_used(): void
+    {
+        Currency::query()->whereKey('RUB')->update(['is_active' => false]);
+        $entity = Entity::factory()->create();
+        $person = Person::factory()->create();
+        $engagement = Engagement::query()->create(['person_id' => $person->id, 'entity_id' => $entity->id, 'type' => 'contractor', 'title' => 'Dev', 'start_date' => '2026-01-01']);
+        $engagement->compensations()->create(['amount' => '100000', 'currency_code' => 'RUB', 'effective_from' => '2026-01-01']);
+        Http::fake([
+            'api.frankfurter.dev/*' => Http::response(['base' => 'EUR', 'rates' => []]),
+            'bank.gov.ua/*' => Http::response([]),
+            // 1 USDT = 0.9 EUR = 90 RUB → 1 RUB = 0.01 EUR.
+            'api.coingecko.com/api/v3/simple/price*' => Http::response(['tether' => ['eur' => 0.9, 'rub' => 90], 'bitcoin' => ['eur' => 80000]]),
+            'api.coingecko.com/*' => Http::response([]),
+        ]);
+
+        app(FetchExchangeRates::class)->handle(CarbonImmutable::today());
+
+        $rub = ExchangeRate::query()->where('currency_code', 'RUB')->sole();
+        $this->assertSame('0.01', (string) BigDecimal::of($rub->eur_value)->strippedOfTrailingZeros());
+        $this->assertSame('coingecko', $rub->source);
     }
 
     public function test_one_failing_feed_does_not_stop_the_others(): void

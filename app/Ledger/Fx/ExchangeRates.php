@@ -73,7 +73,7 @@ final class ExchangeRates
             throw new MissingRateException(__('No exchange rate for :currency on or before :date. Enter one under Exchange rates.', [
                 'currency' => $currency,
                 'date' => $day->toDateString(),
-            ]));
+            ]), $currency, $day->toDateString());
         }
 
         return $this->cache[$key] = BigDecimal::of((string) $value);

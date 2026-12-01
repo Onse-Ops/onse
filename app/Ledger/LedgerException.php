@@ -10,13 +10,20 @@ use RuntimeException;
  */
 final class LedgerException extends RuntimeException
 {
-    public function __construct(string $message, public readonly string $field = 'entry')
+    /**
+     * @param  array{currency: string, date: string}|null  $missingRate  a rate that would let the operation through
+     */
+    public function __construct(string $message, public readonly string $field = 'entry', public readonly ?array $missingRate = null)
     {
         parent::__construct($message);
     }
 
     public function toValidation(): ValidationException
     {
-        return ValidationException::withMessages([$this->field => $this->getMessage()]);
+        // `missing_rate` ("RUB|2026-10-31") lets the page offer to enter that rate.
+        return ValidationException::withMessages([
+            $this->field => $this->getMessage(),
+            ...($this->missingRate !== null ? ['missing_rate' => $this->missingRate['currency'].'|'.$this->missingRate['date']] : []),
+        ]);
     }
 }

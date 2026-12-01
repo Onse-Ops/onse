@@ -5,6 +5,7 @@ namespace App\Ledger\Fx;
 use App\Models\Currency;
 use App\Models\ExchangeRate;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -23,8 +24,14 @@ final class FetchExchangeRates
      */
     public function handle(CarbonImmutable $date): array
     {
-        $wanted = array_values(Currency::query()->where('is_active', true)->where('code', '!=', 'EUR')->get()
-            ->map(fn (Currency $c) => $c->code)->all());
+        // Active currencies, and any currency the books or pay already use
+        // (a pay record in RUB needs RUB rates even if nobody switched it on).
+        $used = collect(['money_accounts', 'compensations', 'payroll_lines'])
+            ->flatMap(fn (string $table) => DB::table($table)->distinct()->pluck('currency_code'))
+            ->merge(DB::table('entities')->distinct()->pluck('functional_currency'));
+        $wanted = array_values(Currency::query()->where('code', '!=', 'EUR')
+            ->where(fn ($q) => $q->where('is_active', true)->orWhereIn('code', $used->filter()->unique()->values()->all()))
+            ->pluck('code')->map(fn ($c) => (string) $c)->all());
         $saved = 0;
         $failed = [];
 
