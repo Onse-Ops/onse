@@ -202,40 +202,12 @@ final class Payroll
             $date = $run->periodEnd();
             // Rates are known up to today; an early approval uses today's.
             $rateDate = $date->greaterThan(CarbonImmutable::today()) ? CarbonImmutable::today() : $date;
-            $expense = ['salary' => ChartOfAccounts::system($entity, 'salaries_expense'), 'contractor' => ChartOfAccounts::system($entity, 'contractor_expense')];
-            $payable = ChartOfAccounts::system($entity, 'salaries_payable');
-            $taxes = ChartOfAccounts::system($entity, 'taxes_payable');
-            $employerTax = ChartOfAccounts::system($entity, 'employer_tax_expense');
-
             $lines = [];
             foreach ($run->lines()->with('person')->orderBy('id')->get() as $line) {
                 $rate = $this->support->rate($line->currency_code, $entity, $rateDate, null, 'run');
                 $line->accrual_rate = Money::str($rate);
                 $line->save();
-
-                $f = fn (BigDecimal $v) => Money::convert($v, $rate, $entity->functional_currency);
-                $name = $line->person->displayName();
-                $desc = "Payroll {$run->label()} — {$name}";
-                $gross = $line->gross();
-                $deduction = Money::of($line->deduction);
-                $net = $line->net();
-                $tax = Money::of($line->employer_tax);
-                $c = $line->currency_code;
-
-                if ($gross->isPositive()) {
-                    $lines[] = new LineInput($expense[$line->kind] ?? $expense['salary'], true, $c, $gross, $rate, null, $desc, $f($gross), $line->person_id);
-                }
-                if ($deduction->isPositive()) {
-                    $lines[] = new LineInput($taxes, false, $c, $deduction, $rate, null, "{$desc}: withheld", $f($deduction), $line->person_id);
-                }
-                if ($net->isPositive()) {
-                    // net = gross − deduction exactly in functional too, so the entry balances.
-                    $lines[] = new LineInput($payable, false, $c, $net, $rate, null, $desc, $f($gross)->minus($f($deduction)), $line->person_id);
-                }
-                if ($tax->isPositive()) {
-                    $lines[] = new LineInput($employerTax, true, $c, $tax, $rate, null, "{$desc}: employer taxes", $f($tax), $line->person_id);
-                    $lines[] = new LineInput($taxes, false, $c, $tax, $rate, null, "{$desc}: employer taxes", $f($tax), $line->person_id);
-                }
+                array_push($lines, ...$this->accrualLines($run, $line, $rate));
             }
 
             $entry = $this->ledger->createDraft($entity, $date, "Payroll {$run->label()}", JournalType::PayrollAccrual, $lines, $user, ['source' => 'payroll', 'payroll_run_id' => $run->id]);
@@ -250,6 +222,107 @@ final class Payroll
             $this->refreshPaidStatus($run);
 
             return $run;
+        });
+    }
+
+    /**
+     * The accrual of one line at `$rate`: cost (gross, employer taxes)
+     * against salaries payable (net) and taxes payable (withheld, employer).
+     *
+     * @return list<LineInput>
+     */
+    private function accrualLines(PayrollRun $run, PayrollLine $line, BigDecimal $rate): array
+    {
+        $entity = $run->entity;
+        $expense = $line->kind === 'contractor' ? ChartOfAccounts::system($entity, 'contractor_expense') : ChartOfAccounts::system($entity, 'salaries_expense');
+        $payable = ChartOfAccounts::system($entity, 'salaries_payable');
+        $taxes = ChartOfAccounts::system($entity, 'taxes_payable');
+
+        $f = fn (BigDecimal $v) => Money::convert($v, $rate, $entity->functional_currency);
+        $desc = "Payroll {$run->label()} — {$line->person->displayName()}";
+        $gross = $line->gross();
+        $deduction = Money::of($line->deduction);
+        $net = $line->net();
+        $tax = Money::of($line->employer_tax);
+        $c = $line->currency_code;
+
+        $lines = [];
+        if ($gross->isPositive()) {
+            $lines[] = new LineInput($expense, true, $c, $gross, $rate, null, $desc, $f($gross), $line->person_id);
+        }
+        if ($deduction->isPositive()) {
+            $lines[] = new LineInput($taxes, false, $c, $deduction, $rate, null, "{$desc}: withheld", $f($deduction), $line->person_id);
+        }
+        if ($net->isPositive()) {
+            // net = gross − deduction exactly in functional too, so the entry balances.
+            $lines[] = new LineInput($payable, false, $c, $net, $rate, null, $desc, $f($gross)->minus($f($deduction)), $line->person_id);
+        }
+        if ($tax->isPositive()) {
+            $employerTax = ChartOfAccounts::system($entity, 'employer_tax_expense');
+            $lines[] = new LineInput($employerTax, true, $c, $tax, $rate, null, "{$desc}: employer taxes", $f($tax), $line->person_id);
+            $lines[] = new LineInput($taxes, false, $c, $tax, $rate, null, "{$desc}: employer taxes", $f($tax), $line->person_id);
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Correct a line of an approved payroll that nothing was paid on yet:
+     * the base is recalculated from the current pay records (unless typed),
+     * and a correcting entry swaps the line's old accrual for the new one at
+     * the same rate, dated at the period end. Paid lines stay untouched.
+     *
+     * @param  array<string, mixed>  $input  base, bonus, allowance, deduction, employer_tax, note
+     */
+    public function correctLine(PayrollLine $line, array $input, User $user): PayrollLine
+    {
+        return DB::transaction(function () use ($line, $input, $user) {
+            $run = $this->lockRun($line->run);
+            $this->assertStatus($run, PayrollStatus::Approved);
+            /** @var PayrollLine $line */
+            $line = PayrollLine::query()->with(['person', 'engagement'])->whereKey($line->id)->where('payroll_run_id', $run->id)->lockForUpdate()->firstOrFail();
+            if ($line->paymentItems()->whereHas('payment', fn ($q) => $q->whereNull('reversed_at'))->exists()) {
+                throw new LedgerException(__('This line has payments. Reverse them first to correct it.'), 'run');
+            }
+            $rate = Money::of((string) $line->accrual_rate);
+            $old = $this->accrualLines($run, $line, $rate);
+
+            // The pay records as they are now.
+            if ($line->engagement !== null && $line->compensation_id !== null) {
+                $row = collect($this->calculator->forEngagement($line->engagement, $run->period))->firstWhere('currency', $line->currency_code);
+                $line->computed_base = Money::str($row['base'] ?? BigDecimal::zero());
+                if ($row !== null) {
+                    $line->compensation_id = $row['compensation_id'];
+                    $line->calculation = $row['calculation'];
+                }
+            }
+            $values = [];
+            foreach (['bonus', 'allowance', 'deduction', 'employer_tax'] as $field) {
+                $values[$field] = $this->component($input[$field] ?? '0', $field, $line->currency_code);
+            }
+            $base = filled($input['base'] ?? null) ? $this->component($input['base'], 'base', $line->currency_code) : null;
+            $line->fill([
+                ...array_map(fn (BigDecimal $v) => Money::str($v), $values),
+                'base' => Money::str($base ?? Money::of($line->computed_base)),
+                'base_overridden' => $base !== null && ! $base->isEqualTo($line->computed_base),
+                'note' => $input['note'] ?? $line->note,
+            ]);
+            $this->assertNonNegativeNet($line);
+            $line->save();
+
+            $new = $this->accrualLines($run, $line, $rate);
+            $reversed = array_map(fn (LineInput $l) => new LineInput($l->account, ! $l->debit, $l->currency, $l->amount, $l->rate, $l->counterpartyId, $l->description, $l->functional, $l->personId), $old);
+            $key = fn (array $ls) => array_map(fn (LineInput $l) => [$l->account->id, $l->debit, (string) $l->amount, (string) $l->functional], $ls);
+            if ($key($old) !== $key($new)) {
+                $entry = $this->ledger->createDraft($run->entity, $run->periodEnd(), "Payroll {$run->label()} correction — {$line->person->displayName()}", JournalType::PayrollAccrual, [...$reversed, ...$new], $user,
+                    ['source' => 'payroll', 'payroll_run_id' => $run->id, 'payroll_line_id' => $line->id]);
+                $this->ledger->post($entry, $user);
+                activity('payroll')->causedBy($user)->performedOn($run)->withProperties(['line_id' => $line->id, 'entry' => $entry->number])->event('line_corrected')->log('line_corrected');
+            }
+
+            $this->refreshPaidStatus($run);
+
+            return $line;
         });
     }
 
@@ -270,6 +343,16 @@ final class Payroll
 
             if ($run->accrualEntry !== null) {
                 $this->ledger->reverse($run->accrualEntry, $this->reversalDate($run->accrualEntry), $user, 'Payroll reopened');
+            }
+            // Corrections of approved lines go with it.
+            // (Filtered here: JSON comparison differs between Postgres and SQLite.)
+            $corrections = JournalEntry::query()->where('entity_id', $run->entity_id)->where('type', JournalType::PayrollAccrual)
+                ->whereKeyNot($run->accrual_entry_id ?? 0)->whereNull('reversal_of_id')->whereDoesntHave('reversedBy')->get()
+                ->filter(fn (JournalEntry $e) => (int) ($e->meta['payroll_run_id'] ?? 0) === $run->id && isset($e->meta['payroll_line_id']));
+            foreach ($corrections as $correction) {
+                if ($correction->isPosted()) {
+                    $this->ledger->reverse($correction, $this->reversalDate($correction), $user, 'Payroll reopened');
+                }
             }
             $run->lines()->update(['accrual_rate' => null]);
             $run->accrual_entry_id = null;

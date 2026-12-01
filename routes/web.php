@@ -189,6 +189,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('{run}/payments', 'pay')->name('pay');
         Route::get('{run}/candidates', 'candidates')->name('candidates');
         Route::put('lines/{line}', 'updateLine')->name('lines.update');
+        Route::put('lines/{line}/correct', 'correctLine')->name('lines.correct');
         Route::delete('lines/{line}', 'destroyLine')->name('lines.destroy');
         Route::get('lines/{line}/payslip', 'payslip')->name('lines.payslip');
         Route::post('lines/{line}/invoice', 'uploadInvoice')->name('lines.invoice.store');

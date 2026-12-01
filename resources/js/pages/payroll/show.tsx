@@ -443,6 +443,14 @@ export default function PayrollShow({
                                                 {draft && can.prepare && (
                                                     <LineDialog line={l} />
                                                 )}
+                                                {run.status === 'approved' &&
+                                                    can.approve &&
+                                                    isZero(l.settled) && (
+                                                        <LineDialog
+                                                            line={l}
+                                                            correction
+                                                        />
+                                                    )}
                                                 {(can.prepare ||
                                                     l.hasInvoice) && (
                                                     <InvoiceButton
@@ -700,7 +708,14 @@ export default function PayrollShow({
     );
 }
 
-function LineDialog({ line }: { line: Line }) {
+function LineDialog({
+    line,
+    correction = false,
+}: {
+    line: Line;
+    /** An approved, unpaid line: saving posts a correcting entry. */
+    correction?: boolean;
+}) {
     const { t, locale } = useTrans();
     const [open, setOpen] = useState(false);
     const form = useForm({
@@ -715,7 +730,10 @@ function LineDialog({ line }: { line: Line }) {
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
-        form.put(payroll.lines.update.url(line.id), {
+        const url = correction
+            ? payroll.lines.correct.url(line.id)
+            : payroll.lines.update.url(line.id);
+        form.put(url, {
             preserveScroll: true,
             onSuccess: () => setOpen(false),
         });
@@ -724,7 +742,12 @@ function LineDialog({ line }: { line: Line }) {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label={t('Edit')}>
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={correction ? t('Correct') : t('Edit')}
+                    title={correction ? t('Correct') : t('Edit')}
+                >
                     <Pencil />
                 </Button>
             </DialogTrigger>
@@ -733,6 +756,10 @@ function LineDialog({ line }: { line: Line }) {
                     <DialogHeader>
                         <DialogTitle>{line.person.name}</DialogTitle>
                         <DialogDescription>
+                            {correction &&
+                                `${t(
+                                    'This payroll is approved and nothing is paid on this line yet. Saving recalculates it from the current pay records and posts a correcting entry for this line only.',
+                                )} `}
                             {t(
                                 'Amounts in :currency. Leave the base empty to use the calculated :amount.',
                                 {
@@ -784,7 +811,7 @@ function LineDialog({ line }: { line: Line }) {
                             error={form.errors.employer_tax}
                         />
                     </div>
-                    {(line.entryRequired || line.skipped) && (
+                    {!correction && (line.entryRequired || line.skipped) && (
                         <div className="flex items-start gap-2">
                             <Checkbox
                                 id="skipped"

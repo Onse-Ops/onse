@@ -203,6 +203,25 @@ class PayrollController extends Controller
         return back();
     }
 
+    /** Correct an unpaid line of an approved payroll (posts a correcting entry). */
+    public function correctLine(Request $request, PayrollLine $line): RedirectResponse
+    {
+        Gate::authorize(Permission::PayrollApprove->value, $line->run->entity_id);
+        $data = $request->validate([
+            'base' => ['nullable', 'string', 'max:40'],
+            'bonus' => ['nullable', 'string', 'max:40'],
+            'allowance' => ['nullable', 'string', 'max:40'],
+            'deduction' => ['nullable', 'string', 'max:40'],
+            'employer_tax' => ['nullable', 'string', 'max:40'],
+            'note' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $this->call(fn () => $this->payroll->correctLine($line, $data, $request->user()));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Line corrected.')]);
+
+        return back();
+    }
+
     public function destroyLine(PayrollLine $line): RedirectResponse
     {
         Gate::authorize(Permission::PayrollPrepare->value, $line->run->entity_id);
