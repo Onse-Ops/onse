@@ -1,7 +1,13 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { action } from '@/lib/action';
 import { formatMonth } from '@/lib/intl';
-import { CircleCheck, Download, UserPen } from 'lucide-react';
+import {
+    CircleCheck,
+    Download,
+    FileSignature,
+    PenLine,
+    UserPen,
+} from 'lucide-react';
 import { PageHeader } from '@/components/admin/page-header';
 import {
     AgreementsList,
@@ -47,7 +53,7 @@ type Props = {
     agreements?: AgreementRow[];
     payout?: Payout;
     engagementOptions?: EngagementOptions;
-    pendingSignatures: number;
+    toSign: { id: number; title: string; entity: string; role: string }[];
     profile: ProfileSummary | null;
     activity: ActivityRow[];
     grants?: {
@@ -81,7 +87,7 @@ export default function Portal({
     agreements = [],
     payout = null,
     engagementOptions,
-    pendingSignatures,
+    toSign,
     profile,
     activity,
     payslips = [],
@@ -112,16 +118,7 @@ export default function Portal({
                     </Alert>
                 ) : (
                     <>
-                        {pendingSignatures > 0 && (
-                            <Alert>
-                                <AlertDescription>
-                                    {t(
-                                        'You have :n document(s) to sign — check your email for the signing link.',
-                                        { n: pendingSignatures },
-                                    )}
-                                </AlertDescription>
-                            </Alert>
-                        )}
+                        {toSign.length > 0 && <ToSignCard items={toSign} />}
                         {profile && <ProfileCard profile={profile} />}
                         {engagementOptions && (
                             <EngagementsSection
@@ -185,6 +182,56 @@ export default function Portal({
                 )}
             </div>
         </>
+    );
+}
+
+function ToSignCard({ items }: { items: Props['toSign'] }) {
+    const { t } = useTrans();
+
+    return (
+        <Card className="border-primary/40">
+            <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                    <FileSignature className="size-5" />
+                    {t('Waiting for your signature')}
+                </CardTitle>
+                <CardDescription>
+                    {t(
+                        'You are signed in, so no email code is needed: open, read and sign here.',
+                    )}
+                </CardDescription>
+            </CardHeader>
+            <CardContent>
+                <ul className="divide-y text-sm">
+                    {items.map((a) => (
+                        <li
+                            key={a.id}
+                            className="flex flex-wrap items-center justify-between gap-2 py-2"
+                        >
+                            <span className="min-w-0">
+                                <span className="font-medium">{a.title}</span>
+                                <span className="block text-xs text-muted-foreground">
+                                    {a.role === 'company'
+                                        ? t('On behalf of :entity', {
+                                              entity: a.entity,
+                                          })
+                                        : a.entity}
+                                </span>
+                            </span>
+                            <Button
+                                size="sm"
+                                onClick={() =>
+                                    router.post(portalRoutes.sign.url(a.id))
+                                }
+                            >
+                                <PenLine />
+                                {t('Review and sign')}
+                            </Button>
+                        </li>
+                    ))}
+                </ul>
+            </CardContent>
+        </Card>
     );
 }
 

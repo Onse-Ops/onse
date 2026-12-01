@@ -243,6 +243,7 @@ Route::middleware(['auth'])->group(function () {
     // Employee portal.
     Route::get('me', [PortalController::class, 'show'])->name('portal');
     Route::put('me/payout', [PortalController::class, 'updatePayout'])->name('portal.payout');
+    Route::post('me/sign/{signer}', [PortalController::class, 'sign'])->middleware('throttle:20,1')->name('portal.sign');
     Route::get('me/profile', [PortalController::class, 'profile'])->name('portal.profile');
     Route::put('me/profile', [PortalController::class, 'updateProfile'])->name('portal.profile.update');
     Route::post('me/profile/complete', [PortalController::class, 'completeProfile'])->name('portal.profile.complete');

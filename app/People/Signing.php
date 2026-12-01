@@ -90,7 +90,10 @@ final class Signing
     /** Find the signer behind a link token. */
     public function signerForToken(string $token): ?AgreementSigner
     {
-        return AgreementSigner::query()->with('agreement.entity')->where('token_hash', hash('sha256', $token))->first();
+        $hash = hash('sha256', $token);
+
+        return AgreementSigner::query()->with('agreement.entity')
+            ->where(fn ($q) => $q->where('token_hash', $hash)->orWhere('portal_token_hash', $hash))->first();
     }
 
     public function viewed(AgreementSigner $signer, Request $request): void
@@ -123,14 +126,19 @@ final class Signing
     }
 
     /**
-     * @param  array{code: string, type: string, image?: string|null, typed_name?: string|null}  $input
+     * @param  array{code?: string|null, type: string, image?: string|null, typed_name?: string|null}  $input
      */
-    public function sign(AgreementSigner $signer, array $input, Request $request): Agreement
+    public function sign(AgreementSigner $signer, array $input, Request $request, ?User $sessionUser = null): Agreement
     {
+        // Signed in as this signer (portal, SSO): the session proves who
+        // they are, as the emailed code does for a link.
+        $bySession = $sessionUser !== null && self::isSigner($sessionUser, $signer);
+        $sessionUserId = $bySession ? $sessionUser->id : null;
+
         // Failures (wrong code, tampered file) must persist their attempt
         // counter and audit event, so they are returned from the transaction
         // and thrown only after it commits.
-        $result = DB::transaction(function () use ($signer, $input, $request): Agreement|LedgerException {
+        $result = DB::transaction(function () use ($signer, $input, $request, $bySession, $sessionUserId): Agreement|LedgerException {
             // Agreement first, then signer: concurrent signers (parallel mode)
             // serialise here, so the last one always sees everyone signed.
             $agreement = $this->lockAgreement($signer->agreement_id);
@@ -139,13 +147,13 @@ final class Signing
             $signer->setRelation('agreement', $agreement);
             $this->assertCanAct($signer);
 
-            if ($signer->otp_hash === null || $signer->otp_expires_at === null || $signer->otp_expires_at->isPast()) {
+            if (! $bySession && ($signer->otp_hash === null || $signer->otp_expires_at === null || $signer->otp_expires_at->isPast())) {
                 return new LedgerException(__('The code has expired. Request a new one.'), 'code');
             }
-            if ($signer->otp_attempts >= self::OTP_MAX_ATTEMPTS) {
+            if (! $bySession && $signer->otp_attempts >= self::OTP_MAX_ATTEMPTS) {
                 return new LedgerException(__('Too many wrong codes. Request a new one.'), 'code');
             }
-            if (! Hash::check($input['code'], $signer->otp_hash)) {
+            if (! $bySession && ! Hash::check((string) ($input['code'] ?? ''), (string) $signer->otp_hash)) {
                 $signer->increment('otp_attempts');
                 $this->event($agreement, $signer, 'otp_failed', $request);
 
@@ -171,8 +179,9 @@ final class Signing
                 'otp_hash' => null,
                 'otp_expires_at' => null,
                 'token_hash' => null, // the link is spent
+                'portal_token_hash' => null,
             ])->save();
-            $this->event($agreement, $signer, 'signed', $request, ['type' => $input['type']]);
+            $this->event($agreement, $signer, 'signed', $request, ['type' => $input['type'], 'auth' => $bySession ? 'session' : 'email_code', 'user_id' => $sessionUserId]);
 
             $remaining = $agreement->signers()->where('status', '!=', 'signed')->get();
 
@@ -207,7 +216,7 @@ final class Signing
             $signer->setRelation('agreement', $agreement);
             $this->assertCanAct($signer);
 
-            $signer->forceFill(['status' => 'declined', 'declined_reason' => $reason, 'token_hash' => null])->save();
+            $signer->forceFill(['status' => 'declined', 'declined_reason' => $reason, 'token_hash' => null, 'portal_token_hash' => null])->save();
             $agreement->forceFill(['status' => AgreementStatus::Declined])->save();
             $this->event($agreement, $signer, 'declined', $request, ['reason' => $reason]);
 
@@ -229,7 +238,7 @@ final class Signing
             }
 
             $agreement->forceFill(['status' => AgreementStatus::Void, 'void_reason' => $reason])->save();
-            $agreement->signers()->update(['token_hash' => null, 'otp_hash' => null]);
+            $agreement->signers()->update(['token_hash' => null, 'portal_token_hash' => null, 'otp_hash' => null]);
             $this->event($agreement, null, 'voided', null, ['reason' => $reason, 'by' => $user->id]);
             activity('people')->causedBy($user)->performedOn($agreement)->event('agreement_voided')->withProperties(['reason' => $reason])->log('agreement_voided');
         });
@@ -283,6 +292,31 @@ final class Signing
         DB::afterCommit(fn () => Notification::route('mail', [$signer->email => $signer->name])
             ->notify(new SignatureRequested($agreement, $url, $reminder)));
         $this->event($agreement, $signer, $reminder ? 'reminded' : 'invited', null);
+    }
+
+    /** The signed-in user is this signer (their login or their person record). */
+    public static function isSigner(User $user, AgreementSigner $signer): bool
+    {
+        if ($signer->user_id !== null) {
+            return $signer->user_id === $user->id;
+        }
+
+        return $signer->person_id !== null && $signer->person_id === $user->person?->id;
+    }
+
+    /**
+     * A signing link for a signed-in signer whose turn it is (the emailed
+     * link stays valid; signing spends both).
+     */
+    public function portalLink(AgreementSigner $signer, User $user): ?string
+    {
+        if (! self::isSigner($user, $signer) || $signer->status !== 'pending' || $signer->token_hash === null || ! $signer->agreement->status->isOpen()) {
+            return null;
+        }
+        $token = Str::random(48);
+        $signer->forceFill(['portal_token_hash' => hash('sha256', $token)])->save();
+
+        return $token;
     }
 
     private function lockAgreement(int $id): Agreement

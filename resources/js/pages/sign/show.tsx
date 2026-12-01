@@ -31,6 +31,7 @@ type Props = {
         documentSha256: string | null;
     };
     codeSent: boolean;
+    signedIn: boolean;
     status: string | null;
 };
 
@@ -40,6 +41,7 @@ export default function SignPage({
     signer,
     agreement,
     codeSent,
+    signedIn,
     status,
 }: Props) {
     const { t } = useTrans();
@@ -142,63 +144,80 @@ export default function SignPage({
                             </CardContent>
                         </Card>
 
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>
-                                    {t('2. Confirm it is you')}
-                                </CardTitle>
-                                <CardDescription>
-                                    {t('We send a 6-digit code to :email.', {
-                                        email: signer.email,
-                                    })}
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <Button
-                                    variant="outline"
-                                    onClick={() =>
-                                        router.post(
-                                            sign.code.url(token),
-                                            {},
-                                            { preserveScroll: true },
-                                        )
-                                    }
-                                >
-                                    {codeSent
-                                        ? t('Send a new code')
-                                        : t('Send me the code')}
-                                </Button>
-                            </CardContent>
-                        </Card>
+                        {!signedIn && (
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle>
+                                        {t('2. Confirm it is you')}
+                                    </CardTitle>
+                                    <CardDescription>
+                                        {t(
+                                            'We send a 6-digit code to :email.',
+                                            {
+                                                email: signer.email,
+                                            },
+                                        )}
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() =>
+                                            router.post(
+                                                sign.code.url(token),
+                                                {},
+                                                { preserveScroll: true },
+                                            )
+                                        }
+                                    >
+                                        {codeSent
+                                            ? t('Send a new code')
+                                            : t('Send me the code')}
+                                    </Button>
+                                </CardContent>
+                            </Card>
+                        )}
 
                         <form onSubmit={submit}>
                             <Card>
                                 <CardHeader>
-                                    <CardTitle>{t('3. Sign')}</CardTitle>
+                                    <CardTitle>
+                                        {signedIn ? t('2. Sign') : t('3. Sign')}
+                                    </CardTitle>
+                                    {signedIn && (
+                                        <CardDescription>
+                                            {t(
+                                                'You are signed in as :name, so no email code is needed.',
+                                                { name: signer.name },
+                                            )}
+                                        </CardDescription>
+                                    )}
                                 </CardHeader>
                                 <CardContent className="space-y-4">
-                                    <div className="grid max-w-xs gap-2">
-                                        <Label htmlFor="code">
-                                            {t('Code from the email')}
-                                        </Label>
-                                        <Input
-                                            id="code"
-                                            inputMode="numeric"
-                                            autoComplete="one-time-code"
-                                            maxLength={6}
-                                            value={form.data.code}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'code',
-                                                    e.target.value.replace(
-                                                        /\D/g,
-                                                        '',
-                                                    ),
-                                                )
-                                            }
-                                        />
-                                        <InputError message={errors.code} />
-                                    </div>
+                                    {!signedIn && (
+                                        <div className="grid max-w-xs gap-2">
+                                            <Label htmlFor="code">
+                                                {t('Code from the email')}
+                                            </Label>
+                                            <Input
+                                                id="code"
+                                                inputMode="numeric"
+                                                autoComplete="one-time-code"
+                                                maxLength={6}
+                                                value={form.data.code}
+                                                onChange={(e) =>
+                                                    form.setData(
+                                                        'code',
+                                                        e.target.value.replace(
+                                                            /\D/g,
+                                                            '',
+                                                        ),
+                                                    )
+                                                }
+                                            />
+                                            <InputError message={errors.code} />
+                                        </div>
+                                    )}
                                     <ToggleGroup
                                         type="single"
                                         variant="outline"
@@ -265,7 +284,9 @@ export default function SignPage({
                                             type="submit"
                                             disabled={
                                                 form.processing ||
-                                                form.data.code.length !== 6 ||
+                                                (!signedIn &&
+                                                    form.data.code.length !==
+                                                        6) ||
                                                 !form.data.consent
                                             }
                                         >

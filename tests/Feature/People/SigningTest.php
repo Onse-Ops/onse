@@ -174,6 +174,40 @@ class SigningTest extends TestCase
         }
     }
 
+    public function test_a_signed_in_signer_signs_from_the_portal_without_an_email_code(): void
+    {
+        $agreement = $this->draft();
+        $this->post(route('people.agreements.send', $agreement))->assertSessionHasNoErrors();
+        $jane = User::factory()->create(['email' => 'jane@example.com']);
+        $this->employee->forceFill(['user_id' => $jane->id])->save();
+        $dan = User::factory()->create();
+        $this->director->forceFill(['user_id' => $dan->id])->save();
+
+        // Only whose turn it is: Jane, not yet the director.
+        $this->actingAs($jane)->get(route('portal'))->assertInertia(fn ($p) => $p->has('toSign', 1)->where('toSign.0.title', 'Employment contract — Jane'));
+        $this->actingAs($dan)->get(route('portal'))->assertInertia(fn ($p) => $p->has('toSign', 0));
+        $janeSigner = $agreement->signers()->where('position', 1)->sole();
+        $this->actingAs($dan)->post(route('portal.sign', $janeSigner))->assertForbidden();
+
+        $response = $this->actingAs($jane)->post(route('portal.sign', $janeSigner));
+        $portalToken = basename((string) $response->headers->get('Location'));
+        $this->actingAs($jane)->get(route('sign.show', $portalToken))->assertInertia(fn ($p) => $p->where('signedIn', true)->where('active', true));
+
+        $this->actingAs($jane)->post(route('sign.submit', $portalToken), ['type' => 'drawn', 'image' => self::PNG, 'consent' => '1'])
+            ->assertSessionHasNoErrors()->assertRedirect(route('sign.finished'));
+        $this->assertSame('signed', $janeSigner->fresh()->status);
+        $this->assertSame('session', SignatureEvent::query()->where('event', 'signed')->sole()->meta['auth']);
+        // Both links are spent.
+        $this->get(route('sign.show', $this->tokenFor('jane@example.com')))->assertNotFound();
+        $this->get(route('sign.show', $portalToken))->assertNotFound();
+
+        // Without the session (someone else holding a link) the code is still needed.
+        auth()->logout();
+        $danToken = $this->tokenFor('dan@example.com');
+        $this->get(route('sign.show', $danToken))->assertInertia(fn ($p) => $p->where('signedIn', false));
+        $this->post(route('sign.submit', $danToken), ['type' => 'typed', 'typed_name' => 'Dan Director', 'consent' => '1'])->assertSessionHasErrors('code');
+    }
+
     public function test_wrong_codes_are_limited_and_expired_codes_refused(): void
     {
         $agreement = $this->draft();

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\People;
 use App\Http\Controllers\Controller;
 use App\Ledger\LedgerException;
 use App\Models\AgreementSigner;
+use App\Models\User;
 use App\People\AgreementDocuments;
 use App\People\Signing;
 use Illuminate\Http\RedirectResponse;
@@ -43,6 +44,8 @@ class SigningController extends Controller
                 'documentSha256' => $agreement->document_sha256,
             ],
             'codeSent' => $signer->otp_expires_at?->isFuture() ?? false,
+            // Signed in as this signer: no emailed code needed.
+            'signedIn' => $request->user() instanceof User && Signing::isSigner($request->user(), $signer),
             'status' => $request->session()->get('status'),
         ]);
     }
@@ -77,8 +80,9 @@ class SigningController extends Controller
     {
         $signer = $this->signer($token, $signing);
 
+        $sessionUser = $request->user() instanceof User && Signing::isSigner($request->user(), $signer) ? $request->user() : null;
         $data = $request->validate([
-            'code' => ['required', 'digits:6'],
+            'code' => [$sessionUser ? 'nullable' : 'required', 'digits:6'],
             'type' => ['required', Rule::in(['drawn', 'typed'])],
             // A small PNG data URL from the signature pad.
             'image' => ['nullable', 'required_if:type,drawn', 'string', 'max:300000', 'regex:/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/'],
@@ -87,7 +91,7 @@ class SigningController extends Controller
         ]);
 
         try {
-            $signing->sign($signer, $data, $request);
+            $signing->sign($signer, $data, $request, $sessionUser);
         } catch (LedgerException $e) {
             throw $e->toValidation();
         }

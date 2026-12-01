@@ -13,6 +13,7 @@ use App\Models\Person;
 use App\Models\User;
 use App\People\PersonEngagementData;
 use App\People\ProfileCompleteness;
+use App\People\Signing;
 use App\Support\IsoCodes;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
@@ -50,8 +51,7 @@ class PortalController extends Controller
                 ])->values() : [],
             'profile' => $person ? ProfileCompleteness::for($person) : null,
             'activity' => ActivityController::recent($user, limit: 8, mine: true),
-            'pendingSignatures' => $person ? AgreementSigner::query()->where('person_id', $person->id)->where('status', 'pending')
-                ->whereHas('agreement', fn ($q) => $q->whereIn('status', ['sent', 'partially_signed']))->count() : 0,
+            'toSign' => $this->toSign($user),
         ]);
     }
 
@@ -81,6 +81,45 @@ class PortalController extends Controller
                     'canUploadInvoice' => $l->kind === 'contractor' && $settled->isZero(),
                 ];
             })->values()->all();
+    }
+
+    /**
+     * Documents waiting for this user's signature, whose turn it is.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function toSign(User $user): array
+    {
+        $personId = $user->person?->id;
+
+        return array_values(AgreementSigner::query()->with('agreement.entity')
+            ->where(fn ($q) => $q->where('user_id', $user->id)->when($personId, fn ($w) => $w->orWhere(fn ($p) => $p->whereNull('user_id')->where('person_id', $personId))))
+            ->where('status', 'pending')->whereNotNull('token_hash')
+            ->whereHas('agreement', fn ($q) => $q->whereIn('status', ['sent', 'partially_signed']))
+            ->get()
+            ->map(fn (AgreementSigner $s) => [
+                'id' => $s->id,
+                'title' => $s->agreement->title,
+                'entity' => $s->agreement->entity->legal_name ?? $s->agreement->entity->name,
+                'role' => $s->role,
+            ])->all());
+    }
+
+    /** Open a document for signing straight from the portal. */
+    public function sign(Request $request, AgreementSigner $signer, Signing $signing): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $signer->loadMissing('agreement');
+        $token = $signing->portalLink($signer, $user);
+        if ($token === null) {
+            abort_unless(Signing::isSigner($user, $signer), 403);
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This document is no longer waiting for your signature.')]);
+
+            return to_route('portal');
+        }
+
+        return redirect()->route('sign.show', $token);
     }
 
     /** Step-by-step profile wizard: the person fills in their own details. */
