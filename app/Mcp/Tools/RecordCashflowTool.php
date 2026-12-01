@@ -5,9 +5,11 @@ namespace App\Mcp\Tools;
 use App\Enums\AccountType;
 use App\Enums\JournalType;
 use App\Enums\Permission;
+use App\Ledger\Imports\DuplicateGuard;
 use App\Ledger\Operations\RecordCashflow;
 use App\Models\Entity;
 use App\Models\GlAccount;
+use App\Models\MoneyAccount;
 use App\Models\User;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -33,9 +35,14 @@ abstract class RecordCashflowTool extends OnseTool
             'counterparty_id' => ['nullable', 'integer', 'exists:counterparties,id'],
             'rate' => ['nullable', 'string', 'max:40'],
             'post' => ['nullable', 'boolean'],
+            'allow_duplicate' => ['nullable', 'boolean'],
         ]);
         $entity = $this->entity($user, $data['entity'], Permission::FinancePost);
         $category = $this->category($entity, (string) $data['category']);
+        $account = MoneyAccount::query()->whereKey((int) $data['money_account_id'])->where('entity_id', $entity->id)->first();
+        if ($account !== null && ! ($data['allow_duplicate'] ?? false)) {
+            DuplicateGuard::check($account, $data['date'] ?? now()->toDateString(), $data['amount'], moneyOut: $this->type() === JournalType::Expense);
+        }
 
         $entry = app(RecordCashflow::class)->handle($this->type(), [
             'entity_id' => $entity->id,
@@ -80,6 +87,7 @@ abstract class RecordCashflowTool extends OnseTool
             'counterparty_id' => $schema->integer(),
             'rate' => $schema->string()->description('Optional exchange rate to the entity currency.'),
             'post' => $schema->boolean()->description('Post at once (default false: a draft).'),
+            'allow_duplicate' => $schema->boolean()->description('Book it even if the same payment (day, account, amount) is already booked.'),
         ];
     }
 }

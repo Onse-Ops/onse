@@ -10,14 +10,15 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('record-transactions')]
-#[Description('Book many expenses, incomes and transfers at once — e.g. from an expense report, invoice list or spreadsheet. Accounts by name/id, categories by chart code (list-chart), counterparties by name. Drafts unless post is true; the approval limit still applies.')]
+#[Description('Book many expenses, incomes and transfers at once — e.g. from an expense report, invoice list or spreadsheet. Accounts by name/id, categories by chart code (list-chart), counterparties by name. Drafts unless post is true; the approval limit still applies. A payment already booked (same day, account and amount) is reported as a duplicate instead of booked twice, so a spreadsheet can safely be sent again.')]
 class RecordTransactionsTool extends BatchTool
 {
     protected function item(array $item, User $user, Request $request): array
     {
-        $entry = app(RecordByReference::class)->handle($item, $user, (bool) $request->get('post', false), (bool) $request->get('create_missing_counterparties', false));
+        $entry = app(RecordByReference::class)->handle($item, $user, (bool) $request->get('post', false), (bool) $request->get('create_missing_counterparties', false),
+            guardDuplicates: ! ($item['allow_duplicate'] ?? false) && ! $request->get('allow_duplicates', false));
 
-        return ['id' => $entry->id, 'status' => $entry->status->value, 'number' => $entry->number];
+        return ['id' => $entry->id, 'status' => $entry->status->value, 'number' => $entry->number, 'url' => route('finance.transactions.show', $entry)];
     }
 
     protected function extraSchema(JsonSchema $schema): array
@@ -25,6 +26,7 @@ class RecordTransactionsTool extends BatchTool
         return [
             'post' => $schema->boolean()->description('Post the entries (default false: drafts for review).'),
             'create_missing_counterparties' => $schema->boolean()->description('Add counterparties that do not exist yet as vendors.'),
+            'allow_duplicates' => $schema->boolean()->description('Book items even when the same payment (day, account, amount) is already booked. Default false: such items are reported, not booked.'),
         ];
     }
 
@@ -44,6 +46,7 @@ class RecordTransactionsTool extends BatchTool
             'amount_to' => $schema->string()->description('transfer between currencies: amount received'),
             'rate' => $schema->string()->description('Optional rate to the entity currency'),
             'rate_to' => $schema->string(),
+            'allow_duplicate' => $schema->boolean()->description('This item is a separate payment even if one with the same day, account and amount exists'),
         ];
     }
 }

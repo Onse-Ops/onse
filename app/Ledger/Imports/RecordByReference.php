@@ -22,8 +22,11 @@ use Illuminate\Support\Facades\Gate;
  */
 final class RecordByReference
 {
-    /** @param  array<string, mixed>  $item */
-    public function handle(array $item, User $user, bool $post, bool $createCounterparties = false): JournalEntry
+    /**
+     * @param  array<string, mixed>  $item
+     * @param  bool  $guardDuplicates  refuse a payment already booked (same day, account, amount)
+     */
+    public function handle(array $item, User $user, bool $post, bool $createCounterparties = false, bool $guardDuplicates = false): JournalEntry
     {
         $entity = Resolve::entity($user, $item['entity'] ?? null, Permission::FinancePost);
         Gate::forUser($user)->authorize(Permission::FinancePost->value, $entity);
@@ -46,6 +49,9 @@ final class RecordByReference
         if ($type === 'transfer') {
             $from = Resolve::moneyAccount($entity, $item['from_account'] ?? '', 'from_account');
             $to = Resolve::moneyAccount($entity, $item['to_account'] ?? '', 'to_account');
+            if ($guardDuplicates) {
+                DuplicateGuard::check($from, $date, $item['amount'], moneyOut: true);
+            }
 
             return app(RecordTransfer::class)->handle([
                 'entity_id' => $entity->id, 'date' => $date, 'description' => $item['description'],
@@ -58,6 +64,9 @@ final class RecordByReference
             $account = Resolve::moneyAccount($entity, $item['account'] ?? '');
             $category = Resolve::category($entity, $item['category'] ?? '', $type === 'expense' ? AccountType::Expense : AccountType::Revenue);
             $counterparty = Resolve::counterparty($user, $item['counterparty'] ?? null, $createCounterparties);
+            if ($guardDuplicates) {
+                DuplicateGuard::check($account, $date, $item['amount'], moneyOut: $type === 'expense');
+            }
 
             return app(RecordCashflow::class)->handle($type === 'expense' ? JournalType::Expense : JournalType::Income, [
                 'entity_id' => $entity->id, 'date' => $date, 'description' => $item['description'],

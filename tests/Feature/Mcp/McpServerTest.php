@@ -40,7 +40,7 @@ class McpServerTest extends LedgerTestCase
         OnseServer::actingAs($finance)->tool(RecordExpenseTool::class, $args)->assertSee('draft');
         $this->assertFalse(JournalEntry::query()->sole()->isPosted());
 
-        OnseServer::actingAs($finance)->tool(RecordExpenseTool::class, [...$args, 'post' => true])->assertSee('posted');
+        OnseServer::actingAs($finance)->tool(RecordExpenseTool::class, [...$args, 'post' => true, 'allow_duplicate' => true])->assertSee('posted');
         $this->assertSame(1, JournalEntry::query()->where('status', 'posted')->count());
 
         // Validation errors come back as readable tool errors.

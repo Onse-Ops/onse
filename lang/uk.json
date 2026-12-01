@@ -902,6 +902,7 @@
     "Logo updated": "Логотип оновлено",
     "Logo updated.": "Логотип оновлено.",
     "Logout": "Вийти",
+    "Looks like :number from :date (same account, amount and day) is already this payment. Mark it allow_duplicate if it is a separate one.": "Схоже, :number від :date (той самий рахунок, сума й день) — це вже цей платіж. Позначте allow_duplicate, якщо це окремий платіж.",
     "Loop Detected": "Виявлено цикл",
     "MCP server address": "Адреса MCP-сервера",
     "Maintenance Mode": "Режим обслуговування",
