@@ -106,14 +106,30 @@ class ExchangeRateController extends Controller
     {
         abort_unless($request->user()->can(Permission::FinancePost->value), 403);
 
+        // Phones type "90,5" (and some paste "1 234,5"): read it as a number.
+        if (is_string($request->input('per_eur'))) {
+            $request->merge(['per_eur' => str_replace([',', ' ', "\u{00A0}"], ['.', '', ''], trim($request->input('per_eur')))]);
+        }
         $data = $request->validate([
             'date' => ['required', 'date_format:Y-m-d'],
             'currency_code' => ['required', Rule::exists('currencies', 'code'), Rule::notIn(['EUR'])],
-            // How many units of the currency one EUR buys (as banks quote it).
+            // How many units of the currency one unit of `base` buys (as
+            // banks quote it); base defaults to EUR, in which rates are stored.
+            'base' => ['nullable', Rule::exists('currencies', 'code'), 'different:currency_code'],
             'per_eur' => ['required', 'numeric', 'gt:0', 'lte:'.ExchangeRates::MAX_PER_EUR],
-        ]);
+        ], [], ['per_eur' => __('rate')]);
 
+        $base = $data['base'] ?? 'EUR';
         $eurValue = ExchangeRates::eurValueFromPerEur((string) $data['per_eur']);
+        if ($eurValue !== null && $base !== 'EUR') {
+            // 1 base = r units → 1 unit = (EUR value of base) / r.
+            try {
+                $eurValue = app(ExchangeRates::class)->eurValue($base, $data['date'])->multipliedBy($eurValue)->toScale(Money::SCALE, RoundingMode::HalfUp);
+            } catch (MissingRateException) {
+                throw ValidationException::withMessages(['base' => __('No :base rate for :date either. Quote it against another currency.', ['base' => $base, 'date' => $data['date']])]);
+            }
+            $eurValue = $eurValue->isZero() ? null : $eurValue;
+        }
         if ($eurValue === null) {
             throw ValidationException::withMessages(['per_eur' => __('This rate is out of range.')]);
         }

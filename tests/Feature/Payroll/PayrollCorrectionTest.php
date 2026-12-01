@@ -4,10 +4,12 @@ namespace Tests\Feature\Payroll;
 
 use App\Models\Engagement;
 use App\Models\Entity;
+use App\Models\ExchangeRate;
 use App\Models\JournalLine;
 use App\Models\PayrollRun;
 use App\Models\Person;
 use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Tests\Feature\Finance\LedgerTestCase;
 
 /** Unpaid lines of an approved payroll can be corrected without reopening it. */
@@ -118,9 +120,14 @@ class PayrollCorrectionTest extends LedgerTestCase
         $this->post(route('payroll.approve', $run))->assertSessionHasNoErrors();
         $e->compensations()->create(['amount' => '90000', 'currency_code' => 'RUB', 'effective_from' => '2026-01-01']);
 
-        $this->post(route('payroll.recalculate', $run))->assertSessionHasErrors(['run', 'missing_rate' => 'RUB|2026-10-31']);
+        $this->post(route('payroll.recalculate', $run))->assertSessionHasErrors(['run', 'missing_rate']);
+        $this->assertStringStartsWith('RUB|2026-10-31|', session('errors')->first('missing_rate'));
+        $this->assertContains('USDT', explode(',', explode('|', session('errors')->first('missing_rate'))[2]));
 
-        $this->post(route('finance.exchange-rates.store'), ['date' => '2026-10-31', 'currency_code' => 'RUB', 'per_eur' => '90'])->assertSessionHasNoErrors();
+        // Typed on a phone (comma), quoted against USDT: 1 USDT (0.9 EUR) = 80,5 RUB.
+        $this->rate('USDT', '0.9', '2026-10-31');
+        $this->post(route('finance.exchange-rates.store'), ['date' => '2026-10-31', 'currency_code' => 'RUB', 'base' => 'USDT', 'per_eur' => '80,5'])->assertSessionHasNoErrors();
+        $this->assertSame('0.011180124', (string) BigDecimal::of(ExchangeRate::query()->where('currency_code', 'RUB')->sole()->eur_value)->toScale(9, RoundingMode::HalfUp));
         $this->post(route('payroll.recalculate', $run))->assertSessionHasNoErrors();
         $this->assertSame(2, $run->lines()->count());
     }

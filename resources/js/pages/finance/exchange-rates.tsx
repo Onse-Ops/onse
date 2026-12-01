@@ -70,6 +70,7 @@ export default function ExchangeRatesPage({
     const form = useForm({
         date,
         currency_code: rows[0]?.code ?? 'USD',
+        base: 'EUR',
         per_eur: '',
     });
 
@@ -133,14 +134,14 @@ export default function ExchangeRatesPage({
                             <CardTitle>{t('Enter a rate')}</CardTitle>
                             <CardDescription>
                                 {t(
-                                    'As banks quote it: how many units one euro buys.',
+                                    'As banks quote it: how many units one unit of the chosen currency buys (e.g. 1 USDT = 80,5 RUB).',
                                 )}
                             </CardDescription>
                         </CardHeader>
                         <CardContent>
                             <form
                                 onSubmit={submit}
-                                className="grid items-end gap-3 sm:grid-cols-[10rem_10rem_1fr_auto]"
+                                className="grid items-end gap-3 sm:grid-cols-[10rem_10rem_7rem_1fr_auto]"
                             >
                                 <div className="grid gap-2">
                                     <Label htmlFor="rate-date">
@@ -169,8 +170,28 @@ export default function ExchangeRatesPage({
                                     />
                                 </div>
                                 <div className="grid gap-2">
+                                    <Label htmlFor="rate-base">
+                                        {t('Quoted against')}
+                                    </Label>
+                                    <CurrencyPicker
+                                        id="rate-base"
+                                        currencies={[
+                                            'EUR',
+                                            ...rows.map((r) => r.code),
+                                        ].filter(
+                                            (c) =>
+                                                c !== form.data.currency_code,
+                                        )}
+                                        value={form.data.base}
+                                        onChange={(v) =>
+                                            form.setData('base', v)
+                                        }
+                                    />
+                                </div>
+                                <div className="grid gap-2">
                                     <Label htmlFor="rate-value">
-                                        {t('1 EUR = ? :currency', {
+                                        {t('1 :base = ? :currency', {
+                                            base: form.data.base,
                                             currency: form.data.currency_code,
                                         })}
                                     </Label>
@@ -197,6 +218,7 @@ export default function ExchangeRatesPage({
                             <InputError
                                 className="mt-2"
                                 message={
+                                    form.errors.base ??
                                     form.errors.per_eur ??
                                     form.errors.currency_code ??
                                     form.errors.date

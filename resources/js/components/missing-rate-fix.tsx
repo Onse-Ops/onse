@@ -4,31 +4,36 @@ import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
 import { useTrans } from '@/hooks/use-trans';
+import { formatDate } from '@/lib/intl';
 import exchangeRates from '@/routes/finance/exchange-rates';
 
 /**
  * Shown under any page whose action failed for want of an exchange rate
- * (`missing_rate` = "RUB|2026-10-31"): type the rate here and repeat the
- * action, instead of leaving for the Exchange rates screen.
+ * (`missing_rate` = "RUB|2026-10-31|USD,EUR"): type the rate here, quoted
+ * against a currency people think in, and repeat the action.
  */
 export function MissingRateFix() {
-    const { t } = useTrans();
+    const { t, locale } = useTrans();
     const errors = usePage().props.errors as Record<string, string | undefined>;
-    const [currency, date] = (errors.missing_rate ?? '').split('|');
-    const form = useForm({
-        currency_code: currency ?? '',
-        date: date ?? '',
-        per_eur: '',
-    });
+    const [currency, date, list] = (errors.missing_rate ?? '').split('|');
+    const bases = (list ?? '').split(',').filter(Boolean);
+    const form = useForm({ base: '', per_eur: '' });
 
     if (!currency || !date) {
         return null;
     }
+    const base = form.data.base || bases[0] || 'EUR';
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
-        form.transform((d) => ({ ...d, currency_code: currency, date }));
+        form.transform((d) => ({
+            currency_code: currency,
+            date,
+            base,
+            per_eur: d.per_eur,
+        }));
         form.post(exchangeRates.store.url(), {
             preserveScroll: true,
             preserveState: true,
@@ -43,18 +48,31 @@ export function MissingRateFix() {
             <Label htmlFor="missing-rate" className="leading-snug">
                 {t(
                     'No :currency rate for :date. Enter it here, then repeat what you were doing.',
-                    { currency, date },
+                    { currency, date: formatDate(date, locale) },
                 )}
             </Label>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span>1 EUR =</span>
+                <span>1</span>
+                <NativeSelect
+                    aria-label={t('Quoted against')}
+                    className="w-24"
+                    value={base}
+                    onChange={(e) => form.setData('base', e.target.value)}
+                >
+                    {(bases.length ? bases : ['EUR']).map((b) => (
+                        <option key={b} value={b}>
+                            {b}
+                        </option>
+                    ))}
+                </NativeSelect>
+                <span>=</span>
                 <Input
                     id="missing-rate"
                     inputMode="decimal"
-                    className="w-36"
+                    className="w-32"
                     value={form.data.per_eur}
                     onChange={(e) => form.setData('per_eur', e.target.value)}
-                    placeholder="92.5"
+                    placeholder="80,5"
                     required
                 />
                 <span>{currency}</span>
@@ -62,7 +80,12 @@ export function MissingRateFix() {
                     {t('Save rate')}
                 </Button>
             </div>
-            <InputError message={form.errors.per_eur} />
+            <InputError
+                message={
+                    (form.errors as Record<string, string | undefined>).base ??
+                    form.errors.per_eur
+                }
+            />
         </form>
     );
 }

@@ -13,6 +13,7 @@ use App\Models\Currency;
 use App\Models\Entity;
 use App\Models\GlAccount;
 use App\Models\MoneyAccount;
+use App\Support\Settings;
 use Brick\Math\BigDecimal;
 use Brick\Math\Exception\MathException;
 use Brick\Math\RoundingMode;
@@ -60,7 +61,11 @@ final class OperationSupport
         try {
             return $this->rates->rate($currency, $entity->functional_currency, $date);
         } catch (MissingRateException $e) {
-            throw new LedgerException($e->getMessage(), $field, $e->currency !== null && $e->date !== null ? ['currency' => $e->currency, 'date' => $e->date] : null);
+            // Offer to quote it against what people think in: the reporting
+            // currency, the books' currency, then the usual dollars and euros.
+            $bases = array_values(array_unique(array_diff([Settings::reportingCurrency(), $entity->functional_currency, 'USD', 'USDT', 'EUR'], [$e->currency])));
+
+            throw new LedgerException($e->getMessage(), $field, $e->currency !== null && $e->date !== null ? ['currency' => $e->currency, 'date' => $e->date, 'bases' => $bases] : null);
         }
     }
 
