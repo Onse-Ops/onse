@@ -181,6 +181,12 @@ export default function PayrollShow({
                     description={run.entity.name}
                     actions={
                         <>
+                            <Button variant="outline" asChild>
+                                <a href={payroll.pdf.url(run.id)} download>
+                                    <Download />
+                                    {t('Download PDF')}
+                                </a>
+                            </Button>
                             {draft && can.prepare && (
                                 <ConfirmButton
                                     variant="ghost"

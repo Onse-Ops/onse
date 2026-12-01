@@ -409,6 +409,69 @@ class PayrollController extends Controller
         return response($pdf, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff']);
     }
 
+    /**
+     * The payroll as a PDF to share (stakeholders, accountants): totals,
+     * people and payments; no payout details or internal notes.
+     */
+    public function report(Request $request, PayrollRun $run): \Illuminate\Http\Response
+    {
+        Gate::authorize(Permission::PayrollView->value, $run->entity_id);
+        $run->load(['entity', 'approver:id,name', 'lines.person', 'lines.engagement', 'lines.paymentItems.payment', 'payments.moneyAccount', 'payments.items.line.person']);
+        $combined = $this->combined($run);
+        $rates = app(ExchangeRates::class);
+
+        $rows = [];
+        $totals = [];
+        foreach ($run->lines->sortBy(fn (PayrollLine $l) => $l->person->displayName())->values() as $l) {
+            $paid = $l->paymentItems->filter(fn (PayrollPaymentItem $i) => $i->payment->reversed_at === null)
+                ->reduce(fn (BigDecimal $c, PayrollPaymentItem $i) => $c->plus((string) $i->settled), BigDecimal::zero());
+            $net = $l->net();
+            $approx = null;
+            if ($combined !== null) {
+                try {
+                    $approx = $this->str($rates->convert($net, $l->currency_code, $combined['currency'], $combined['date']));
+                } catch (MissingRateException) {
+                    $approx = null;
+                }
+            }
+            $rows[] = [
+                'person' => $l->person->displayName(),
+                'role' => $l->engagement?->title ?? '—',
+                'currency' => $l->currency_code,
+                'base' => $this->str($l->base),
+                'extras' => $this->str(Money::of($l->bonus)->plus((string) $l->allowance)),
+                'deduction' => $this->str($l->deduction),
+                'net' => $this->str($net),
+                'paid' => $this->str($paid),
+                'outstanding' => $this->str(BigDecimal::max($net->minus($paid), BigDecimal::zero())),
+                'approx' => $approx,
+            ];
+            $t = $totals[$l->currency_code] ?? ['currency' => $l->currency_code, 'gross' => BigDecimal::zero(), 'deduction' => BigDecimal::zero(), 'net' => BigDecimal::zero(), 'tax' => BigDecimal::zero(), 'paid' => BigDecimal::zero(), 'outstanding' => BigDecimal::zero()];
+            $t['gross'] = $t['gross']->plus($l->gross());
+            $t['deduction'] = $t['deduction']->plus((string) $l->deduction);
+            $t['net'] = $t['net']->plus($net);
+            $t['tax'] = $t['tax']->plus((string) $l->employer_tax);
+            $t['paid'] = $t['paid']->plus($paid);
+            $t['outstanding'] = $t['outstanding']->plus(BigDecimal::max($net->minus($paid), BigDecimal::zero()));
+            $totals[$l->currency_code] = $t;
+        }
+        ksort($totals);
+
+        $pdf = SafePdf::view('payroll.report', [
+            'run' => $run,
+            'combined' => $combined,
+            'totals' => array_values($totals),
+            'rows' => $rows,
+            'people' => $run->lines->pluck('person_id')->unique()->count(),
+            'payments' => $run->payments->whereNull('reversed_at')->sortBy('date')->values(),
+        ])->setPaper('a4', 'landscape')->output();
+        $name = 'payroll-'.$run->entity->code.'-'.$run->label().'.pdf';
+
+        activity('payroll')->causedBy($request->user())->performedOn($run)->event('exported')->log('exported');
+
+        return response($pdf, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
     /** Contractors attach an invoice or act of work to their line. */
     public function uploadInvoice(Request $request, PayrollLine $line): RedirectResponse
     {

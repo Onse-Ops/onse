@@ -191,6 +191,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('{run}/recalculate', 'recalculate')->name('recalculate');
         Route::post('{run}/payments', 'pay')->name('pay');
         Route::get('{run}/candidates', 'candidates')->name('candidates');
+        Route::get('{run}/pdf', 'report')->name('pdf');
         Route::put('lines/{line}', 'updateLine')->name('lines.update');
         Route::put('lines/{line}/correct', 'correctLine')->name('lines.correct');
         Route::delete('lines/{line}', 'destroyLine')->name('lines.destroy');

@@ -8,6 +8,7 @@ use App\Models\ExchangeRate;
 use App\Models\JournalLine;
 use App\Models\PayrollRun;
 use App\Models\Person;
+use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Tests\Feature\Finance\LedgerTestCase;
@@ -178,5 +179,26 @@ class PayrollCorrectionTest extends LedgerTestCase
         $this->get(route('payroll.show', $run))->assertInertia(fn ($p) => $p
             ->where('run.combined.currency', 'EUR')->where('run.combined.net', '2800')->where('run.combined.missing', []));
         $this->get(route('payroll.index'))->assertInertia(fn ($p) => $p->where('runs.data.0.combined.net', '2800'));
+    }
+
+    public function test_the_payroll_downloads_as_a_pdf(): void
+    {
+        $this->rate('USDT', '0.9', '2026-11-27');
+        $this->engage($this->jane, '1000');
+        $e = Engagement::query()->create(['person_id' => $this->john->id, 'entity_id' => $this->entity->id, 'type' => 'contractor', 'title' => 'Developer', 'start_date' => '2026-01-01']);
+        $e->compensations()->create(['amount' => '2000', 'currency_code' => 'USDT', 'effective_from' => '2026-01-01']);
+        $this->post(route('payroll.store'), ['entity_id' => $this->entity->id, 'month' => '2026-11']);
+        $run = PayrollRun::query()->sole();
+        $this->post(route('payroll.submit', $run));
+        $this->post(route('payroll.approve', $run));
+        $this->post(route('payroll.pay', $run), ['money_account_id' => $this->moneyAccount($this->entity)->id, 'date' => '2026-11-27', 'items' => [['line_id' => $run->lines()->where('person_id', $this->jane->id)->sole()->id, 'paid' => '1000']]]);
+
+        $response = $this->get(route('payroll.pdf', $run))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', (string) $response->getContent());
+        if ($dir = getenv('PAYROLL_PDF_OUT')) {
+            file_put_contents($dir.'/payroll.pdf', (string) $response->getContent());
+        }
+
+        $this->actingAs(User::factory()->create())->get(route('payroll.pdf', $run))->assertForbidden();
     }
 }
