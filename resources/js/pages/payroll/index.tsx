@@ -74,9 +74,9 @@ export default function PayrollIndex({ runs, entities, defaults }: Props) {
                         <CardContent className="pt-6">
                             <form
                                 onSubmit={submit}
-                                className="flex flex-wrap items-end gap-3"
+                                className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end"
                             >
-                                <div className="grid gap-2">
+                                <div className="grid min-w-0 gap-2">
                                     <Label htmlFor="entity_id">
                                         {t('Entity')}
                                     </Label>
@@ -95,11 +95,13 @@ export default function PayrollIndex({ runs, entities, defaults }: Props) {
                                         }))}
                                     />
                                 </div>
-                                <div className="grid gap-2">
+                                <div className="grid min-w-0 gap-2">
                                     <Label htmlFor="month">{t('Month')}</Label>
                                     <Input
                                         id="month"
                                         type="month"
+                                        // iOS sizes date inputs by content: keep it in its column.
+                                        className="w-full min-w-0 appearance-none"
                                         value={form.data.month}
                                         onChange={(e) =>
                                             form.setData(
@@ -112,12 +114,14 @@ export default function PayrollIndex({ runs, entities, defaults }: Props) {
                                 </div>
                                 <Button
                                     type="submit"
+                                    className="w-full sm:w-auto"
                                     disabled={form.processing}
                                 >
                                     <Plus />
                                     {t('Draft payroll')}
                                 </Button>
                                 <InputError
+                                    className="sm:col-span-3"
                                     message={
                                         (
                                             form.errors as Record<
