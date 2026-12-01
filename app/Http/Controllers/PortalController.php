@@ -49,6 +49,7 @@ class PortalController extends Controller
                     ...app(Vesting::class)->summary($g, CarbonImmutable::today()),
                 ])->values() : [],
             'profile' => $person ? ProfileCompleteness::for($person) : null,
+            'activity' => ActivityController::recent($user, limit: 8, mine: true),
             'pendingSignatures' => $person ? AgreementSigner::query()->where('person_id', $person->id)->where('status', 'pending')
                 ->whereHas('agreement', fn ($q) => $q->whereIn('status', ['sent', 'partially_signed']))->count() : 0,
         ]);

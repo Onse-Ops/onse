@@ -2,6 +2,7 @@
 
 namespace App\People;
 
+use App\Audit\Audit;
 use App\Enums\AgreementStatus;
 use App\Ledger\LedgerException;
 use App\Models\Agreement;
@@ -94,10 +95,16 @@ final class Signing
 
     public function viewed(AgreementSigner $signer, Request $request): void
     {
-        if ($signer->viewed_at === null) {
+        $first = $signer->viewed_at === null;
+        if ($first) {
             $signer->forceFill(['viewed_at' => now()])->save();
         }
         $this->event($signer->agreement, $signer, 'viewed', $request);
+        if ($first) {
+            Audit::log('agreement_viewed', $signer->agreement, array_filter([
+                'signer' => $signer->name, 'person_ids' => $signer->person_id ? [$signer->person_id] : null, 'ip' => $request->ip(),
+            ]), $signer->user_id ? User::query()->find($signer->user_id) : null, anonymous: true);
+        }
     }
 
     public function sendCode(AgreementSigner $signer, Request $request): void
@@ -305,5 +312,16 @@ final class Signing
             'document_sha256' => $agreement->document_sha256,
             'meta' => $meta ?: null,
         ]);
+
+        // The signature trail stays in signature_events; the activity log
+        // gets the milestones, attributed to the signer.
+        if (in_array($event, ['signed', 'declined', 'completed', 'reminded', 'tamper_detected'], true)) {
+            Audit::log('agreement_'.$event, $agreement, array_filter([
+                'signer' => $signer?->name,
+                'person_ids' => $signer?->person_id ? [$signer->person_id] : null,
+                'ip' => $request?->ip(),
+                'reason' => $meta['reason'] ?? null,
+            ]), $signer?->user_id ? User::query()->find($signer->user_id) : null, anonymous: $request !== null);
+        }
     }
 }

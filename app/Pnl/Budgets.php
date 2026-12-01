@@ -2,6 +2,7 @@
 
 namespace App\Pnl;
 
+use App\Audit\Audit;
 use App\Enums\BudgetStatus;
 use App\Enums\EngagementType;
 use App\Ledger\Fx\ExchangeRates;
@@ -92,6 +93,7 @@ final class Budgets
                     $this->put($version, $entity, (int) $lineId, $month, $amount);
                 }
             }
+            Audit::log('budget_saved', $version, ['entity_id' => $entity->id, 'lines' => count($cells)]);
         });
     }
 
@@ -106,6 +108,7 @@ final class Budgets
             foreach ($months as $i => $m) {
                 $this->put($version, $entity, $lineId, $m->format('Y-m'), $i === 11 ? $total->minus($each->multipliedBy(11)) : $each);
             }
+            Audit::log('budget_filled', $version, ['entity_id' => $entity->id, 'method' => 'spread', 'pnl_line_id' => $lineId, 'annual' => (string) $total]);
         });
     }
 
@@ -117,6 +120,7 @@ final class Budgets
             $factor = BigDecimal::one()->plus($this->support->decimal($percent, 'percent')->dividedBy(100, Money::SCALE, RoundingMode::HalfUp));
             $version->amounts()->where('entity_id', $entity->id)->when($lineId, fn ($q, $id) => $q->where('pnl_line_id', $id))->get()
                 ->each(fn (BudgetAmount $a) => $a->update(['amount' => Money::str(Money::round(Money::of($a->amount)->multipliedBy($factor), $entity->functional_currency))]));
+            Audit::log('budget_filled', $version, ['entity_id' => $entity->id, 'method' => 'adjust', 'percent' => (string) $percent, 'pnl_line_id' => $lineId]);
         });
     }
 
@@ -136,6 +140,7 @@ final class Budgets
                 $month = CarbonImmutable::createFromFormat('Y-m-d', $r->month.'-01')->addYear()->format('Y-m');
                 $this->put($version, $entity, (int) $r->line_id, $month, Money::round($shown, $entity->functional_currency));
             }
+            Audit::log('budget_filled', $version, ['entity_id' => $entity->id, 'method' => 'from_actuals']);
         });
     }
 
@@ -175,6 +180,8 @@ final class Budgets
                     }
                 }
             }
+
+            Audit::log('budget_filled', $version, ['entity_id' => $entity->id, 'method' => 'from_compensation']);
 
             return array_values(array_unique($missing));
         });

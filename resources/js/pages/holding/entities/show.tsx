@@ -4,6 +4,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
+import { HistoryButton } from '@/components/activity/activity-card';
 import { GroupBadge } from '@/components/group-badge';
 import {
     OfficerDialog,
@@ -124,14 +125,21 @@ export default function EntityShow({
                                     .join(' · ') || undefined
                             }
                             actions={
-                                canManage && (
-                                    <Button variant="outline" asChild>
-                                        <Link href={entities.edit(entity.id)}>
-                                            <Pencil />
-                                            {t('Edit')}
-                                        </Link>
-                                    </Button>
-                                )
+                                <>
+                                    <HistoryButton
+                                        subject={`Entity:${entity.id}`}
+                                    />
+                                    {canManage && (
+                                        <Button variant="outline" asChild>
+                                            <Link
+                                                href={entities.edit(entity.id)}
+                                            >
+                                                <Pencil />
+                                                {t('Edit')}
+                                            </Link>
+                                        </Button>
+                                    )}
+                                </>
                             }
                         />
                         <div className="mt-2 flex flex-wrap items-center gap-2">

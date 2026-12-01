@@ -31,7 +31,7 @@ class PnlLine extends Model
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->useLogName('finance')->logFillable()->logOnlyDirty()->dontLogEmptyChanges();
+        return LogOptions::defaults()->useLogName('budgets')->logFillable()->logOnlyDirty()->dontLogEmptyChanges();
     }
 
     public function isSubtotal(): bool

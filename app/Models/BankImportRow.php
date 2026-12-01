@@ -5,6 +5,8 @@ namespace App\Models;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Spatie\Activitylog\Models\Concerns\LogsActivity;
+use Spatie\Activitylog\Support\LogOptions;
 
 /**
  * One statement line (an inbox item).
@@ -26,6 +28,18 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class BankImportRow extends Model
 {
+    use LogsActivity;
+
+    /** @var list<string> */
+    protected static array $recordEvents = ['updated'];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()->useLogName('finance')
+            ->logOnly(['status', 'journal_entry_id', 'flagged_duplicate'])
+            ->logOnlyDirty()->dontLogEmptyChanges();
+    }
+
     protected $fillable = ['bank_import_id', 'money_account_id', 'date', 'amount', 'description', 'reference', 'counterparty_name', 'status', 'flagged_duplicate'];
 
     protected $attributes = ['status' => 'pending'];

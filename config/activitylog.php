@@ -1,5 +1,6 @@
 <?php
 
+use App\Audit\ActivityRecord;
 use Spatie\Activitylog\Actions\CleanActivityLogAction;
 use Spatie\Activitylog\Actions\LogActivityAction;
 use Spatie\Activitylog\Models\Activity;
@@ -15,7 +16,9 @@ return [
      * When the clean command is executed, all recording activities older than
      * the number of days specified here will be deleted.
      */
-    'clean_after_days' => 365,
+    // The audit trail is kept: nothing schedules activitylog:clean, and on
+    // Postgres the table refuses deletes.
+    'clean_after_days' => 3650,
 
     /*
      * If no log name is passed to the activity() helper
@@ -40,7 +43,7 @@ return [
      * It should implement the Spatie\Activitylog\Contracts\Activity interface
      * and extend Illuminate\Database\Eloquent\Model.
      */
-    'activity_model' => Activity::class,
+    'activity_model' => ActivityRecord::class,
 
     /*
      * These attributes will be excluded from logging for all models.

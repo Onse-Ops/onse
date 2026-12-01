@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Finance;
 
+use App\Audit\Audit;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Jobs\BackfillExchangeRatesJob;
@@ -89,6 +90,7 @@ class ExchangeRateController extends Controller
         }
 
         BackfillExchangeRatesJob::start($from, $to, $request->user()->id);
+        Audit::log('rates_backfill_started', null, ['from' => $from->toDateString(), 'to' => $to->toDateString()], log: 'finance');
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Loading rates in the background.')]);
 
         return back();
@@ -150,6 +152,7 @@ class ExchangeRateController extends Controller
 
         $data = $request->validate(['date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today']]);
         $result = $fetch->handle(CarbonImmutable::parse($data['date'])->startOfDay());
+        Audit::log('rates_fetched', null, ['date' => $data['date'], 'saved' => $result['saved'], 'failed' => $result['failed']], log: 'finance');
 
         Inertia::flash('toast', $result['failed'] === []
             ? ['type' => 'success', 'message' => __(':n rates updated.', ['n' => $result['saved']])]

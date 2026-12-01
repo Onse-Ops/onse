@@ -6,6 +6,7 @@ use App\Actions\SetArchived;
 use App\Enums\EngagementType;
 use App\Enums\Permission;
 use App\Enums\PersonDocumentType;
+use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\Controller;
 use App\Models\Entity;
 use App\Models\EntityOfficer;
@@ -130,6 +131,7 @@ class PersonController extends Controller
             'documentTypes' => PersonDocumentType::options(),
             'countries' => IsoCodes::countries(),
             'profile' => $canManage ? ProfileCompleteness::for($person) : null,
+            'activity' => ActivityController::recent($user, $person->id, 8),
             'canManage' => $canManage,
             'canDelete' => $canManage && ! $person->isReferenced(),
         ]);

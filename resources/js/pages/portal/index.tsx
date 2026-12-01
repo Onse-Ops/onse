@@ -12,6 +12,8 @@ import {
     type EngagementOptions,
     type Payout,
 } from '@/components/people/engagements-section';
+import { ActivityCard } from '@/components/activity/activity-card';
+import type { ActivityRow } from '@/components/activity/activity-list';
 import { PayoutForm } from '@/components/people/payout-form';
 import {
     ProfileProgress,
@@ -47,6 +49,7 @@ type Props = {
     engagementOptions?: EngagementOptions;
     pendingSignatures: number;
     profile: ProfileSummary | null;
+    activity: ActivityRow[];
     grants?: {
         id: number;
         entity: string;
@@ -80,6 +83,7 @@ export default function Portal({
     engagementOptions,
     pendingSignatures,
     profile,
+    activity,
     payslips = [],
     grants = [],
 }: Props) {
@@ -170,6 +174,13 @@ export default function Portal({
                         )}
                         <PayoutSection personId={person.id} payout={payout} />
                         <PayoutForm current={payout?.current ?? null} />
+                        <ActivityCard
+                            rows={activity}
+                            title={t('My activity')}
+                            description={t(
+                                'Changes to your records, contracts and pay, and what you did.',
+                            )}
+                        />
                     </>
                 )}
             </div>

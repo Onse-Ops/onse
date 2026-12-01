@@ -8,6 +8,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Spatie\Activitylog\Models\Concerns\LogsActivity;
+use Spatie\Activitylog\Support\LogOptions;
 
 /**
  * @property int $id
@@ -39,6 +41,19 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Agreement extends Model
 {
+    use LogsActivity;
+
+    /** @var list<string> */
+    protected static array $recordEvents = ['updated', 'deleted'];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()->useLogName('people')
+            // Status moves are logged as their own events (sent, signed, voided).
+            ->logOnly(['title', 'type', 'effective_date', 'expiry_date', 'auto_renew', 'engagement_id', 'compensation_id', 'template_id'])
+            ->logOnlyDirty()->dontLogEmptyChanges();
+    }
+
     protected $fillable = ['entity_id', 'person_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential', 'body_html', 'fields', 'created_by'];
 
     protected $attributes = ['status' => 'draft', 'sequential' => true, 'auto_renew' => false];

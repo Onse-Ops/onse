@@ -77,7 +77,7 @@ class Entity extends Model
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->useLogName('admin')->logFillable()->logOnlyDirty()->dontLogEmptyChanges();
+        return LogOptions::defaults()->useLogName('holding')->logFillable()->logOnlyDirty()->dontLogEmptyChanges();
     }
 
     /**

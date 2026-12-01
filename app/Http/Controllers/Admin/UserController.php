@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Rbac\OwnerGuard;
 use App\Actions\Rbac\ReplaceManualRoles;
+use App\Audit\Audit;
 use App\Auth\AuthSettings;
 use App\Enums\RoleSource;
 use App\Http\Controllers\Controller;
@@ -166,6 +167,7 @@ class UserController extends Controller
         abort_if($user->access()->isOwner && ! $request->user()->access()->isOwner, 403);
 
         $status = Password::sendResetLink(['email' => $user->email]);
+        Audit::log('password_link_sent', $user, ['sent' => $status === Password::RESET_LINK_SENT]);
 
         Inertia::flash('toast', $status === Password::RESET_LINK_SENT
             ? ['type' => 'success', 'message' => __('Password link sent to :email.', ['email' => $user->email])]

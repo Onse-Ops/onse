@@ -13,10 +13,11 @@ import {
     Settings2,
     Target,
     UserRound,
+    History,
     Wallet,
 } from 'lucide-react';
 import { dashboard, portal } from '@/routes';
-import { auditLog } from '@/routes/admin';
+import activity from '@/routes/activity';
 import roles from '@/routes/admin/roles';
 import integrations from '@/routes/admin/integrations';
 import ssoMappings from '@/routes/admin/sso-mappings';
@@ -299,11 +300,6 @@ export function buildNavigation(
                 href: financeSettings.edit(),
                 group: 'books',
             },
-            !!can['audit.view'] && {
-                title: t('Audit log'),
-                href: auditLog(),
-                group: 'audit',
-            },
         ),
     );
 
@@ -316,6 +312,17 @@ export function buildNavigation(
             pages: [{ title: t('Dashboard'), href: dashboard() }],
         },
         ...work,
+        // Staff read the activity of their areas; employees find theirs in the portal.
+        ...(staff || can['audit.view']
+            ? [
+                  {
+                      key: 'activity',
+                      title: t('Activity'),
+                      icon: History,
+                      pages: [{ title: t('Activity'), href: activity.index() }],
+                  },
+              ]
+            : []),
         // Employees without other screens get their portal up front; staff find it in the user menu.
         ...(staff
             ? []
@@ -324,7 +331,10 @@ export function buildNavigation(
                       key: 'portal',
                       title: t('My portal'),
                       icon: UserRound,
-                      pages: [{ title: t('My portal'), href: portal() }],
+                      pages: [
+                          { title: t('My portal'), href: portal() },
+                          { title: t('My activity'), href: activity.index() },
+                      ],
                   },
               ]),
     ];

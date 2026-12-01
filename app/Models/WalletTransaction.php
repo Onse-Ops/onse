@@ -7,6 +7,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Spatie\Activitylog\Models\Concerns\LogsActivity;
+use Spatie\Activitylog\Support\LogOptions;
 
 /**
  * One on-chain movement of a tracked asset (an inbox item).
@@ -34,6 +36,19 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class WalletTransaction extends Model
 {
+    use LogsActivity;
+
+    /** @var list<string> */
+    protected static array $recordEvents = ['updated'];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()->useLogName('finance')
+            // Imports are not logged (the sync is); resolving one is.
+            ->logOnly(['status', 'journal_entry_id', 'wallet_rule_id'])
+            ->logOnlyDirty()->dontLogEmptyChanges();
+    }
+
     public const PENDING = 'pending';
 
     /**

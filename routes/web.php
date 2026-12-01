@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\Admin\IntegrationController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SsoGroupMappingController;
@@ -238,6 +238,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('equity/grants/{grant}/exercise', [EquityController::class, 'exercise'])->name('equity.grants.exercise');
     Route::post('equity/grants/{grant}/cancel', [EquityController::class, 'cancel'])->name('equity.grants.cancel');
 
+    Route::get('activity', [ActivityController::class, 'index'])->name('activity.index');
+
     // Employee portal.
     Route::get('me', [PortalController::class, 'show'])->name('portal');
     Route::put('me/payout', [PortalController::class, 'updatePayout'])->name('portal.payout');
@@ -246,7 +248,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('me/profile/complete', [PortalController::class, 'completeProfile'])->name('portal.profile.complete');
 
     Route::prefix('admin')->name('admin.')->group(function () {
-        Route::get('audit-log', AuditLogController::class)->middleware('can:audit.view')->name('audit-log');
+        // Replaced by the activity log (kept for old links).
+        Route::redirect('audit-log', '/activity')->name('audit-log');
 
         Route::middleware('can:users.manage')->group(function () {
             Route::resource('users', UserController::class)->except(['show', 'destroy']);

@@ -2,6 +2,7 @@
 
 namespace App\Actions;
 
+use App\Audit\Audit;
 use App\Enums\Permission;
 use App\Models\Counterparty;
 use App\Models\MoneyAccount;
@@ -56,6 +57,7 @@ final class SetArchived
         // Already in that state: keep the original archive date.
         if ($archived !== ($model->archived_at !== null)) {
             $model->forceFill(['archived_at' => $archived ? now() : null])->save();
+            Audit::log($archived ? 'archived' : 'restored', $model);
         }
 
         return $model;

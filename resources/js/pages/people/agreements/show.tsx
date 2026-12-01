@@ -4,6 +4,7 @@ import { Ban, Download, Pencil, Send, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
+import { HistoryButton } from '@/components/activity/activity-card';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -99,6 +100,7 @@ export default function AgreementShow({ agreement: a, canManage }: Props) {
                     description={`${a.typeLabel} · ${a.entity.code}`}
                     actions={
                         <>
+                            <HistoryButton subject={`Agreement:${a.id}`} />
                             {a.hasDocument && (
                                 <Button variant="outline" asChild>
                                     <a href={agreements.download.url(a.id)}>

@@ -5,6 +5,7 @@ import { CheckCircle2, Lock, Save, Trash2, Undo2, Wand2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
+import { HistoryButton } from '@/components/activity/activity-card';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -130,6 +131,9 @@ export default function BudgetShow({
                     })}
                     actions={
                         <>
+                            <HistoryButton
+                                subject={`BudgetVersion:${version.id}`}
+                            />
                             <Badge
                                 variant={
                                     version.status === 'draft'

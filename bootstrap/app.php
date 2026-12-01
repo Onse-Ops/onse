@@ -4,6 +4,7 @@ use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SetLocale;
+use App\Http\Middleware\TagAuditContext;
 use App\Ledger\LedgerException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -28,6 +29,10 @@ return Application::configure(basePath: dirname(__DIR__))
         }
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
+
+        $middleware->alias(['audit' => TagAuditContext::class]);
+        $middleware->web(prepend: [TagAuditContext::class.':web']);
+        $middleware->api(prepend: [TagAuditContext::class.':api']);
 
         $middleware->web(append: [
             EnsureUserIsActive::class,

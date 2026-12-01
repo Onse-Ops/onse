@@ -87,7 +87,7 @@ class Person extends Model
     {
         // Sensitive fields: values never logged; see booted() for the marker.
         return LogOptions::defaults()
-            ->useLogName('admin')
+            ->useLogName('people')
             ->logOnly(['legal_name', 'preferred_name', 'email', 'phone', 'citizenship', 'tax_residency', 'user_id', 'archived_at'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges();

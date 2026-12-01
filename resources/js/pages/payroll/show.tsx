@@ -22,6 +22,7 @@ import {
 } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
+import { HistoryButton } from '@/components/activity/activity-card';
 import InputError from '@/components/input-error';
 import {
     PayrollProgressNote,
@@ -181,6 +182,7 @@ export default function PayrollShow({
                     description={run.entity.name}
                     actions={
                         <>
+                            <HistoryButton subject={`PayrollRun:${run.id}`} />
                             <Button variant="outline" asChild>
                                 <a href={payroll.pdf.url(run.id)} download>
                                     <Download />

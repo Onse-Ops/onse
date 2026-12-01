@@ -12,6 +12,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
+import { HistoryButton } from '@/components/activity/activity-card';
 import { StatusBadge } from '@/components/finance/status-badge';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -121,6 +122,9 @@ export default function TransactionShow({
                     description={`${entry.typeLabel} · ${entry.entity.code} · ${formatDate(entry.date, locale)}`}
                     actions={
                         <>
+                            <HistoryButton
+                                subject={`JournalEntry:${entry.id}`}
+                            />
                             {can.edit && (
                                 <Button variant="outline" asChild>
                                     <Link href={transactions.edit(entry.id)}>

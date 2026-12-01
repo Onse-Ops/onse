@@ -35,7 +35,7 @@ class BudgetVersion extends Model
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->useLogName('finance')->logOnly(['name', 'status'])->logOnlyDirty()->dontLogEmptyChanges();
+        return LogOptions::defaults()->useLogName('budgets')->logOnly(['name', 'status'])->logOnlyDirty()->dontLogEmptyChanges();
     }
 
     /** The budget compared with actuals of $year: the latest approved/locked one, else the latest draft. */

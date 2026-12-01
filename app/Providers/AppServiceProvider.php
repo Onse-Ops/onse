@@ -2,12 +2,15 @@
 
 namespace App\Providers;
 
+use App\Audit\ActivityRecord;
+use App\Audit\AuditTagger;
 use App\Authorization\GateRegistrar;
 use App\Ledger\Fx\CoinGeckoRates;
 use App\Ledger\Fx\EcbRates;
 use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\FetchExchangeRates;
 use App\Ledger\Fx\NbuRates;
+use App\Listeners\RecordSecurityEvent;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -20,6 +23,7 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use SocialiteProviders\Authentik\AuthentikExtendSocialite;
 use SocialiteProviders\Manager\SocialiteWasCalled;
+use Spatie\Activitylog\Actions\LogActivityAction;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -47,7 +51,17 @@ class AppServiceProvider extends ServiceProvider
 
         GateRegistrar::register();
 
+        // Every activity: area, entity, request, channel and people concerned.
+        LogActivityAction::beforeLogging(function ($activity) {
+            if ($activity instanceof ActivityRecord) {
+                app(AuditTagger::class)->tag($activity);
+            }
+        });
+
         Event::listen(SocialiteWasCalled::class, [AuthentikExtendSocialite::class, 'handle']);
+        foreach (array_keys(RecordSecurityEvent::EVENTS) as $securityEvent) {
+            Event::listen($securityEvent, [RecordSecurityEvent::class, 'handle']);
+        }
 
         // Public signing links: per link + IP (the code itself also locks
         // after 5 wrong tries).

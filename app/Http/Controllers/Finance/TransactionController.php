@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Finance;
 
+use App\Audit\Audit;
 use App\Enums\JournalStatus;
 use App\Enums\JournalType;
 use App\Enums\Permission;
@@ -269,6 +270,7 @@ class TransactionController extends Controller
 
         Storage::disk($attachment->disk)->delete($attachment->path);
         $attachment->delete();
+        Audit::log('attachment_removed', $entry, ['file' => $attachment->original_name]);
 
         return back();
     }

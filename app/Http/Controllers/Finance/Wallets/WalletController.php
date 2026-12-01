@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Finance\Wallets;
 
+use App\Audit\Audit;
 use App\Crypto\ChainClients;
 use App\Crypto\CreateWallet;
 use App\Crypto\MoveWallet;
@@ -219,6 +220,7 @@ class WalletController extends Controller
         Gate::authorize(Permission::WalletsManage->value, $wallet->entity_id);
 
         $result = $sync->handle($wallet);
+        Audit::log('wallet_synced', $wallet, ['imported' => $result['imported'], 'error' => $result['error']]);
 
         Inertia::flash('toast', $result['error'] === null
             ? ['type' => 'success', 'message' => __(':n new transfers imported.', ['n' => $result['imported']])]

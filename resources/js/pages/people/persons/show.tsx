@@ -12,6 +12,8 @@ import {
     type Payout,
 } from '@/components/people/engagements-section';
 import { PageHeader } from '@/components/admin/page-header';
+import { ActivityCard } from '@/components/activity/activity-card';
+import type { ActivityRow } from '@/components/activity/activity-list';
 import {
     DocumentsCard,
     type DocumentType,
@@ -89,6 +91,7 @@ type Props = {
     documentTypes: DocumentType[];
     countries: string[];
     profile: ProfileSummary | null;
+    activity: ActivityRow[];
 };
 
 export default function PersonShow({
@@ -106,6 +109,7 @@ export default function PersonShow({
     documentTypes,
     countries,
     profile,
+    activity,
 }: Props) {
     const { t, locale } = useTrans();
     const errors = usePage().props.errors as Record<string, string>;
@@ -431,6 +435,7 @@ export default function PersonShow({
                         </Table>
                     </CardContent>
                 </Card>
+                <ActivityCard rows={activity} query={{ person: person.id }} />
             </div>
         </>
     );
