@@ -271,7 +271,9 @@ export function buildNavigation(
                 href: integrations.index(),
                 group: 'access',
             },
-            {
+            // Staff only: portal-only employees keep an empty footer (their
+            // personal settings still list it).
+            Object.values(can).some(Boolean) && {
                 title: t('AI assistant (MCP)'),
                 href: apiTokens.index(),
                 group: 'access',
