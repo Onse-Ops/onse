@@ -28,6 +28,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Payroll workflow: draft → submitted → approved (accrual posted) → paid.
@@ -152,6 +153,30 @@ final class Payroll
                 throw new LedgerException(__('This line has payment history. Set its amounts to zero instead.'), 'run');
             }
             $line->delete();
+        });
+    }
+
+    /**
+     * Delete a draft payroll (e.g. drafted by mistake, or with nobody to
+     * pay). One with payment history (approved, paid, then reopened) stays:
+     * its reversed payments are part of the books' story. Attached invoices
+     * go with it.
+     */
+    public function deleteDraft(PayrollRun $run, User $user): void
+    {
+        DB::transaction(function () use ($run, $user) {
+            $run = $this->lockRun($run);
+            $this->assertStatus($run, PayrollStatus::Draft);
+            if ($run->payments()->exists()) {
+                throw new LedgerException(__('This payroll has payment history and is kept. Set its amounts to zero instead.'), 'run');
+            }
+
+            $files = $run->lines()->whereNotNull('invoice_path')->pluck('invoice_path')->all();
+            activity('payroll')->causedBy($user)->performedOn($run)->withProperties(['entity_id' => $run->entity_id, 'period' => $run->label(), 'lines' => $run->lines()->count()])->event('deleted')->log('deleted');
+            $run->lines()->delete();
+            $run->delete();
+
+            DB::afterCommit(fn () => $files === [] ? null : Storage::disk((string) config('filesystems.documents'))->delete($files));
         });
     }
 

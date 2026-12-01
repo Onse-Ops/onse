@@ -249,6 +249,15 @@ class PayrollController extends Controller
         return back();
     }
 
+    public function destroy(Request $request, PayrollRun $run): RedirectResponse
+    {
+        Gate::authorize(Permission::PayrollPrepare->value, $run->entity_id);
+        $this->call(fn () => $this->payroll->deleteDraft($run, $request->user()));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Payroll deleted.')]);
+
+        return to_route('payroll.index');
+    }
+
     public function submit(Request $request, PayrollRun $run): RedirectResponse
     {
         Gate::authorize(Permission::PayrollPrepare->value, $run->entity_id);

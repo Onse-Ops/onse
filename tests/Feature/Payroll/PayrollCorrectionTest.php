@@ -142,4 +142,26 @@ class PayrollCorrectionTest extends LedgerTestCase
         $line = PayrollRun::query()->sole()->lines()->sole();
         $this->assertSame('766.67', (string) BigDecimal::of($line->base)->strippedOfTrailingZeros());
     }
+
+    public function test_a_draft_payroll_can_be_deleted_unless_it_has_payment_history(): void
+    {
+        $this->post(route('payroll.store'), ['entity_id' => $this->entity->id, 'month' => '2026-09'])->assertSessionHasNoErrors();
+        $empty = PayrollRun::query()->sole();
+        $this->assertSame(0, $empty->lines()->count());
+        $this->delete(route('payroll.destroy', $empty))->assertRedirect(route('payroll.index'));
+        $this->assertNull($empty->fresh());
+
+        // Approved, paid, reversed and reopened: kept.
+        $this->engage($this->jane, '1000');
+        $this->post(route('payroll.store'), ['entity_id' => $this->entity->id, 'month' => '2026-11']);
+        $run = PayrollRun::query()->sole();
+        $this->post(route('payroll.submit', $run));
+        $this->post(route('payroll.approve', $run));
+        $this->delete(route('payroll.destroy', $run))->assertSessionHasErrors('run');
+        $this->post(route('payroll.pay', $run), ['money_account_id' => $this->moneyAccount($this->entity)->id, 'date' => '2026-12-01', 'items' => [['line_id' => $run->lines()->sole()->id, 'paid' => '1000']]]);
+        $this->post(route('payroll.payments.reverse', $run->payments()->sole()));
+        $this->post(route('payroll.reopen', $run))->assertSessionHasNoErrors();
+        $this->delete(route('payroll.destroy', $run))->assertSessionHasErrors('run');
+        $this->assertNotNull($run->fresh());
+    }
 }

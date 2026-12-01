@@ -175,6 +175,33 @@ export default function PayrollShow({
                     actions={
                         <>
                             {draft && can.prepare && (
+                                <ConfirmButton
+                                    variant="ghost"
+                                    title={t('Delete this payroll?')}
+                                    description={
+                                        run.lines.length === 0
+                                            ? t('It has no lines.')
+                                            : t(
+                                                  'Its :n lines and attached invoices are deleted. Nothing was booked yet.',
+                                                  {
+                                                      n: String(
+                                                          run.lines.length,
+                                                      ),
+                                                  },
+                                              )
+                                    }
+                                    confirmLabel={t('Delete')}
+                                    onConfirm={() =>
+                                        action.delete(
+                                            payroll.destroy.url(run.id),
+                                        )
+                                    }
+                                >
+                                    <Trash2 />
+                                    {t('Delete')}
+                                </ConfirmButton>
+                            )}
+                            {draft && can.prepare && (
                                 <>
                                     <Button
                                         variant="outline"

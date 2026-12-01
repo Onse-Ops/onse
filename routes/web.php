@@ -181,6 +181,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/', 'index')->name('index');
         Route::post('/', 'store')->name('store');
         Route::get('{run}', 'show')->name('show');
+        Route::delete('{run}', 'destroy')->name('destroy');
         Route::post('{run}/regenerate', 'regenerate')->name('regenerate');
         Route::post('{run}/lines', 'storeLine')->name('lines.store');
         Route::post('{run}/submit', 'submit')->name('submit');
