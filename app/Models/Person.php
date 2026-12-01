@@ -26,6 +26,9 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $date_of_birth Y-m-d, encrypted at rest
  * @property string|null $tax_id encrypted at rest
  * @property string|null $address encrypted at rest
+ * @property string|null $tax_residency ISO country
+ * @property string|null $emergency_contact encrypted at rest
+ * @property CarbonImmutable|null $profile_completed_at the person finished the profile wizard
  * @property string|null $notes
  * @property CarbonImmutable|null $archived_at
  * @property array<string, string|null>|null $payout_details encrypted
@@ -44,11 +47,11 @@ class Person extends Model
 
     protected $fillable = [
         'legal_name', 'preferred_name', 'email', 'phone', 'citizenship',
-        'date_of_birth', 'tax_id', 'address', 'notes',
+        'date_of_birth', 'tax_id', 'address', 'notes', 'tax_residency', 'emergency_contact',
     ];
 
     /** Personal identifiers: never logged in clear, never sent without people.manage. */
-    public const SENSITIVE = ['date_of_birth', 'tax_id', 'address', 'payout_details'];
+    public const SENSITIVE = ['date_of_birth', 'tax_id', 'address', 'emergency_contact', 'payout_details'];
 
     protected function casts(): array
     {
@@ -56,6 +59,8 @@ class Person extends Model
             'date_of_birth' => 'encrypted',
             'tax_id' => 'encrypted',
             'address' => 'encrypted',
+            'emergency_contact' => 'encrypted',
+            'profile_completed_at' => 'datetime',
             'payout_details' => 'encrypted:array',
             'payout_pending' => 'encrypted:array',
             'payout_pending_at' => 'datetime',
@@ -83,7 +88,7 @@ class Person extends Model
         // Sensitive fields: values never logged; see booted() for the marker.
         return LogOptions::defaults()
             ->useLogName('admin')
-            ->logOnly(['legal_name', 'preferred_name', 'email', 'phone', 'citizenship', 'user_id', 'archived_at'])
+            ->logOnly(['legal_name', 'preferred_name', 'email', 'phone', 'citizenship', 'tax_residency', 'user_id', 'archived_at'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges();
     }
@@ -109,6 +114,12 @@ class Person extends Model
     public function engagements(): HasMany
     {
         return $this->hasMany(Engagement::class)->orderByDesc('start_date');
+    }
+
+    /** @return HasMany<PersonDocument, $this> */
+    public function documents(): HasMany
+    {
+        return $this->hasMany(PersonDocument::class)->orderByDesc('created_at')->orderByDesc('id');
     }
 
     /** @return HasMany<EntityOwnership, $this> */

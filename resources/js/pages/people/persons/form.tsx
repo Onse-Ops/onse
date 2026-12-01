@@ -27,6 +27,8 @@ type EditablePerson = {
     email: string | null;
     phone: string | null;
     citizenship: string | null;
+    tax_residency: string | null;
+    emergency_contact: string | null;
     date_of_birth: string | null;
     tax_id: string | null;
     address: string | null;
@@ -68,6 +70,8 @@ export default function PersonForm({
         email: person?.email ?? '',
         phone: person?.phone ?? '',
         citizenship: person?.citizenship ?? '',
+        tax_residency: person?.tax_residency ?? '',
+        emergency_contact: person?.emergency_contact ?? '',
         date_of_birth: person?.date_of_birth ?? '',
         tax_id: person?.tax_id ?? '',
         address: person?.address ?? '',
@@ -150,6 +154,20 @@ export default function PersonForm({
                             />
                             <InputError message={form.errors.citizenship} />
                         </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="tax_residency">
+                                {t('Tax residency')}
+                            </Label>
+                            <CountrySelect
+                                id="tax_residency"
+                                codes={countries}
+                                value={form.data.tax_residency}
+                                onChange={(v) =>
+                                    form.setData('tax_residency', v)
+                                }
+                            />
+                            <InputError message={form.errors.tax_residency} />
+                        </div>
                     </CardContent>
                 </Card>
 
@@ -178,6 +196,25 @@ export default function PersonForm({
                                 }
                             />
                             <InputError message={form.errors.address} />
+                        </div>
+                        <div className="grid gap-2 sm:col-span-2">
+                            <Label htmlFor="emergency_contact">
+                                {t('Emergency contact')}
+                            </Label>
+                            <Textarea
+                                id="emergency_contact"
+                                rows={2}
+                                value={form.data.emergency_contact}
+                                onChange={(e) =>
+                                    form.setData(
+                                        'emergency_contact',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                            <InputError
+                                message={form.errors.emergency_contact}
+                            />
                         </div>
                     </CardContent>
                 </Card>

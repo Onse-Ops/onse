@@ -3,17 +3,22 @@
 namespace App\Http\Controllers;
 
 use App\Enums\PayrollStatus;
+use App\Enums\PersonDocumentType;
 use App\Equity\Vesting;
+use App\Http\Controllers\People\PersonDocumentController;
 use App\Models\AgreementSigner;
 use App\Models\EquityGrant;
 use App\Models\PayrollLine;
 use App\Models\Person;
 use App\Models\User;
 use App\People\PersonEngagementData;
+use App\People\ProfileCompleteness;
+use App\Support\IsoCodes;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -43,6 +48,7 @@ class PortalController extends Controller
                     'id' => $g->id, 'entity' => $g->plan->entity->code, 'plan' => $g->plan->name, 'type' => $g->type, 'quantity' => $g->quantity,
                     ...app(Vesting::class)->summary($g, CarbonImmutable::today()),
                 ])->values() : [],
+            'profile' => $person ? ProfileCompleteness::for($person) : null,
             'pendingSignatures' => $person ? AgreementSigner::query()->where('person_id', $person->id)->where('status', 'pending')
                 ->whereHas('agreement', fn ($q) => $q->whereIn('status', ['sent', 'partially_signed']))->count() : 0,
         ]);
@@ -74,6 +80,92 @@ class PortalController extends Controller
                     'canUploadInvoice' => $l->kind === 'contractor' && $settled->isZero(),
                 ];
             })->values()->all();
+    }
+
+    /** Step-by-step profile wizard: the person fills in their own details. */
+    public function profile(Request $request): Response|RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $person = $user->person;
+        // The portal explains that the login is not linked to a person yet.
+        if ($person === null) {
+            return to_route('portal');
+        }
+
+        return Inertia::render('portal/profile', [
+            'person' => [
+                'id' => $person->id,
+                'legal_name' => $person->legal_name,
+                'preferred_name' => $person->preferred_name,
+                'email' => $person->email,
+                'phone' => $person->phone,
+                'date_of_birth' => $person->date_of_birth,
+                'emergency_contact' => $person->emergency_contact,
+                'citizenship' => $person->citizenship,
+                'tax_residency' => $person->tax_residency,
+                'tax_id' => $person->tax_id,
+                'address' => $person->address,
+            ],
+            'payout' => [
+                'current' => $person->payout_details,
+                'pending' => $person->payout_pending,
+            ],
+            'documents' => PersonDocumentController::rows($user, $person),
+            'documentTypes' => PersonDocumentType::options(),
+            'countries' => IsoCodes::countries(),
+            'profile' => ProfileCompleteness::for($person),
+            'step' => in_array($request->query('step'), ['personal', 'tax', 'documents', 'payout', 'review'], true) ? $request->query('step') : 'personal',
+        ]);
+    }
+
+    /** Saves one wizard step: only the fields that step sends are touched. */
+    public function updateProfile(Request $request): RedirectResponse
+    {
+        /** @var Person|null $person */
+        $person = $request->user()->person;
+        abort_if($person === null, 404);
+
+        foreach (['citizenship', 'tax_residency'] as $country) {
+            if ($request->has($country)) {
+                $request->merge([$country => $request->filled($country) ? mb_strtoupper(trim((string) $request->input($country))) : null]);
+            }
+        }
+
+        $data = $request->validate([
+            'legal_name' => ['sometimes', 'required', 'string', 'max:255'],
+            'preferred_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'date_of_birth' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'before:today'],
+            'emergency_contact' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'citizenship' => ['sometimes', 'nullable', Rule::in(IsoCodes::countries())],
+            'tax_residency' => ['sometimes', 'nullable', Rule::in(IsoCodes::countries())],
+            'tax_id' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'address' => ['sometimes', 'nullable', 'string', 'max:1000'],
+        ]);
+
+        $person->fill(array_map(fn ($v) => is_string($v) ? (trim($v) === '' ? null : trim($v)) : $v, $data));
+        if ($person->isDirty()) {
+            $person->save();
+            activity('people')->causedBy($request->user())->performedOn($person)->event('profile_self_updated')
+                ->withProperties(['fields' => array_keys($person->getChanges())])->log('profile_self_updated');
+        }
+
+        return back();
+    }
+
+    /** The person confirms the wizard is done (HR sees when). */
+    public function completeProfile(Request $request): RedirectResponse
+    {
+        /** @var Person|null $person */
+        $person = $request->user()->person;
+        abort_if($person === null, 404);
+
+        $person->forceFill(['profile_completed_at' => now()])->save();
+        activity('people')->causedBy($request->user())->performedOn($person)->event('profile_completed')->log('profile_completed');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Thank you! Your profile is saved.')]);
+
+        return to_route('portal');
     }
 
     /** The person proposes new payout details; HR approves them. */

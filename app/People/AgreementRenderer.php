@@ -3,9 +3,12 @@
 namespace App\People;
 
 use App\Enums\Permission;
+use App\Enums\PersonDocumentType;
 use App\Models\Agreement;
 use App\Models\Compensation;
 use App\Models\Currency;
+use App\Models\Person;
+use App\Models\PersonDocument;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -23,6 +26,7 @@ final class AgreementRenderer
     /** Fields a template may use (shown as help in the template editor). */
     public const FIELDS = [
         'person.legal_name', 'person.preferred_name', 'person.email', 'person.address', 'person.tax_id', 'person.citizenship',
+        'person.tax_residency', 'person.date_of_birth', 'person.id_document',
         'entity.name', 'entity.legal_name', 'entity.legal_form', 'entity.registration_number', 'entity.tax_id', 'entity.address', 'entity.country',
         'entity.governing_law', 'entity.courts',
         'engagement.title', 'engagement.department', 'engagement.start_date', 'engagement.end_date', 'engagement.probation_end', 'engagement.type',
@@ -31,13 +35,13 @@ final class AgreementRenderer
     ];
 
     /** Merge fields holding personal identifiers (need people.manage). */
-    public const SENSITIVE = ['person.address', 'person.tax_id'];
+    public const SENSITIVE = ['person.address', 'person.tax_id', 'person.date_of_birth', 'person.id_document'];
 
     /** Merge fields holding pay (need compensation.view). */
     public const PAY = ['compensation.amount', 'compensation.currency', 'compensation.period', 'compensation.effective_from'];
 
     /** Withheld values that identify (a currency code or date alone does not). */
-    private const IDENTIFYING = ['person.address', 'person.tax_id', 'compensation.amount'];
+    private const IDENTIFYING = ['person.address', 'person.tax_id', 'person.date_of_birth', 'person.id_document', 'compensation.amount'];
 
     private const PATTERN = '/\{\{\s*([a-z_]+(?:\.[a-z_]+)?)\s*\}\}/';
 
@@ -239,6 +243,9 @@ final class AgreementRenderer
             'person.address' => $p->address,
             'person.tax_id' => $p->tax_id,
             'person.citizenship' => self::countryName($p->citizenship),
+            'person.tax_residency' => self::countryName($p->tax_residency),
+            'person.date_of_birth' => $p->date_of_birth,
+            'person.id_document' => self::idDocument($p),
             'entity.name' => $e->name,
             'entity.legal_name' => $e->legal_name ?? $e->name,
             'entity.legal_form' => $e->legal_form,
@@ -271,6 +278,31 @@ final class AgreementRenderer
     }
 
     /** "Cyprus" for CY: contracts name the country (English, like the text). */
+    /**
+     * "passport No. AB123456 issued in Ukraine, valid until 2031-05-01": the
+     * verified (else newest) valid passport, else national ID card.
+     */
+    private static function idDocument(Person $person): ?string
+    {
+        $doc = $person->documents()->get()
+            ->filter(fn (PersonDocument $d) => $d->type->provesIdentity() && ! $d->isExpired() && filled($d->number))
+            ->sortBy(fn (PersonDocument $d) => [$d->type === PersonDocumentType::Passport ? 0 : 1, $d->verified_at === null ? 1 : 0])
+            ->first();
+        if ($doc === null) {
+            return null;
+        }
+
+        $text = __($doc->type === PersonDocumentType::Passport ? 'passport No. :number' : 'ID card No. :number', ['number' => $doc->number], 'en');
+        if ($doc->country !== null) {
+            $text .= ' '.__('issued in :country', ['country' => self::countryName($doc->country)], 'en');
+        }
+        if ($doc->expires_on !== null) {
+            $text .= ', '.__('valid until :date', ['date' => $doc->expires_on->toDateString()], 'en');
+        }
+
+        return $text;
+    }
+
     private static function countryName(?string $code): ?string
     {
         if (blank($code)) {

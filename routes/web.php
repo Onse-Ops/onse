@@ -33,6 +33,7 @@ use App\Http\Controllers\People\AgreementController;
 use App\Http\Controllers\People\AgreementTemplateController;
 use App\Http\Controllers\People\EngagementController;
 use App\Http\Controllers\People\PersonController;
+use App\Http\Controllers\People\PersonDocumentController;
 use App\Http\Controllers\People\SigningController;
 use App\Http\Controllers\Pnl\BudgetController;
 use App\Http\Controllers\Pnl\PnlController;
@@ -154,6 +155,10 @@ Route::middleware(['auth'])->group(function () {
     Route::get('persons/lookup', [PersonController::class, 'lookup'])->name('persons.lookup');
     Route::resource('persons', PersonController::class);
     Route::post('persons/{person}/archive', [PersonController::class, 'archive'])->name('persons.archive');
+    Route::post('persons/{person}/documents', [PersonDocumentController::class, 'store'])->middleware('throttle:30,1')->name('persons.documents.store');
+    Route::get('person-documents/{document}', [PersonDocumentController::class, 'show'])->name('persons.documents.show');
+    Route::post('person-documents/{document}/verify', [PersonDocumentController::class, 'verify'])->name('persons.documents.verify');
+    Route::delete('person-documents/{document}', [PersonDocumentController::class, 'destroy'])->name('persons.documents.destroy');
 
     // People (Phase 4): engagements, pay, agreements.
     Route::post('persons/{person}/engagements', [EngagementController::class, 'store'])->name('engagements.store');
@@ -236,6 +241,9 @@ Route::middleware(['auth'])->group(function () {
     // Employee portal.
     Route::get('me', [PortalController::class, 'show'])->name('portal');
     Route::put('me/payout', [PortalController::class, 'updatePayout'])->name('portal.payout');
+    Route::get('me/profile', [PortalController::class, 'profile'])->name('portal.profile');
+    Route::put('me/profile', [PortalController::class, 'updateProfile'])->name('portal.profile.update');
+    Route::post('me/profile/complete', [PortalController::class, 'completeProfile'])->name('portal.profile.complete');
 
     Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('audit-log', AuditLogController::class)->middleware('can:audit.view')->name('audit-log');

@@ -1,8 +1,7 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { action } from '@/lib/action';
 import { formatMonth } from '@/lib/intl';
-import { Download } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { CircleCheck, Download, UserPen } from 'lucide-react';
 import { PageHeader } from '@/components/admin/page-header';
 import {
     AgreementsList,
@@ -13,7 +12,11 @@ import {
     type EngagementOptions,
     type Payout,
 } from '@/components/people/engagements-section';
-import InputError from '@/components/input-error';
+import { PayoutForm } from '@/components/people/payout-form';
+import {
+    ProfileProgress,
+    type ProfileSummary,
+} from '@/components/people/profile-progress';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,8 +26,6 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { useTrans } from '@/hooks/use-trans';
 import { formatAmount } from '@/lib/money';
 import { portal } from '@/routes';
@@ -45,6 +46,7 @@ type Props = {
     payout?: Payout;
     engagementOptions?: EngagementOptions;
     pendingSignatures: number;
+    profile: ProfileSummary | null;
     grants?: {
         id: number;
         entity: string;
@@ -77,6 +79,7 @@ export default function Portal({
     payout = null,
     engagementOptions,
     pendingSignatures,
+    profile,
     payslips = [],
     grants = [],
 }: Props) {
@@ -115,6 +118,7 @@ export default function Portal({
                                 </AlertDescription>
                             </Alert>
                         )}
+                        {profile && <ProfileCard profile={profile} />}
                         {engagementOptions && (
                             <EngagementsSection
                                 personId={person.id}
@@ -170,6 +174,50 @@ export default function Portal({
                 )}
             </div>
         </>
+    );
+}
+
+function ProfileCard({ profile }: { profile: ProfileSummary }) {
+    const { t } = useTrans();
+    const todo = !profile.complete || !profile.completedAt;
+
+    return (
+        <Card className={todo ? 'border-primary/40' : undefined}>
+            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1.5">
+                    <CardTitle className="flex items-center gap-2">
+                        {!todo && (
+                            <CircleCheck className="size-5 text-positive" />
+                        )}
+                        {todo ? t('Complete your profile') : t('My profile')}
+                    </CardTitle>
+                    <CardDescription>
+                        {todo
+                            ? t(
+                                  'A few steps: personal details, tax residency, ID documents and payout details. We need them for your contracts and payments.',
+                              )
+                            : t(
+                                  'Your details are on file. Update them if anything changes.',
+                              )}
+                    </CardDescription>
+                </div>
+                <Button variant={todo ? 'default' : 'outline'} asChild>
+                    <Link href={portalRoutes.profile.url()}>
+                        <UserPen />
+                        {todo
+                            ? profile.done > 0
+                                ? t('Continue')
+                                : t('Start')
+                            : t('Edit profile')}
+                    </Link>
+                </Button>
+            </CardHeader>
+            {todo && (
+                <CardContent>
+                    <ProfileProgress profile={profile} />
+                </CardContent>
+            )}
+        </Card>
     );
 }
 
@@ -262,93 +310,6 @@ function Payslips({ payslips }: { payslips: NonNullable<Props['payslips']> }) {
                         ))}
                     </ul>
                 )}
-            </CardContent>
-        </Card>
-    );
-}
-
-function PayoutForm({
-    current,
-}: {
-    current: Record<string, string | null> | null;
-}) {
-    const { t } = useTrans();
-    const form = useForm({
-        iban: current?.iban ?? '',
-        bank_name: current?.bank_name ?? '',
-        crypto_address: current?.crypto_address ?? '',
-        crypto_network: current?.crypto_network ?? '',
-    });
-
-    const submit = (e: FormEvent) => {
-        e.preventDefault();
-        form.put(portalRoutes.payout.url(), { preserveScroll: true });
-    };
-
-    return (
-        <Card>
-            <CardHeader>
-                <CardTitle>{t('Change payout details')}</CardTitle>
-                <CardDescription>
-                    {t(
-                        'HR confirms the change before it is used for payments.',
-                    )}
-                </CardDescription>
-            </CardHeader>
-            <CardContent>
-                <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-                    <div className="grid gap-2">
-                        <Label htmlFor="iban">IBAN</Label>
-                        <Input
-                            id="iban"
-                            className="font-mono"
-                            value={form.data.iban}
-                            onChange={(e) =>
-                                form.setData('iban', e.target.value)
-                            }
-                        />
-                        <InputError message={form.errors.iban} />
-                    </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor="bank_name">{t('Bank')}</Label>
-                        <Input
-                            id="bank_name"
-                            value={form.data.bank_name}
-                            onChange={(e) =>
-                                form.setData('bank_name', e.target.value)
-                            }
-                        />
-                    </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor="crypto_address">
-                            {t('Crypto address')}
-                        </Label>
-                        <Input
-                            id="crypto_address"
-                            className="font-mono"
-                            value={form.data.crypto_address}
-                            onChange={(e) =>
-                                form.setData('crypto_address', e.target.value)
-                            }
-                        />
-                    </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor="crypto_network">{t('Network')}</Label>
-                        <Input
-                            id="crypto_network"
-                            value={form.data.crypto_network}
-                            onChange={(e) =>
-                                form.setData('crypto_network', e.target.value)
-                            }
-                            placeholder="TRON, Ethereum…"
-                        />
-                    </div>
-                    <div className="sm:col-span-2">
-                        <Button type="submit" disabled={form.processing}>
-                            {t('Send for approval')}
-                        </Button>
-                    </div>
-                </form>
             </CardContent>
         </Card>
     );

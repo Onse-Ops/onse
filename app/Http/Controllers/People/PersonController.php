@@ -5,6 +5,7 @@ namespace App\Http\Controllers\People;
 use App\Actions\SetArchived;
 use App\Enums\EngagementType;
 use App\Enums\Permission;
+use App\Enums\PersonDocumentType;
 use App\Http\Controllers\Controller;
 use App\Models\Entity;
 use App\Models\EntityOfficer;
@@ -12,7 +13,9 @@ use App\Models\EntityOwnership;
 use App\Models\Person;
 use App\Models\User;
 use App\People\PeopleAccess;
+use App\People\PersonDocuments;
 use App\People\PersonEngagementData;
+use App\People\ProfileCompleteness;
 use App\Support\CurrentEntity;
 use App\Support\IsoCodes;
 use App\Support\Like;
@@ -123,6 +126,10 @@ class PersonController extends Controller
                     'isActive' => $o->isActiveOn($today),
                 ]),
             ...app(PersonEngagementData::class)->forShow($user, $person),
+            'documents' => PersonDocuments::canView($user, $person) ? PersonDocumentController::rows($user, $person) : null,
+            'documentTypes' => PersonDocumentType::options(),
+            'countries' => IsoCodes::countries(),
+            'profile' => $canManage ? ProfileCompleteness::for($person) : null,
             'canManage' => $canManage,
             'canDelete' => $canManage && ! $person->isReferenced(),
         ]);
@@ -267,11 +274,13 @@ class PersonController extends Controller
             'email' => $person->email,
             'phone' => $person->phone,
             'citizenship' => $person->citizenship,
+            'tax_residency' => $person->tax_residency,
             'notes' => $person->notes,
             ...($withSensitive ? [
                 'date_of_birth' => $person->date_of_birth,
                 'tax_id' => $person->tax_id,
                 'address' => $person->address,
+                'emergency_contact' => $person->emergency_contact,
             ] : []),
         ];
     }
@@ -311,6 +320,7 @@ class PersonController extends Controller
         $request->merge([
             'email' => $request->filled('email') ? mb_strtolower(trim((string) $request->input('email'))) : null,
             'citizenship' => $request->filled('citizenship') ? mb_strtoupper(trim((string) $request->input('citizenship'))) : null,
+            'tax_residency' => $request->filled('tax_residency') ? mb_strtoupper(trim((string) $request->input('tax_residency'))) : null,
         ]);
 
         return $request->validate([
@@ -319,6 +329,8 @@ class PersonController extends Controller
             'email' => ['nullable', 'email', 'max:255', Rule::unique('persons', 'email')->ignore($person?->id)],
             'phone' => ['nullable', 'string', 'max:64'],
             'citizenship' => ['nullable', Rule::in(IsoCodes::countries())],
+            'tax_residency' => ['nullable', Rule::in(IsoCodes::countries())],
+            'emergency_contact' => ['nullable', 'string', 'max:500'],
             'date_of_birth' => ['nullable', 'date_format:Y-m-d', 'before:today'],
             'tax_id' => ['nullable', 'string', 'max:64'],
             'address' => ['nullable', 'string', 'max:1000'],

@@ -12,6 +12,15 @@ import {
     type Payout,
 } from '@/components/people/engagements-section';
 import { PageHeader } from '@/components/admin/page-header';
+import {
+    DocumentsCard,
+    type DocumentType,
+    type PersonDocumentRow,
+} from '@/components/people/documents-card';
+import {
+    ProfileProgress,
+    type ProfileSummary,
+} from '@/components/people/profile-progress';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -41,7 +50,9 @@ type Props = {
         email: string | null;
         phone: string | null;
         citizenship: string | null;
+        tax_residency: string | null;
         notes: string | null;
+        emergency_contact?: string | null;
         date_of_birth?: string | null;
         tax_id?: string | null;
         address?: string | null;
@@ -74,6 +85,10 @@ type Props = {
     payout: Payout;
     engagementOptions: EngagementOptions;
     canCreateAgreement: boolean;
+    documents: PersonDocumentRow[] | null;
+    documentTypes: DocumentType[];
+    countries: string[];
+    profile: ProfileSummary | null;
 };
 
 export default function PersonShow({
@@ -87,6 +102,10 @@ export default function PersonShow({
     payout,
     engagementOptions,
     canCreateAgreement,
+    documents,
+    documentTypes,
+    countries,
+    profile,
 }: Props) {
     const { t, locale } = useTrans();
     const errors = usePage().props.errors as Record<string, string>;
@@ -179,6 +198,13 @@ export default function PersonShow({
                                 value={countryName(person.citizenship, locale)}
                             />
                             <Detail
+                                label={t('Tax residency')}
+                                value={countryName(
+                                    person.tax_residency,
+                                    locale,
+                                )}
+                            />
+                            <Detail
                                 label={t('Login')}
                                 value={
                                     person.user
@@ -204,6 +230,11 @@ export default function PersonShow({
                                         value={person.address}
                                         className="whitespace-pre-line sm:col-span-2"
                                     />
+                                    <Detail
+                                        label={t('Emergency contact')}
+                                        value={person.emergency_contact}
+                                        className="whitespace-pre-line"
+                                    />
                                 </>
                             )}
                         </dl>
@@ -214,6 +245,35 @@ export default function PersonShow({
                         )}
                     </CardContent>
                 </Card>
+
+                {profile && !profile.complete && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t('Profile')}</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-2">
+                            <ProfileProgress profile={profile} />
+                            <p className="text-xs text-muted-foreground">
+                                {person.user
+                                    ? t(
+                                          'They can fill in the rest themselves: My portal → Complete your profile.',
+                                      )
+                                    : t(
+                                          'Link a login to let them fill in the rest themselves in the portal.',
+                                      )}
+                            </p>
+                        </CardContent>
+                    </Card>
+                )}
+                {documents && (
+                    <DocumentsCard
+                        personId={person.id}
+                        documents={documents}
+                        types={documentTypes}
+                        countries={countries}
+                        canVerify={canManage}
+                    />
+                )}
 
                 <EngagementsSection
                     personId={person.id}
