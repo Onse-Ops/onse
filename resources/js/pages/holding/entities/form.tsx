@@ -43,6 +43,8 @@ type EditableEntity = {
     website: string | null;
     email: string | null;
     notes: string | null;
+    governing_law: string | null;
+    dispute_courts: string | null;
     groups: number[];
     logoUrl: string | null;
 };
@@ -67,7 +69,9 @@ type TextField =
     | 'vat_id'
     | 'incorporation_date'
     | 'website'
-    | 'email';
+    | 'email'
+    | 'governing_law'
+    | 'dispute_courts';
 
 export default function EntityForm({
     entity,
@@ -97,6 +101,8 @@ export default function EntityForm({
         website: entity?.website ?? '',
         email: entity?.email ?? '',
         notes: entity?.notes ?? '',
+        governing_law: entity?.governing_law ?? '',
+        dispute_courts: entity?.dispute_courts ?? '',
         groups: entity?.groups ?? ([] as number[]),
     });
 
@@ -213,6 +219,27 @@ export default function EntityForm({
                             placeholder: 'https://',
                         })}
                         {field('email', t('Email address'), { type: 'email' })}
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t('Contract terms')}</CardTitle>
+                        <CardDescription>
+                            {t(
+                                'Used in agreements of this entity as {{entity.governing_law}} and {{entity.courts}}. Without a governing law, the country of incorporation is used.',
+                            )}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-4 sm:grid-cols-2">
+                        {field('governing_law', t('Governing law'), {
+                            placeholder: t('e.g. the Republic of Cyprus'),
+                        })}
+                        {field('dispute_courts', t('Courts for disputes'), {
+                            placeholder: t(
+                                'e.g. the courts of Limassol, Cyprus',
+                            ),
+                        })}
                     </CardContent>
                 </Card>
 

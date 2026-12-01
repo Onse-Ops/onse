@@ -35,10 +35,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $sent_at
  * @property CarbonImmutable|null $completed_at
  * @property CarbonImmutable|null $expiry_reminded_at
+ * @property array<string, string>|null $fields values for the template's {{fill.*}} fields
  */
 class Agreement extends Model
 {
-    protected $fillable = ['entity_id', 'person_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential', 'body_html', 'created_by'];
+    protected $fillable = ['entity_id', 'person_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential', 'body_html', 'fields', 'created_by'];
 
     protected $attributes = ['status' => 'draft', 'sequential' => true, 'auto_renew' => false];
 
@@ -56,6 +57,7 @@ class Agreement extends Model
             'sent_at' => 'datetime',
             'completed_at' => 'datetime',
             'expiry_reminded_at' => 'datetime',
+            'fields' => 'array',
             'filled_sensitive' => 'encrypted:array',
         ];
     }

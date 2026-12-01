@@ -115,6 +115,26 @@ class SigningTest extends TestCase
         $this->assertCount(2, $agreement->signers);
     }
 
+    public function test_contract_terms_come_from_the_entity_and_fill_fields_from_the_agreement(): void
+    {
+        $this->entity->update(['country' => 'CY', 'dispute_courts' => 'the courts of Limassol']);
+        $template = AgreementTemplate::query()->create(['name' => 'NDA', 'type' => 'nda', 'body' => '<p>Incorporated in {{entity.country}}. Project {{fill.project_name}}. Laws of {{entity.governing_law}}; courts: {{entity.courts}}. Place: {{fill.place}}</p>']);
+
+        $agreement = $this->draft(['template_id' => $template->id, 'type' => 'nda', 'title' => 'NDA', 'engagement_id' => null, 'compensation_id' => null,
+            'fields' => ['project_name' => 'Onse <Pay>', 'place' => '', 'Bad-Key' => 'x']]);
+
+        // Governing law defaults to the country of incorporation, by name.
+        $this->assertStringContainsString('Incorporated in Cyprus. Project Onse &lt;Pay&gt;. Laws of Cyprus; courts: the courts of Limassol.', $agreement->body_html);
+        $this->assertStringContainsString('{{fill.place}}', $agreement->body_html, 'a blank value stays a visible blank');
+        $this->assertSame(['project_name' => 'Onse <Pay>'], $agreement->fields);
+        $this->assertContains('place', collect($this->actingAs($this->owner())->get(route('people.agreements.create', ['person' => $this->employee->id]))
+            ->viewData('page')['props']['templates'])->firstWhere('id', $template->id)['fills']);
+
+        // A blank the template asked for blocks sending.
+        $this->actingAs($this->owner())->post(route('people.agreements.send', $agreement))->assertSessionHasErrors('agreement');
+        $this->assertSame('draft', $agreement->fresh()->status->value);
+    }
+
     public function test_full_sequential_signing_flow(): void
     {
         $agreement = $this->draft();

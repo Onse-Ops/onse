@@ -43,6 +43,7 @@ type Props = {
         expiryDate: string | null;
         autoRenew: boolean;
         sequential: boolean;
+        fields: Record<string, string>;
         bodyHtml: string | null;
         bodyLocked: boolean;
         hasUpload: boolean;
@@ -51,7 +52,7 @@ type Props = {
     person: { id: number; name: string; email: string | null } | null;
     entities: { id: number; code: string; name: string }[];
     types: { value: string; label: string }[];
-    templates: { id: number; name: string; type: string }[];
+    templates: { id: number; name: string; type: string; fills: string[] }[];
     engagements: {
         id: number;
         entityId: number;
@@ -89,6 +90,7 @@ export default function AgreementForm({
         auto_renew: boolean;
         sequential: boolean;
         body_html: string;
+        fields: Record<string, string>;
         document: File | null;
         source: 'template' | 'text' | 'upload';
         signers: Signer[];
@@ -116,6 +118,7 @@ export default function AgreementForm({
         auto_renew: agreement?.autoRenew ?? false,
         sequential: agreement?.sequential ?? true,
         body_html: agreement?.bodyHtml ?? '',
+        fields: agreement?.fields ?? {},
         document: null,
         source: agreement
             ? agreement.hasUpload
@@ -145,6 +148,12 @@ export default function AgreementForm({
     const engagement = engagements.find(
         (e) => String(e.id) === form.data.engagement_id,
     );
+    // The template's own blanks ({{fill.project_name}}), typed per agreement.
+    const fills =
+        form.data.source === 'template'
+            ? (templates.find((tpl) => String(tpl.id) === form.data.template_id)
+                  ?.fills ?? [])
+            : [];
     const entitySignatories = signatories.filter(
         (s) => String(s.entityId) === form.data.entity_id,
     );
@@ -157,6 +166,9 @@ export default function AgreementForm({
             compensation_id: d.compensation_id || null,
             template_id: d.source === 'template' ? d.template_id || null : null,
             body_html: d.source === 'text' ? d.body_html : null,
+            fields: Object.fromEntries(
+                fills.map((name) => [name, d.fields[name] ?? '']),
+            ),
             document: d.source === 'upload' ? d.document : null,
             effective_date: d.effective_date || null,
             expiry_date: d.expiry_date || null,
@@ -389,6 +401,30 @@ export default function AgreementForm({
                                 ))}
                             </NativeSelect>
                         )}
+                        {fills.length > 0 && (
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                {fills.map((name) => (
+                                    <div key={name} className="grid gap-2">
+                                        <Label htmlFor={`fill-${name}`}>
+                                            {fillLabel(name)}
+                                        </Label>
+                                        <Input
+                                            id={`fill-${name}`}
+                                            value={form.data.fields[name] ?? ''}
+                                            onChange={(e) =>
+                                                form.setData('fields', {
+                                                    ...form.data.fields,
+                                                    [name]: e.target.value,
+                                                })
+                                            }
+                                        />
+                                        <InputError
+                                            message={errors[`fields.${name}`]}
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         {form.data.source === 'text' && (
                             <Textarea
                                 aria-label={t('Text')}
@@ -592,3 +628,10 @@ export default function AgreementForm({
 AgreementForm.layout = {
     breadcrumbs: [{ title: 'Agreements', href: agreements.index() }],
 };
+
+/** project_name → "Project name" (the template author's own words). */
+function fillLabel(name: string): string {
+    const words = name.replace(/_+/g, ' ').trim();
+
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}

@@ -13,6 +13,10 @@ use Brick\Math\RoundingMode;
 /**
  * Fills a template's {{merge.fields}} for one agreement. Values are HTML-
  * escaped; unknown fields are left visible so a typo is noticed in review.
+ *
+ * Besides the record fields, a template may ask for its own values with
+ * {{fill.any_name}} (a project name, a place of signing…): the agreement form
+ * shows an input for each, stored on the agreement (`fields`).
  */
 final class AgreementRenderer
 {
@@ -20,6 +24,7 @@ final class AgreementRenderer
     public const FIELDS = [
         'person.legal_name', 'person.preferred_name', 'person.email', 'person.address', 'person.tax_id', 'person.citizenship',
         'entity.name', 'entity.legal_name', 'entity.legal_form', 'entity.registration_number', 'entity.tax_id', 'entity.address', 'entity.country',
+        'entity.governing_law', 'entity.courts',
         'engagement.title', 'engagement.department', 'engagement.start_date', 'engagement.end_date', 'engagement.probation_end', 'engagement.type',
         'compensation.amount', 'compensation.currency', 'compensation.period', 'compensation.effective_from',
         'agreement.title', 'agreement.effective_date', 'agreement.expiry_date', 'today',
@@ -35,6 +40,24 @@ final class AgreementRenderer
     private const IDENTIFYING = ['person.address', 'person.tax_id', 'compensation.amount'];
 
     private const PATTERN = '/\{\{\s*([a-z_]+(?:\.[a-z_]+)?)\s*\}\}/';
+
+    /** Values typed on the agreement: {{fill.project_name}}. */
+    public const FILL_PREFIX = 'fill.';
+
+    /**
+     * The {{fill.*}} names a template asks for, in order of appearance.
+     *
+     * @return list<string>
+     */
+    public static function fills(string $template): array
+    {
+        preg_match_all(self::PATTERN, $template, $m);
+
+        return array_values(array_unique(array_map(
+            fn (string $f) => substr($f, strlen(self::FILL_PREFIX)),
+            array_filter($m[1], fn (string $f) => str_starts_with($f, self::FILL_PREFIX)),
+        )));
+    }
 
     /**
      * @param  list<string>  $withheld  fields the author may not see; left as typed
@@ -75,7 +98,7 @@ final class AgreementRenderer
     {
         preg_match_all(self::PATTERN, $body, $m);
 
-        return array_values(array_unique(array_intersect($m[1], self::FIELDS)));
+        return array_values(array_unique(array_filter($m[1], fn (string $f) => in_array($f, self::FIELDS, true) || str_starts_with($f, self::FILL_PREFIX))));
     }
 
     /**
@@ -215,14 +238,17 @@ final class AgreementRenderer
             'person.email' => $p->email,
             'person.address' => $p->address,
             'person.tax_id' => $p->tax_id,
-            'person.citizenship' => $p->citizenship,
+            'person.citizenship' => self::countryName($p->citizenship),
             'entity.name' => $e->name,
             'entity.legal_name' => $e->legal_name ?? $e->name,
             'entity.legal_form' => $e->legal_form,
             'entity.registration_number' => $e->registration_number,
             'entity.tax_id' => $e->tax_id,
             'entity.address' => $e->address,
-            'entity.country' => $e->country,
+            'entity.country' => self::countryName($e->country),
+            // Default: the law of the country of incorporation.
+            'entity.governing_law' => $e->governing_law ?? self::countryName($e->country),
+            'entity.courts' => $e->dispute_courts,
             'engagement.title' => $g?->title,
             'engagement.department' => $g?->department,
             'engagement.start_date' => $g?->start_date->toDateString(),
@@ -237,7 +263,22 @@ final class AgreementRenderer
             'agreement.effective_date' => $agreement->effective_date?->toDateString(),
             'agreement.expiry_date' => $agreement->expiry_date?->toDateString(),
             'today' => now()->toDateString(),
+            ...collect($agreement->fields ?? [])
+                ->filter(fn ($v) => filled($v))
+                ->mapWithKeys(fn ($v, string $k) => [self::FILL_PREFIX.$k => (string) $v])
+                ->all(),
         ];
+    }
+
+    /** "Cyprus" for CY: contracts name the country (English, like the text). */
+    private static function countryName(?string $code): ?string
+    {
+        if (blank($code)) {
+            return null;
+        }
+        $name = \Locale::getDisplayRegion('-'.$code, 'en');
+
+        return is_string($name) && $name !== '' && $name !== $code ? $name : $code;
     }
 
     /**

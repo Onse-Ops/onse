@@ -288,6 +288,8 @@ class EntityController extends Controller
             'website' => $entity->website,
             'email' => $entity->email,
             'notes' => $entity->notes,
+            'governing_law' => $entity->governing_law,
+            'dispute_courts' => $entity->dispute_courts,
         ];
     }
 
@@ -345,6 +347,8 @@ class EntityController extends Controller
             'website' => ['nullable', 'url:http,https', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
             'notes' => ['nullable', 'string', 'max:5000'],
+            'governing_law' => ['nullable', 'string', 'max:255'],
+            'dispute_courts' => ['nullable', 'string', 'max:500'],
             'groups' => ['sometimes', 'array'],
             'groups.*' => ['integer', 'exists:entity_groups,id'],
         ]);

@@ -190,6 +190,8 @@ class PnlTest extends LedgerTestCase
 
     public function test_drill_export_and_dashboard(): void
     {
+        // The dashboard shows month to date: stay in the booked month.
+        $this->travelTo(CarbonImmutable::parse('2026-11-27 12:00'));
         $this->book($this->a, '6300', $this->money($this->a), '42');
 
         $this->get(route('pnl.drill', ['entity' => $this->a->id, 'year' => 2026, 'month' => 11, 'line' => $this->line('marketing')->id]))

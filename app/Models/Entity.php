@@ -37,6 +37,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $email
  * @property string|null $logo_path
  * @property string|null $notes
+ * @property string|null $governing_law
+ * @property string|null $dispute_courts
  * @property-read int|null $officers_count  withCount alias
  * @property-read int|null $subsidiaries_count  withCount alias
  */
@@ -49,6 +51,7 @@ class Entity extends Model
         'code', 'name', 'legal_name', 'legal_form', 'country', 'functional_currency', 'status',
         'registration_number', 'tax_id', 'vat_id', 'address', 'incorporation_date',
         'fiscal_year_start_month', 'website', 'email', 'notes', 'expense_approval_threshold',
+        'governing_law', 'dispute_courts',
     ];
 
     protected $attributes = [

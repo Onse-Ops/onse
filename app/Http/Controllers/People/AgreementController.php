@@ -191,6 +191,7 @@ class AgreementController extends Controller
                 'expiryDate' => $agreement->expiry_date?->toDateString(),
                 'autoRenew' => $agreement->auto_renew,
                 'sequential' => $agreement->sequential,
+                'fields' => (object) ($agreement->fields ?? []),
                 'bodyHtml' => $body !== null && $bodyLocked ? $renderer->mask($body, $agreement, $withheld) : $body,
                 'bodyLocked' => $bodyLocked,
                 'hasUpload' => ! $agreement->isGenerated() && $agreement->document_path !== null,
@@ -390,6 +391,8 @@ class AgreementController extends Controller
             'auto_renew' => ['required', 'boolean'],
             'sequential' => ['required', 'boolean'],
             'body_html' => ['nullable', 'string', 'max:200000'],
+            'fields' => ['nullable', 'array', 'max:50'],
+            'fields.*' => ['nullable', 'string', 'max:1000'],
             'document' => ['nullable', 'file', 'mimes:pdf', 'max:20480'],
             'signers' => ['array', 'max:10'],
             'signers.*.role' => ['required', Rule::in(['employee', 'company'])],
@@ -402,6 +405,19 @@ class AgreementController extends Controller
             'signers.*.name' => __('signer’s name'),
             'signers.*.role' => __('signer’s role'),
         ]);
+
+        // Only {{fill.name}} values; blanks are dropped so the field stays visible.
+        $fields = [];
+        foreach ((array) ($data['fields'] ?? []) as $name => $value) {
+            if (is_string($name) && preg_match('/^[a-z_]+$/', $name) === 1 && filled($value)) {
+                $fields[$name] = trim((string) $value);
+            }
+        }
+        $data['fields'] = $fields ?: null;
+        if (blank($data['template_id'] ?? null)) {
+            // Written text or an upload: keep what the template was filled with.
+            unset($data['fields']);
+        }
 
         if ($agreement !== null && (int) $data['entity_id'] !== $agreement->entity_id) {
             throw ValidationException::withMessages(['entity_id' => __('A draft stays in its entity.')]);
@@ -474,7 +490,7 @@ class AgreementController extends Controller
      */
     private function attributes(array $data): array
     {
-        return collect($data)->only(['entity_id', 'person_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential'])->all();
+        return collect($data)->only(['entity_id', 'person_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential', 'fields'])->all();
     }
 
     /** @param array<string, mixed> $data */
@@ -540,7 +556,8 @@ class AgreementController extends Controller
         return [
             'entities' => $entities,
             'types' => AgreementType::options(),
-            'templates' => AgreementTemplate::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'type']),
+            'templates' => AgreementTemplate::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'type', 'body'])
+                ->map(fn (AgreementTemplate $t) => ['id' => $t->id, 'name' => $t->name, 'type' => $t->type->value, 'fills' => AgreementRenderer::fills($t->body)])->values(),
             'engagements' => $person ? $person->engagements()->with('compensations')->whereIn('entity_id', $entities->pluck('id'))->get()
                 ->map(fn (Engagement $e) => [
                     'id' => $e->id,
