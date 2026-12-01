@@ -211,7 +211,7 @@ class PayrollController extends Controller
         $result = $this->call(fn () => $this->payroll->recalculateApproved($run, $request->user()));
         $message = $result['added'] + $result['changed'] === 0
             ? __('Nothing to change: the payroll matches the pay records.')
-            : __(':added lines added, :changed updated.', ['added' => $result['added'], 'changed' => $result['changed']]);
+            : __('Lines added: :added. Lines updated: :changed.', ['added' => $result['added'], 'changed' => $result['changed']]);
         if ($result['paid'] !== []) {
             $message .= ' '.__('Paid lines were left as they are: :names.', ['names' => implode(', ', $result['paid'])]);
         }
