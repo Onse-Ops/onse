@@ -45,6 +45,22 @@ final class Money
         return $value->toScale(Currency::decimalsOf($currency), RoundingMode::HalfUp);
     }
 
+    /**
+     * Round an amount of pay: cents for fiat and stablecoins (crypto keeps
+     * on-chain precision for transfers, but nobody is paid 1/3 of a cent),
+     * 8 places for other crypto.
+     */
+    public static function roundPay(BigDecimal $value, string $currency): BigDecimal
+    {
+        $decimals = match (Currency::kindOf($currency)) {
+            'stablecoin' => 2,
+            'crypto' => min(8, Currency::decimalsOf($currency)),
+            default => Currency::decimalsOf($currency),
+        };
+
+        return $value->toScale($decimals, RoundingMode::HalfUp);
+    }
+
     /** amount × rate, rounded to the target currency. */
     public static function convert(BigDecimal $amount, BigDecimal $rate, string $toCurrency): BigDecimal
     {

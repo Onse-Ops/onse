@@ -126,7 +126,7 @@ final class PayrollCalculator
 
         return array_values(array_map(fn (array $r) => [
             ...$r,
-            'base' => Money::round($r['base'], $r['currency']),
+            'base' => Money::roundPay($r['base'], $r['currency']),
             'calculation' => implode('; ', [...$r['calculation'], ...$fteNote]),
         ], $byCurrency));
     }

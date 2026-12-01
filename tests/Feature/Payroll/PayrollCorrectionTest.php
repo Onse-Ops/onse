@@ -131,4 +131,15 @@ class PayrollCorrectionTest extends LedgerTestCase
         $this->post(route('payroll.recalculate', $run))->assertSessionHasNoErrors();
         $this->assertSame(2, $run->lines()->count());
     }
+
+    public function test_prorated_stablecoin_pay_is_rounded_to_cents(): void
+    {
+        $e = Engagement::query()->create(['person_id' => $this->jane->id, 'entity_id' => $this->entity->id, 'type' => 'contractor', 'title' => 'Dev', 'start_date' => '2026-11-08']);
+        $e->compensations()->create(['amount' => '1000', 'currency_code' => 'USDT', 'effective_from' => '2026-11-08']);
+        $this->post(route('payroll.store'), ['entity_id' => $this->entity->id, 'month' => '2026-11'])->assertSessionHasNoErrors();
+
+        // 1000 × 23/30 days = 766.666…
+        $line = PayrollRun::query()->sole()->lines()->sole();
+        $this->assertSame('766.67', (string) BigDecimal::of($line->base)->strippedOfTrailingZeros());
+    }
 }
