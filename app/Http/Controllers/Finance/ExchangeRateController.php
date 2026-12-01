@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Finance;
 
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Jobs\BackfillExchangeRatesJob;
 use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\FetchExchangeRates;
 use App\Ledger\Fx\MissingRateException;
@@ -16,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -40,7 +42,7 @@ class ExchangeRateController extends Controller
 
         $reporting = Settings::reportingCurrency();
         $rates = app(ExchangeRates::class);
-        $currencies = Currency::query()->where('is_active', true)->where('code', '!=', 'EUR')->orderByRaw("case when kind = 'fiat' then 0 else 1 end")->orderBy('code')->get();
+        $currencies = FetchExchangeRates::wantedCurrencies()->orderByRaw("case when kind = 'fiat' then 0 else 1 end")->orderBy('code')->get();
 
         $stored = ExchangeRate::query()->whereDate('date', $date->toDateString())->get()->keyBy('currency_code');
 
@@ -68,7 +70,36 @@ class ExchangeRateController extends Controller
                 ];
             })->values(),
             'canEdit' => $request->user()->can(Permission::FinancePost->value),
+            'backfill' => fn () => $this->backfillStatus(),
         ]);
+    }
+
+    /** Load past rates for a range of days, in the background. */
+    public function backfill(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->can(Permission::FinancePost->value), 403);
+        $data = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d', 'before_or_equal:to'],
+            'to' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ]);
+        $from = CarbonImmutable::parse($data['from'])->startOfDay();
+        $to = CarbonImmutable::parse($data['to'])->startOfDay();
+        if ($from->diffInDays($to) > 730) {
+            throw ValidationException::withMessages(['from' => __('Load at most two years at a time.')]);
+        }
+
+        BackfillExchangeRatesJob::start($from, $to, $request->user()->id);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Loading rates in the background.')]);
+
+        return back();
+    }
+
+    /** @return array<string, mixed>|null */
+    private function backfillStatus(): ?array
+    {
+        $status = Cache::get(BackfillExchangeRatesJob::STATUS);
+
+        return is_array($status) ? array_intersect_key($status, array_flip(['state', 'from', 'to', 'total', 'done', 'saved', 'failed', 'started_at', 'finished_at', 'error'])) : null;
     }
 
     public function store(Request $request): RedirectResponse

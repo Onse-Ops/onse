@@ -129,6 +129,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('exchange-rates', [ExchangeRateController::class, 'index'])->name('exchange-rates.index');
         Route::post('exchange-rates', [ExchangeRateController::class, 'store'])->name('exchange-rates.store');
         Route::post('exchange-rates/fetch', [ExchangeRateController::class, 'fetch'])->middleware('throttle:6,1')->name('exchange-rates.fetch');
+        Route::post('exchange-rates/backfill', [ExchangeRateController::class, 'backfill'])->middleware('throttle:6,1')->name('exchange-rates.backfill');
         Route::get('fx-rate', [ExchangeRateController::class, 'lookup'])->name('fx-rate');
 
         // Crypto wallets (Phase 3).

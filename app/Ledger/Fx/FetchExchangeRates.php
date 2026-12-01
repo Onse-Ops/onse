@@ -5,6 +5,7 @@ namespace App\Ledger\Fx;
 use App\Models\Currency;
 use App\Models\ExchangeRate;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -20,18 +21,27 @@ final class FetchExchangeRates
     public function __construct(private readonly array $providers) {}
 
     /**
+     * Active currencies, and any currency the books or pay already use (a pay
+     * record in RUB needs RUB rates even if nobody switched it on).
+     *
+     * @return Builder<Currency>
+     */
+    public static function wantedCurrencies(): Builder
+    {
+        $used = collect(['money_accounts', 'compensations', 'payroll_lines'])
+            ->flatMap(fn (string $table) => DB::table($table)->distinct()->pluck('currency_code'))
+            ->merge(DB::table('entities')->distinct()->pluck('functional_currency'));
+
+        return Currency::query()->where('code', '!=', 'EUR')
+            ->where(fn ($q) => $q->where('is_active', true)->orWhereIn('code', $used->filter()->unique()->values()->all()));
+    }
+
+    /**
      * @return array{saved: int, failed: list<string>}
      */
     public function handle(CarbonImmutable $date): array
     {
-        // Active currencies, and any currency the books or pay already use
-        // (a pay record in RUB needs RUB rates even if nobody switched it on).
-        $used = collect(['money_accounts', 'compensations', 'payroll_lines'])
-            ->flatMap(fn (string $table) => DB::table($table)->distinct()->pluck('currency_code'))
-            ->merge(DB::table('entities')->distinct()->pluck('functional_currency'));
-        $wanted = array_values(Currency::query()->where('code', '!=', 'EUR')
-            ->where(fn ($q) => $q->where('is_active', true)->orWhereIn('code', $used->filter()->unique()->values()->all()))
-            ->pluck('code')->map(fn ($c) => (string) $c)->all());
+        $wanted = array_values(self::wantedCurrencies()->pluck('code')->map(fn ($c) => (string) $c)->all());
         $saved = 0;
         $failed = [];
 

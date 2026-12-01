@@ -105,6 +105,24 @@ class ExchangeRatesTest extends LedgerTestCase
         $this->assertSame('coingecko', $rub->source);
     }
 
+    public function test_past_rates_are_loaded_in_the_background_in_chunks(): void
+    {
+        Http::fake([
+            'api.frankfurter.dev/*' => Http::response(['base' => 'EUR', 'rates' => ['USD' => 1.1]]),
+            'bank.gov.ua/*' => Http::response([]),
+            'api.coingecko.com/*' => Http::response([]),
+        ]);
+        $this->actingAs($this->owner());
+
+        // 35 days: two chunks of the job.
+        $this->post(route('finance.exchange-rates.backfill'), ['from' => '2026-01-01', 'to' => '2026-02-04'])->assertSessionHasNoErrors();
+
+        $this->assertSame(35, ExchangeRate::query()->where('currency_code', 'USD')->count());
+        $this->get(route('finance.exchange-rates.index'))->assertInertia(fn ($p) => $p
+            ->where('backfill.state', 'done')->where('backfill.done', 35)->where('backfill.total', 35));
+        $this->post(route('finance.exchange-rates.backfill'), ['from' => '2026-02-01', 'to' => '2099-01-01'])->assertSessionHasErrors('to');
+    }
+
     public function test_one_failing_feed_does_not_stop_the_others(): void
     {
         Http::fake([
