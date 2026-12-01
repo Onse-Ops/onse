@@ -436,7 +436,7 @@ class PayrollController extends Controller
             }
             $rows[] = [
                 'person' => $l->person->displayName(),
-                'role' => $l->engagement?->title ?? '—',
+                'role' => $l->engagement->title ?? '—',
                 'currency' => $l->currency_code,
                 'base' => $this->str($l->base),
                 'extras' => $this->str(Money::of($l->bonus)->plus((string) $l->allowance)),
