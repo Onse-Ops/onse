@@ -44,26 +44,16 @@ export default function ApiTokens({ tokens, mcpUrl, plainToken }: Props) {
 
     return (
         <>
-            <Head title={t('API tokens')} />
+            <Head title={t('AI assistant (MCP)')} />
             <div className="space-y-6">
                 <Heading
                     variant="small"
-                    title={t('API tokens')}
+                    title={t('AI assistant (MCP)')}
                     description={t(
                         'Connect an AI assistant over MCP. A token acts as you, with your permissions; write tools create drafts unless asked to post.',
                     )}
                 />
-                <div className="rounded-md border p-3 text-sm">
-                    <div className="text-muted-foreground">
-                        {t('MCP server address')}
-                    </div>
-                    <code className="break-all">{mcpUrl}</code>
-                    <div className="mt-1 text-xs text-muted-foreground">
-                        {t(
-                            'Send the token as "Authorization: Bearer <token>".',
-                        )}
-                    </div>
-                </div>
+                <ConnectGuide mcpUrl={mcpUrl} token={plainToken} />
 
                 {plainToken && (
                     <Alert>
@@ -187,5 +177,115 @@ export default function ApiTokens({ tokens, mcpUrl, plainToken }: Props) {
                 </ul>
             </div>
         </>
+    );
+}
+
+function CopyBlock({ label, text }: { label: string; text: string }) {
+    const { t } = useTrans();
+
+    return (
+        <div className="space-y-1">
+            <div className="text-xs text-muted-foreground">{label}</div>
+            <div className="flex items-start gap-2">
+                <pre className="min-w-0 flex-1 overflow-x-auto rounded bg-muted px-3 py-2 text-xs">
+                    {text}
+                </pre>
+                <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label={t('Copy')}
+                    onClick={() => void navigator.clipboard.writeText(text)}
+                >
+                    <Copy />
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+/** Step by step: create a token, then add the server to the AI client. */
+function ConnectGuide({
+    mcpUrl,
+    token,
+}: {
+    mcpUrl: string;
+    token: string | null;
+}) {
+    const { t } = useTrans();
+    const value = token ?? '<token>';
+    const json = JSON.stringify(
+        {
+            mcpServers: {
+                onse: {
+                    type: 'http',
+                    url: mcpUrl,
+                    headers: { Authorization: `Bearer ${value}` },
+                },
+            },
+        },
+        null,
+        2,
+    );
+    // Claude Desktop's config runs local commands: bridge with mcp-remote.
+    const desktop = JSON.stringify(
+        {
+            mcpServers: {
+                onse: {
+                    command: 'npx',
+                    args: [
+                        '-y',
+                        'mcp-remote',
+                        mcpUrl,
+                        '--header',
+                        `Authorization: Bearer ${value}`,
+                    ],
+                },
+            },
+        },
+        null,
+        2,
+    );
+
+    return (
+        <div className="space-y-4 rounded-md border p-4 text-sm">
+            <ol className="list-decimal space-y-1 pl-5">
+                <li>
+                    {t('Create a token below and copy it (it is shown once).')}
+                </li>
+                <li>
+                    {t(
+                        'Add the server to your AI client with one of the snippets; the token is filled in right after you create it.',
+                    )}
+                </li>
+                <li>
+                    {t(
+                        'Ask, for example: “What is still unpaid in November payroll?” or “Record these receipts as draft expenses”.',
+                    )}
+                </li>
+            </ol>
+            <CopyBlock label={t('MCP server address')} text={mcpUrl} />
+            <CopyBlock
+                label={t('Claude Code (terminal)')}
+                text={`claude mcp add --transport http onse ${mcpUrl} --header "Authorization: Bearer ${value}"`}
+            />
+            <CopyBlock
+                label={t(
+                    'Claude Desktop: Settings → Developer → Edit config (needs Node.js)',
+                )}
+                text={desktop}
+            />
+            <CopyBlock
+                label={t(
+                    'Cursor, .mcp.json and other clients with HTTP support',
+                )}
+                text={json}
+            />
+            <p className="text-xs text-muted-foreground">
+                {t(
+                    'The token acts as you, with your permissions. Write tools create drafts unless asked to post. Everything it does shows in Activity, marked “via AI assistant”. Claude in the browser (claude.ai connectors) needs sign-in by OAuth, which this server does not offer yet.',
+                )}
+            </p>
+        </div>
     );
 }

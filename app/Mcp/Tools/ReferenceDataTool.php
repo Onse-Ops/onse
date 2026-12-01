@@ -10,10 +10,13 @@ use App\Enums\EngagementType;
 use App\Enums\MoneyAccountType;
 use App\Enums\OfficerRole;
 use App\Enums\Permission;
+use App\Enums\PersonDocumentType;
+use App\Models\AgreementTemplate;
 use App\Models\BudgetVersion;
 use App\Models\Currency;
 use App\Models\PnlLine;
 use App\Models\User;
+use App\People\AgreementRenderer;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -23,7 +26,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('reference-data')]
 #[IsReadOnly]
-#[Description('Allowed values for the write tools: currencies, P&L line codes, budget versions, and the choice lists (account types, engagement types, pay periods, officer roles, agreement types, counterparty kinds). Call once before importing.')]
+#[Description('Allowed values for the write tools: currencies, P&L line codes, budget versions, and the choice lists (account types, engagement types, pay periods, officer roles, agreement types, counterparty kinds) and the agreement templates with the {{fill.*}} blanks each asks for. Call once before importing.')]
 class ReferenceDataTool extends OnseTool
 {
     protected function run(Request $request, User $user): Response
@@ -40,6 +43,9 @@ class ReferenceDataTool extends OnseTool
             'pay_periods' => $values(CompensationPeriod::cases()),
             'officer_roles' => $values(OfficerRole::cases()),
             'agreement_types' => $values(AgreementType::cases()),
+            'agreement_templates' => ! $user->access()->canAnywhere(Permission::AgreementsManage) ? [] : AgreementTemplate::query()->where('is_active', true)->orderBy('name')->get()
+                ->map(fn (AgreementTemplate $t) => ['id' => $t->id, 'name' => $t->name, 'type' => $t->type->value, 'fill' => AgreementRenderer::fills($t->body)])->values(),
+            'person_document_types' => $values(PersonDocumentType::cases()),
             'counterparty_kinds' => $values(CounterpartyKind::cases()),
             'transaction_types' => ['expense', 'income', 'transfer'],
             'equity_grant_types' => ['options', 'rsu', 'shares', 'phantom'],

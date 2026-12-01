@@ -25,12 +25,14 @@ class UpsertPeopleTool extends BatchTool
         if ($existing ? ! PeopleAccess::can($user, $existing, Permission::PeopleManage) : ! $user->can(Permission::PeopleManage->value)) {
             throw new AuthorizationException;
         }
-        $data = $this->validate([...$item, 'email' => $email, 'citizenship' => isset($item['citizenship']) ? mb_strtoupper((string) $item['citizenship']) : null], [
+        $data = $this->validate([...$item, 'email' => $email, 'citizenship' => isset($item['citizenship']) ? mb_strtoupper((string) $item['citizenship']) : null, 'tax_residency' => isset($item['tax_residency']) ? mb_strtoupper((string) $item['tax_residency']) : null], [
             'legal_name' => [$existing ? 'nullable' : 'required', 'string', 'max:255'],
             'preferred_name' => ['nullable', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255', Rule::unique('persons', 'email')->ignore($existing?->id)],
             'phone' => ['nullable', 'string', 'max:64'],
             'citizenship' => ['nullable', Rule::in(IsoCodes::countries())],
+            'tax_residency' => ['nullable', Rule::in(IsoCodes::countries())],
+            'emergency_contact' => ['nullable', 'string', 'max:500'],
             'date_of_birth' => ['nullable', 'date_format:Y-m-d', 'before:today'],
             'tax_id' => ['nullable', 'string', 'max:64'],
             'address' => ['nullable', 'string', 'max:1000'],
@@ -55,6 +57,8 @@ class UpsertPeopleTool extends BatchTool
             'email' => $schema->string()->description('Used to find an existing person'),
             'phone' => $schema->string(),
             'citizenship' => $schema->string()->description('ISO alpha-2'),
+            'tax_residency' => $schema->string()->description('ISO alpha-2: where they pay taxes'),
+            'emergency_contact' => $schema->string(),
             'date_of_birth' => $schema->string()->description('YYYY-MM-DD'),
             'tax_id' => $schema->string(),
             'address' => $schema->string(),

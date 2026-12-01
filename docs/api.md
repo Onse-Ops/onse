@@ -136,7 +136,17 @@ Each result shows `ok`, `id`, `number`, `status` (`draft` or `posted`) and `dupl
 ### `POST /api/v1/exchange-rates`
 
 ```json
-{ "rates": [{ "date": "2026-11-05", "currency": "USD", "per_eur": "1.08" }] }
+{
+    "rates": [
+        { "date": "2026-11-05", "currency": "USD", "per_eur": "1.08" },
+        {
+            "date": "2026-11-05",
+            "currency": "RUB",
+            "per_eur": "81.5",
+            "base": "USDT"
+        }
+    ]
+}
 ```
 
 Rates are quoted as units of the currency per 1 EUR. They are saved as manual rates, which the daily feeds never overwrite. Accepts up to 500 rates; `atomic` works as above.

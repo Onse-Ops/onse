@@ -10,7 +10,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('set-exchange-rates')]
-#[Description('Save manual exchange rates (e.g. a bank\'s rate sheet), quoted as units of the currency per 1 EUR. Manual rates are never overwritten by the daily feeds. Needs finance.post for all entities.')]
+#[Description('Save manual exchange rates (e.g. a bank\'s rate sheet), quoted as units of the currency per 1 unit of base (EUR unless given, e.g. RUB per USDT). Manual rates are never overwritten by the daily feeds. Needs finance.post for all entities.')]
 class SetExchangeRatesTool extends BatchTool
 {
     protected function item(array $item, User $user, Request $request): array
@@ -23,7 +23,8 @@ class SetExchangeRatesTool extends BatchTool
         return [
             'date' => $schema->string()->required(),
             'currency' => $schema->string()->required(),
-            'per_eur' => $schema->string()->description('How many units 1 EUR buys, as text, e.g. "1.08" for USD')->required(),
+            'per_eur' => $schema->string()->description('How many units of currency 1 unit of base buys, as text, e.g. "1.08" (USD per EUR) or "81.5" (RUB per USDT)')->required(),
+            'base' => $schema->string()->description('Quote currency, default EUR (e.g. USDT, USD)'),
         ];
     }
 }

@@ -33,7 +33,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
             icon: null,
         },
         {
-            title: t('API tokens'),
+            title: t('AI assistant (MCP)'),
             href: apiTokens.index(),
             icon: null,
         },

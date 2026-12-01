@@ -39,6 +39,8 @@ class CreateEntitiesTool extends BatchTool
             'website' => ['nullable', 'url:http,https', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
             'notes' => ['nullable', 'string', 'max:5000'],
+            'governing_law' => ['nullable', 'string', 'max:255'],
+            'dispute_courts' => ['nullable', 'string', 'max:500'],
         ]);
 
         return ['id' => Entity::create($data)->id, 'code' => $data['code']];
@@ -62,6 +64,8 @@ class CreateEntitiesTool extends BatchTool
             'website' => $schema->string(),
             'email' => $schema->string(),
             'notes' => $schema->string(),
+            'governing_law' => $schema->string()->description('Law for its contracts, e.g. "England and Wales"; default the country of incorporation'),
+            'dispute_courts' => $schema->string()->description('Courts named in its contracts, e.g. "the courts of Lisbon, Portugal"'),
         ];
     }
 }

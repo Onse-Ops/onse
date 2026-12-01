@@ -28,6 +28,7 @@ use App\Mcp\Tools\ManageTransactionsTool;
 use App\Mcp\Tools\PayrollStatusTool;
 use App\Mcp\Tools\PendingSignaturesTool;
 use App\Mcp\Tools\PnlReportTool;
+use App\Mcp\Tools\RecentActivityTool;
 use App\Mcp\Tools\RecordExpenseTool;
 use App\Mcp\Tools\RecordIncomeTool;
 use App\Mcp\Tools\RecordJournalsTool;
@@ -60,6 +61,7 @@ class OnseServer extends Server
         ListEmployeesTool::class,
         PayrollStatusTool::class,
         PendingSignaturesTool::class,
+        RecentActivityTool::class,
         WalletInboxTool::class,
         RecordExpenseTool::class,
         RecordIncomeTool::class,

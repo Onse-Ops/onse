@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { dashboard, portal } from '@/routes';
 import activity from '@/routes/activity';
+import apiTokens from '@/routes/api-tokens';
 import roles from '@/routes/admin/roles';
 import integrations from '@/routes/admin/integrations';
 import ssoMappings from '@/routes/admin/sso-mappings';
@@ -268,6 +269,11 @@ export function buildNavigation(
             !!can['settings.manage'] && {
                 title: t('Integrations'),
                 href: integrations.index(),
+                group: 'access',
+            },
+            {
+                title: t('AI assistant (MCP)'),
+                href: apiTokens.index(),
                 group: 'access',
             },
             !!can['finance.view'] && {
