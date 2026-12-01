@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Payroll;
 use App\Enums\PayrollStatus;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Ledger\Fx\ExchangeRates;
+use App\Ledger\Fx\MissingRateException;
 use App\Ledger\LedgerException;
 use App\Ledger\Money;
 use App\Models\Currency;
@@ -23,6 +25,7 @@ use App\Payroll\PayrollCalculator;
 use App\People\PeopleAccess;
 use App\Support\CurrentEntity;
 use App\Support\Pdf\SafePdf;
+use App\Support\Settings;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -65,6 +68,7 @@ class PayrollController extends Controller
                 'statusLabel' => $r->status->label(),
                 'people' => $r->lines->count(),
                 'totals' => $this->totals($r->lines),
+                'combined' => $this->combined($r),
                 'progress' => $this->progress($r),
             ]),
             'entities' => Entity::query()->accessibleBy($user, Permission::PayrollPrepare)->where('status', '!=', 'liquidated')->orderBy('code')->get(['id', 'code', 'name']),
@@ -108,6 +112,7 @@ class PayrollController extends Controller
                 'approvedBy' => $run->approver?->name,
                 'approvedAt' => $run->approved_at?->toIso8601String(),
                 'totals' => $this->totals($run->lines),
+                'combined' => $this->combined($run),
                 'lines' => $run->lines->sortBy(fn (PayrollLine $l) => $l->person->displayName())->map(fn (PayrollLine $l) => [
                     ...$this->line($l, $can(Permission::PayrollPay) || PeopleAccess::can($user, $l->person, Permission::PeopleManage)),
                     // Hourly / per-deliverable pay: an amount to enter, or "nothing this month".
@@ -489,6 +494,37 @@ class PayrollController extends Controller
         ksort($by);
 
         return array_map(fn (string $c, array $t) => ['currency' => $c, 'gross' => $this->str($t['gross']), 'net' => $this->str($t['net']), 'employerTax' => $this->str($t['tax'])], array_keys($by), $by);
+    }
+
+    /**
+     * The whole payroll in the reporting currency, at the rates of the
+     * period end (today while the month runs). Currencies without a rate are
+     * listed instead of guessed.
+     *
+     * @return array{currency: string, net: string, gross: string, date: string, missing: list<string>}|null
+     */
+    private function combined(PayrollRun $run): ?array
+    {
+        $totals = $this->totals($run->lines);
+        if ($totals === []) {
+            return null;
+        }
+        $currency = Settings::reportingCurrency();
+        $date = $run->periodEnd()->min(CarbonImmutable::today());
+        $rates = app(ExchangeRates::class);
+        $net = BigDecimal::zero();
+        $gross = BigDecimal::zero();
+        $missing = [];
+        foreach ($totals as $t) {
+            try {
+                $net = $net->plus($rates->convert(BigDecimal::of($t['net']), $t['currency'], $currency, $date));
+                $gross = $gross->plus($rates->convert(BigDecimal::of($t['gross']), $t['currency'], $currency, $date));
+            } catch (MissingRateException) {
+                $missing[] = $t['currency'];
+            }
+        }
+
+        return ['currency' => $currency, 'net' => $this->str($net), 'gross' => $this->str($gross), 'date' => $date->toDateString(), 'missing' => $missing];
     }
 
     /**

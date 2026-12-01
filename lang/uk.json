@@ -5,6 +5,7 @@
     "(+ converted lines)": "(+ конвертовані рядки)",
     "(and :count more error)": "(та ще :count помилка)",
     "(and :count more errors)": "(та ще :count помилка)|(та ще :count помилки)|(та ще :count помилок)",
+    "+ :tax employer taxes": "+ :tax податків роботодавця",
     "1 :base = ? :currency": "1 :base = ? :currency",
     "1 EUR = ? :currency": "1 EUR = ? :currency",
     "1 unit in :currency": "1 одиниця в :currency",
@@ -669,6 +670,7 @@
     "Green": "Зелений",
     "Grey": "Сірий",
     "Gross": "Брутто",
+    "Gross :gross · at the rates of :date": "Брутто :gross · за курсами на :date",
     "Gross :gross · employer taxes :tax": "Брутто :gross · податки роботодавця :tax",
     "Gross amount (before employee taxes)": "Сума брутто (до утримання податків)",
     "Gross profit": "Валовий прибуток",
@@ -894,6 +896,7 @@
     "Navigation menu": "Меню навігації",
     "Needs attention": "Потребує уваги",
     "Net pay": "До виплати",
+    "Net pay in total": "Разом до виплати",
     "Net profit": "Чистий прибуток",
     "Network": "Мережа",
     "Network Authentication Required": "Потрібна мережева автентифікація",
@@ -1830,5 +1833,6 @@
     "type must be expense, income or transfer.": "type має бути expense, income або transfer.",
     "until :date": "до :date",
     "was :amount": "було :amount",
+    "without :currencies (no rate)": "без :currencies (немає курсу)",
     "“:name” is archived. Restore it in the app first.": "«:name» в архіві. Спершу відновіть його в застосунку."
 }

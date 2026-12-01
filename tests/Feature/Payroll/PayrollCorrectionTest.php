@@ -164,4 +164,19 @@ class PayrollCorrectionTest extends LedgerTestCase
         $this->delete(route('payroll.destroy', $run))->assertSessionHasErrors('run');
         $this->assertNotNull($run->fresh());
     }
+
+    public function test_the_payroll_shows_its_total_in_the_reporting_currency(): void
+    {
+        $this->rate('USDT', '0.9', '2026-11-27');
+        $this->engage($this->jane, '1000');
+        $e = Engagement::query()->create(['person_id' => $this->john->id, 'entity_id' => $this->entity->id, 'type' => 'contractor', 'title' => 'Dev', 'start_date' => '2026-01-01']);
+        $e->compensations()->create(['amount' => '2000', 'currency_code' => 'USDT', 'effective_from' => '2026-01-01']);
+        $this->post(route('payroll.store'), ['entity_id' => $this->entity->id, 'month' => '2026-11']);
+        $run = PayrollRun::query()->sole();
+
+        // Reporting currency EUR (default): 1000 EUR + 2000 USDT × 0.9.
+        $this->get(route('payroll.show', $run))->assertInertia(fn ($p) => $p
+            ->where('run.combined.currency', 'EUR')->where('run.combined.net', '2800')->where('run.combined.missing', []));
+        $this->get(route('payroll.index'))->assertInertia(fn ($p) => $p->where('runs.data.0.combined.net', '2800'));
+    }
 }

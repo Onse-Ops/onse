@@ -141,6 +141,13 @@ type Props = {
         approvedBy: string | null;
         approvedAt: string | null;
         totals: PayrollTotal[];
+        combined: {
+            currency: string;
+            net: string;
+            gross: string;
+            date: string;
+            missing: string[];
+        } | null;
         lines: Line[];
         payments: Payment[];
     };
@@ -337,37 +344,77 @@ export default function PayrollShow({
                     )}
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-3">
-                    {run.totals.map((x) => (
-                        <Card key={x.currency}>
-                            <CardContent className="space-y-1 pt-6 text-sm">
+                {run.combined && (
+                    <Card>
+                        <CardContent className="grid gap-3 pt-6 text-sm">
+                            <div>
                                 <div className="text-muted-foreground">
-                                    {t('Net pay')}
+                                    {t('Net pay in total')}
                                 </div>
                                 <div className="text-2xl font-semibold tabular-nums">
+                                    ≈{' '}
                                     <Money
-                                        value={x.net}
-                                        currency={x.currency}
+                                        value={run.combined.net}
+                                        currency={run.combined.currency}
                                     />
                                 </div>
                                 <div className="text-xs text-muted-foreground">
-                                    {t('Gross :gross · employer taxes :tax', {
+                                    {t('Gross :gross · at the rates of :date', {
                                         gross: formatAmount(
-                                            x.gross,
-                                            x.currency,
+                                            run.combined.gross,
+                                            run.combined.currency,
                                             locale,
                                         ),
-                                        tax: formatAmount(
-                                            x.employerTax,
-                                            x.currency,
+                                        date: formatDate(
+                                            run.combined.date,
                                             locale,
                                         ),
                                     })}
+                                    {run.combined.missing.length > 0 &&
+                                        ` · ${t('without :currencies (no rate)', { currencies: run.combined.missing.join(', ') })}`}
                                 </div>
-                            </CardContent>
-                        </Card>
-                    ))}
-                </div>
+                            </div>
+                            {run.totals.length > 1 ||
+                            run.totals[0]?.currency !==
+                                run.combined.currency ? (
+                                <ul className="grid gap-1 border-t pt-3 text-xs sm:grid-cols-3">
+                                    {run.totals.map((x) => (
+                                        <li
+                                            key={x.currency}
+                                            className="flex justify-between gap-2 sm:block"
+                                        >
+                                            <span className="text-muted-foreground">
+                                                {x.currency}
+                                            </span>{' '}
+                                            <span className="font-medium tabular-nums">
+                                                {formatAmount(
+                                                    x.net,
+                                                    x.currency,
+                                                    locale,
+                                                )}
+                                            </span>
+                                            {!isZero(x.employerTax) && (
+                                                <span className="text-muted-foreground">
+                                                    {' '}
+                                                    {t(
+                                                        '+ :tax employer taxes',
+                                                        {
+                                                            tax: formatAmount(
+                                                                x.employerTax,
+                                                                x.currency,
+                                                                locale,
+                                                            ),
+                                                        },
+                                                    )}
+                                                </span>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : null}
+                        </CardContent>
+                    </Card>
+                )}
 
                 <Card>
                     <CardHeader className="flex flex-row items-start justify-between gap-4">

@@ -36,6 +36,11 @@ type Run = {
     status: string;
     statusLabel: string;
     progress: PayrollProgress;
+    combined: {
+        currency: string;
+        net: string;
+        missing: string[];
+    } | null;
     people: number;
     totals: PayrollTotal[];
 };
@@ -184,6 +189,14 @@ export default function PayrollIndex({ runs, entities, defaults }: Props) {
                                                 ),
                                             )
                                             .join(' · ') || '—'}
+                                        {r.combined &&
+                                            (r.totals.length > 1 ||
+                                                r.totals[0]?.currency !==
+                                                    r.combined.currency) && (
+                                                <div className="text-xs text-muted-foreground">
+                                                    {`≈ ${formatAmount(r.combined.net, r.combined.currency, locale)}${r.combined.missing.length ? ` (${t('without :currencies (no rate)', { currencies: r.combined.missing.join(', ') })})` : ''}`}
+                                                </div>
+                                            )}
                                     </TableCell>
                                     <TableCell>
                                         <div className="flex flex-col items-start gap-1">
