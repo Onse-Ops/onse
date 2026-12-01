@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -34,6 +35,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class WalletTransaction extends Model
 {
     public const PENDING = 'pending';
+
+    /**
+     * Outgoing stablecoin transfers below this look like a fee paid in the
+     * token (wallet apps that pay TRON energy in USDT): offered as a one-click
+     * network fee.
+     */
+    public const SMALL_FEE_LIMIT = '10';
 
     public const CATEGORISED = 'categorised';
 
@@ -87,6 +95,15 @@ class WalletTransaction extends Model
     public function counterpartyAddress(): string
     {
         return $this->direction === 'in' ? $this->from_address : $this->to_address;
+    }
+
+    public function looksLikeFee(): bool
+    {
+        $amount = BigDecimal::of($this->amount);
+
+        return $this->direction === 'out' && $amount->isPositive()
+            && $amount->isLessThan(self::SMALL_FEE_LIMIT)
+            && Currency::kindOf($this->currency_code) === 'stablecoin';
     }
 
     /** @param Builder<WalletTransaction> $query */

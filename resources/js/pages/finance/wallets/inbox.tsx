@@ -67,6 +67,7 @@ type Item = {
     fee: string | null;
     feeCurrency: string | null;
     feeOnly: boolean;
+    smallFee: boolean;
     status: string;
     entry: { id: number; number: string | null; status: string } | null;
     rule: string | null;
@@ -361,10 +362,37 @@ export default function WalletInbox({
                                     <TableCell className="text-right">
                                         {item.status === 'pending' &&
                                             item.canResolve && (
-                                                <CategoriseDialog
-                                                    item={item}
-                                                    options={options}
-                                                />
+                                                <div className="flex items-center justify-end gap-2">
+                                                    {item.smallFee && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            title={t(
+                                                                'Book to Network fees and post',
+                                                            )}
+                                                            onClick={() =>
+                                                                act.post(
+                                                                    wallets.inbox.categorise.url(
+                                                                        item.id,
+                                                                    ),
+                                                                    {
+                                                                        action: 'fee',
+                                                                        post: true,
+                                                                    },
+                                                                    {
+                                                                        preserveScroll: true,
+                                                                    },
+                                                                )
+                                                            }
+                                                        >
+                                                            {t('Network fee')}
+                                                        </Button>
+                                                    )}
+                                                    <CategoriseDialog
+                                                        item={item}
+                                                        options={options}
+                                                    />
+                                                </div>
                                             )}
                                         {item.status !== 'pending' && (
                                             <div className="flex items-center justify-end gap-2">
@@ -426,11 +454,12 @@ function CategoriseDialog({ item, options }: { item: Item; options: Options }) {
     const { t } = useTrans();
     const [open, setOpen] = useState(false);
     const selfOrFee = item.feeOnly || item.direction === 'self';
-    const defaultAction: Action = selfOrFee
-        ? 'fee'
-        : item.direction === 'in'
-          ? 'income'
-          : 'expense';
+    const defaultAction: Action =
+        selfOrFee || item.smallFee
+            ? 'fee'
+            : item.direction === 'in'
+              ? 'income'
+              : 'expense';
     const form = useForm({
         action: defaultAction as Action,
         category_id: '',
@@ -456,7 +485,11 @@ function CategoriseDialog({ item, options }: { item: Item; options: Options }) {
             label: t('Income'),
             show: !selfOrFee && item.direction === 'in',
         },
-        { value: 'fee', label: t('Network fee'), show: selfOrFee },
+        {
+            value: 'fee',
+            label: t('Network fee'),
+            show: selfOrFee || item.direction === 'out',
+        },
         {
             value: 'transfer',
             label: t('Transfer between own accounts'),

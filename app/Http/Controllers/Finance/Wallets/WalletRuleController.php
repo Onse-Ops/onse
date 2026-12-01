@@ -96,8 +96,8 @@ class WalletRuleController extends Controller
             'direction' => ['required', Rule::in(['in', 'out', 'any'])],
             'counterparty_address' => ['nullable', 'string', 'max:64'],
             'currency_code' => ['nullable', 'exists:currencies,code'],
-            'action' => ['required', Rule::in(['expense', 'income', 'ignore'])],
-            'category_id' => ['nullable', 'required_unless:action,ignore', 'integer'],
+            'action' => ['required', Rule::in(['expense', 'income', 'fee', 'ignore'])],
+            'category_id' => ['nullable', 'required_if:action,expense,income', 'integer'],
             'counterparty_id' => ['nullable', 'integer', 'exists:counterparties,id'],
             'description' => ['nullable', 'string', 'max:255'],
             'auto_post' => ['required', 'boolean'],
@@ -105,7 +105,7 @@ class WalletRuleController extends Controller
             'is_active' => ['required', 'boolean'],
         ]);
 
-        if ($data['action'] !== 'ignore') {
+        if (in_array($data['action'], ['expense', 'income'], true)) {
             $type = $data['action'] === 'expense' ? AccountType::Expense : AccountType::Revenue;
             $ok = GlAccount::query()->categories($type)->where('entity_id', $data['entity_id'])->whereKey($data['category_id'])->exists();
             if (! $ok) {

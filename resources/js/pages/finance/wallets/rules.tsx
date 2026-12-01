@@ -72,6 +72,7 @@ export default function WalletRules({
     const actionLabel: Record<string, string> = {
         expense: t('Expense'),
         income: t('Income'),
+        fee: t('Network fee'),
         ignore: t('Ignore'),
     };
     const directionLabel: Record<string, string> = {
@@ -372,6 +373,7 @@ function RuleDialog({
                             >
                                 <option value="expense">{t('Expense')}</option>
                                 <option value="income">{t('Income')}</option>
+                                <option value="fee">{t('Network fee')}</option>
                                 <option value="ignore">{t('Ignore')}</option>
                             </NativeSelect>
                         </div>
@@ -393,22 +395,24 @@ function RuleDialog({
                         </div>
                         {form.data.action !== 'ignore' && (
                             <>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="r-category">
-                                        {t('Category')}
-                                    </Label>
-                                    <CategoryPicker
-                                        id="r-category"
-                                        categories={options}
-                                        value={form.data.category_id}
-                                        onChange={(v) =>
-                                            form.setData('category_id', v)
-                                        }
-                                    />
-                                    <InputError
-                                        message={form.errors.category_id}
-                                    />
-                                </div>
+                                {form.data.action !== 'fee' && (
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="r-category">
+                                            {t('Category')}
+                                        </Label>
+                                        <CategoryPicker
+                                            id="r-category"
+                                            categories={options}
+                                            value={form.data.category_id}
+                                            onChange={(v) =>
+                                                form.setData('category_id', v)
+                                            }
+                                        />
+                                        <InputError
+                                            message={form.errors.category_id}
+                                        />
+                                    </div>
+                                )}
                                 <div className="grid gap-2">
                                     <Label htmlFor="r-cp">
                                         {t('Counterparty')}

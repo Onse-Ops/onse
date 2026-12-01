@@ -147,6 +147,49 @@ class WalletBookkeepingTest extends CryptoTestCase
         }
     }
 
+    public function test_token_amounts_paid_as_fees_book_to_network_fees(): void
+    {
+        $hold = $this->entity();
+        $wallet = $this->wallet($hold);
+        $this->chain->add($wallet, 'USDT',
+            $this->transfer('0xsmall', self::WALLET, self::OTHER, '3.044864', log: 1),
+            $this->transfer('0xbig', self::WALLET, self::OTHER, '50', log: 2),
+            $this->transfer('0xin', self::OTHER, self::WALLET, '3', log: 3),
+        );
+        app(SyncWallet::class)->handle($wallet);
+        $tx = fn (string $hash) => WalletTransaction::query()->where('tx_hash', $hash)->sole();
+        $this->assertTrue($tx('0xsmall')->looksLikeFee());
+        $this->assertFalse($tx('0xbig')->looksLikeFee());
+        $this->assertFalse($tx('0xin')->looksLikeFee());
+
+        // Bulk "book fees" takes the small one and leaves a real payment alone.
+        $this->actingAs($this->owner())->post(route('finance.wallets.inbox.bulk'), ['action' => 'fee', 'ids' => [$tx('0xsmall')->id, $tx('0xbig')->id]])->assertSessionHasNoErrors();
+        $entry = $tx('0xsmall')->journalEntry;
+        $this->assertTrue($entry->isPosted());
+        $lines = $entry->lines()->with('account')->get()->mapWithKeys(fn ($l) => [$l->account->code => (string) BigDecimal::of($l->debit)->minus($l->credit)->strippedOfTrailingZeros()]);
+        $this->assertEquals(['6810' => '2.74', $this->token($wallet, 'USDT')->moneyAccount->glAccount->code => '-2.74'], $lines->all());
+        $this->assertSame('pending', $tx('0xbig')->status);
+
+        // One by one, any outgoing transfer can be a fee; incoming never.
+        $this->post(route('finance.wallets.inbox.categorise', $tx('0xbig')), ['action' => 'fee'])->assertSessionHasNoErrors();
+        $this->post(route('finance.wallets.inbox.categorise', $tx('0xin')), ['action' => 'fee'])->assertSessionHasErrors('action');
+    }
+
+    public function test_a_fee_rule_books_a_fee_service_automatically(): void
+    {
+        $hold = $this->entity();
+        $wallet = $this->wallet($hold);
+        $this->actingAs($this->owner())->post(route('finance.wallets.rules.store'), ['entity_id' => $hold->id, 'name' => 'Energy fee', 'direction' => 'out', 'counterparty_address' => self::OTHER,
+            'currency_code' => 'USDT', 'action' => 'fee', 'auto_post' => true, 'priority' => 10, 'is_active' => true])->assertSessionHasNoErrors();
+        $this->chain->add($wallet, 'USDT', $this->transfer('0xfee', self::WALLET, self::OTHER, '5', log: 1));
+
+        app(SyncWallet::class)->handle($wallet);
+
+        $entry = WalletTransaction::query()->sole()->journalEntry;
+        $this->assertTrue($entry->isPosted());
+        $this->assertSame(['6810'], $entry->lines()->with('account')->get()->filter(fn ($l) => BigDecimal::of($l->debit)->isPositive())->map(fn ($l) => $l->account->code)->values()->all());
+    }
+
     public function test_reopen_deletes_drafts_and_requires_reversal_of_posted_entries(): void
     {
         $hold = $this->entity();

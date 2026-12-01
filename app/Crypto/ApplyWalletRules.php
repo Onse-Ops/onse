@@ -113,7 +113,7 @@ final class ApplyWalletRules
         // First matching rule whose action fits the direction (an expense rule
         // never books an incoming transfer, and vice versa).
         $rule = $rules->first(fn (WalletRule $r) => $r->matches($tx, $wallet)
-            && ! ($r->action === 'expense' && $tx->direction !== 'out')
+            && ! (in_array($r->action, ['expense', 'fee'], true) && $tx->direction !== 'out')
             && ! ($r->action === 'income' && $tx->direction !== 'in'));
         if ($rule === null) {
             return false;

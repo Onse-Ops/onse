@@ -72,6 +72,7 @@ class WalletInboxController extends Controller
                 'fee' => $tx->fee_amount !== null ? (string) BigDecimal::of($tx->fee_amount)->strippedOfTrailingZeros() : null,
                 'feeCurrency' => $tx->fee_currency,
                 'feeOnly' => BigDecimal::of($tx->amount)->isZero(),
+                'smallFee' => $tx->looksLikeFee(),
                 'status' => $tx->status,
                 'entry' => $tx->journalEntry ? ['id' => $tx->journalEntry->id, 'number' => $tx->journalEntry->number, 'status' => $tx->journalEntry->status->value] : null,
                 'rule' => $tx->rule?->name,
@@ -157,7 +158,8 @@ class WalletInboxController extends Controller
         $failed = [];
         foreach (WalletTransaction::query()->with('wallet')->whereIn('id', $data['ids'])->pending()->get() as $tx) {
             $this->authorizeResolve($request->user(), $tx);
-            if ($data['action'] === 'fee' && ! BigDecimal::of($tx->amount)->isZero()) {
+            // Fee-only items, and small outgoing stablecoin amounts paid as a fee.
+            if ($data['action'] === 'fee' && ! BigDecimal::of($tx->amount)->isZero() && ! $tx->looksLikeFee()) {
                 continue;
             }
             try {

@@ -103,7 +103,7 @@ final class CategoriseTransaction
                     'expense' => $this->cashflow($tx, $entity, AccountType::Expense, $input, $money, $amount, $rate, $description, 'out'),
                     'income' => $this->cashflow($tx, $entity, AccountType::Revenue, $input, $money, $amount, $rate, $description, 'in'),
                     'transfer' => $this->transfer($tx, $entity, $input, $money, $amount, $rate, $description, $date, $resolved),
-                    'fee' => throw new LedgerException(__('Only fee-only items and self-transfers can be booked as a fee.'), 'action'),
+                    'fee' => $this->networkFee($tx, $entity, $input, $money, $amount, $rate, $description),
                     default => throw new LedgerException(__('Unknown action.'), 'action'),
                 };
             } elseif ($action !== 'fee') {
@@ -226,6 +226,26 @@ final class CategoriseTransaction
         return [
             new LineInput($category, $isExpense, $tx->currency_code, $amount, $rate, $counterparty, $description),
             new LineInput($money->glAccount, ! $isExpense, $tx->currency_code, $amount, $rate, $counterparty, $description),
+        ];
+    }
+
+    /**
+     * A token amount paid as a fee (e.g. a wallet app's USDT fee for TRON
+     * energy): booked like the chain's own fees, to Network fees.
+     *
+     * @param  array<string, mixed>  $input
+     * @return list<LineInput>
+     */
+    private function networkFee(WalletTransaction $tx, Entity $entity, array $input, MoneyAccount $money, BigDecimal $amount, BigDecimal $rate, string $description): array
+    {
+        if ($tx->direction !== 'out') {
+            throw new LedgerException(__('Only outgoing transfers can be booked as a network fee.'), 'action');
+        }
+        $counterparty = filled($input['counterparty_id'] ?? null) ? (int) $input['counterparty_id'] : null;
+
+        return [
+            new LineInput(ChartOfAccounts::system($entity, 'network_fees'), true, $tx->currency_code, $amount, $rate, $counterparty, $description),
+            new LineInput($money->glAccount, false, $tx->currency_code, $amount, $rate, $counterparty, $description),
         ];
     }
 

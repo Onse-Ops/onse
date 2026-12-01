@@ -30,6 +30,15 @@ class Currency extends Model
     /** @var array<string, int<0, max>> */
     private static array $decimalsCache = [];
 
+    /** @var array<string, string> */
+    private static array $kindCache = [];
+
+    /** fiat | crypto | stablecoin (memoised per request). */
+    public static function kindOf(string $code): string
+    {
+        return self::$kindCache[$code] ??= (string) (self::query()->whereKey($code)->value('kind') ?? 'fiat');
+    }
+
     /**
      * Precision for amounts in this currency (cached per request).
      *
@@ -43,5 +52,6 @@ class Currency extends Model
     public static function flushCache(): void
     {
         self::$decimalsCache = [];
+        self::$kindCache = [];
     }
 }
