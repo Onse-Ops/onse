@@ -60,6 +60,10 @@ class SigningController extends Controller
             'Content-Type' => 'application/pdf',
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'no-store',
+            // Shown inside the signing page; the proxy's default
+            // X-Frame-Options DENY would leave a blank frame.
+            'X-Frame-Options' => 'SAMEORIGIN',
+            'Content-Security-Policy' => "frame-ancestors 'self'",
         ]);
     }
 

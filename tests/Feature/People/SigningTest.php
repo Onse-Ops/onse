@@ -149,7 +149,7 @@ class SigningTest extends TestCase
         auth()->logout();
         $token = $this->tokenFor('jane@example.com');
         $this->get(route('sign.show', $token))->assertInertia(fn ($p) => $p->component('sign/show')->where('active', true)->where('signer.email', 'ja••@example.com'));
-        $this->get(route('sign.document', $token))->assertOk();
+        $this->get(route('sign.document', $token))->assertOk()->assertHeader('X-Frame-Options', 'SAMEORIGIN');
         $this->signAs('jane@example.com')->assertSessionHasNoErrors()->assertRedirect(route('sign.finished'));
         // The outcome page works without the (now spent) token.
         $this->get(route('sign.finished'))->assertInertia(fn ($p) => $p->component('sign/show')->where('active', false)->where('signer.status', 'signed'));
