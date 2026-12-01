@@ -81,4 +81,31 @@ class PayrollCorrectionTest extends LedgerTestCase
         $this->assertSame('0.00', $this->balance('6100'));
         $this->assertSame('0.00', $this->balance('2200'));
     }
+
+    public function test_pay_added_after_approval_becomes_a_new_line(): void
+    {
+        $this->rate('USDT', '0.9', '2026-11-27');
+        $e = Engagement::query()->create(['person_id' => $this->jane->id, 'entity_id' => $this->entity->id, 'type' => 'contractor', 'title' => 'Dev', 'start_date' => '2026-01-01']);
+        $e->compensations()->create(['amount' => '2000', 'currency_code' => 'USDT', 'effective_from' => '2026-01-01']);
+        $this->post(route('payroll.store'), ['entity_id' => $this->entity->id, 'month' => '2026-11'])->assertSessionHasNoErrors();
+        $run = PayrollRun::query()->sole();
+        $this->post(route('payroll.submit', $run));
+        $this->post(route('payroll.approve', $run))->assertSessionHasNoErrors();
+        $usdt = $this->moneyAccount($this->entity, 'USDT');
+        $this->post(route('payroll.pay', $run), ['money_account_id' => $usdt->id, 'date' => '2026-11-27', 'items' => [['line_id' => $run->lines()->sole()->id, 'paid' => '2000']]])->assertSessionHasNoErrors();
+        $this->assertSame('paid', $run->fresh()->status->value);
+
+        // The second part of the pay, in euros, was added afterwards.
+        $e->compensations()->create(['amount' => '1500', 'currency_code' => 'EUR', 'effective_from' => '2026-01-01']);
+        $this->post(route('payroll.recalculate', $run))->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->assertSame(2, $run->lines()->count());
+        $this->assertSame('approved', $run->fresh()->status->value, 'owes the new line again');
+        $this->assertSame('-1500.00', $this->balance('2200', $this->jane));
+        $this->assertSame('3300.00', $this->balance('6150'), '1800 (2000 USDT at 0.9) + 1500');
+
+        // Running it again changes nothing.
+        $this->post(route('payroll.recalculate', $run))->assertSessionHasNoErrors();
+        $this->assertSame('3300.00', $this->balance('6150'));
+    }
 }

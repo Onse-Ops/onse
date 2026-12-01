@@ -311,11 +311,11 @@ final class Payroll
             $line->save();
 
             $new = $this->accrualLines($run, $line, $rate);
-            $reversed = array_map(fn (LineInput $l) => new LineInput($l->account, ! $l->debit, $l->currency, $l->amount, $l->rate, $l->counterpartyId, $l->description, $l->functional, $l->personId), $old);
+            $reversed = $this->flipped($old);
             $key = fn (array $ls) => array_map(fn (LineInput $l) => [$l->account->id, $l->debit, (string) $l->amount, (string) $l->functional], $ls);
             if ($key($old) !== $key($new)) {
                 $entry = $this->ledger->createDraft($run->entity, $run->periodEnd(), "Payroll {$run->label()} correction — {$line->person->displayName()}", JournalType::PayrollAccrual, [...$reversed, ...$new], $user,
-                    ['source' => 'payroll', 'payroll_run_id' => $run->id, 'payroll_line_id' => $line->id]);
+                    ['source' => 'payroll', 'payroll_run_id' => $run->id, 'payroll_line_id' => $line->id, 'correction' => true]);
                 $this->ledger->post($entry, $user);
                 activity('payroll')->causedBy($user)->performedOn($run)->withProperties(['line_id' => $line->id, 'entry' => $entry->number])->event('line_corrected')->log('line_corrected');
             }
@@ -324,6 +324,110 @@ final class Payroll
 
             return $line;
         });
+    }
+
+    /**
+     * Bring an approved payroll in line with the pay records without
+     * reopening it: pay added since approval (a new currency, a new person)
+     * becomes new lines, and unpaid lines take their recalculated base
+     * (typed overrides and extras are kept). One correcting entry posts the
+     * difference; paid lines are left as they are and reported.
+     *
+     * @return array{added: int, changed: int, paid: list<string>}
+     */
+    public function recalculateApproved(PayrollRun $run, User $user): array
+    {
+        return DB::transaction(function () use ($run, $user) {
+            $run = $this->lockRun($run);
+            // A paid run too: new pay makes it owe again.
+            if ($run->status !== PayrollStatus::Paid) {
+                $this->assertStatus($run, PayrollStatus::Approved);
+            }
+            $entity = $run->entity;
+            $date = $run->periodEnd();
+            $rateDate = $date->greaterThan(CarbonImmutable::today()) ? CarbonImmutable::today() : $date;
+
+            $entries = [];
+            $added = 0;
+            $changed = 0;
+            $paid = [];
+            $engagements = PayrollCalculator::payableEngagements($run->period)->with('person')->where('entity_id', $run->entity_id)->get();
+            foreach ($engagements as $engagement) {
+                CompensationUsage::lock($engagement->id);
+                foreach ($this->calculator->forEngagement($engagement, $run->period) as $row) {
+                    /** @var PayrollLine|null $line */
+                    $line = $run->lines()->with('person')->where('engagement_id', $engagement->id)->where('currency_code', $row['currency'])->first();
+
+                    if ($line === null) {
+                        if (! $row['base']->isPositive()) {
+                            continue;
+                        }
+                        $line = $run->lines()->create([
+                            'person_id' => $engagement->person_id,
+                            'engagement_id' => $engagement->id,
+                            'compensation_id' => $row['compensation_id'],
+                            'kind' => $row['kind'],
+                            'currency_code' => $row['currency'],
+                            'payout_method' => $row['payout_method'],
+                            'computed_base' => Money::str($row['base']),
+                            'base' => Money::str($row['base']),
+                            'calculation' => $row['calculation'],
+                        ]);
+                        // Column defaults (bonus, deductions… = 0) for the accrual below.
+                        $line->refresh()->load('person');
+                        $rate = $this->support->rate($line->currency_code, $entity, $rateDate, null, 'run');
+                        $line->accrual_rate = Money::str($rate);
+                        $line->save();
+                        array_push($entries, ...$this->accrualLines($run, $line, $rate));
+                        $added++;
+
+                        continue;
+                    }
+
+                    if ($row['base']->isEqualTo(Money::of($line->computed_base))) {
+                        continue;
+                    }
+                    if ($line->paymentItems()->whereHas('payment', fn ($q) => $q->whereNull('reversed_at'))->exists()) {
+                        $paid[] = $line->person->displayName();
+
+                        continue;
+                    }
+                    $rate = Money::of((string) $line->accrual_rate);
+                    $old = $this->accrualLines($run, $line, $rate);
+                    $line->fill([
+                        'compensation_id' => $row['compensation_id'],
+                        'computed_base' => Money::str($row['base']),
+                        'calculation' => $row['calculation'],
+                    ]);
+                    if (! $line->base_overridden) {
+                        $line->base = Money::str($row['base']);
+                    }
+                    $this->assertNonNegativeNet($line);
+                    $line->save();
+                    array_push($entries, ...$this->flipped($old), ...$this->accrualLines($run, $line, $rate));
+                    $changed++;
+                }
+            }
+
+            if ($entries !== []) {
+                $entry = $this->ledger->createDraft($entity, $date, "Payroll {$run->label()} recalculation", JournalType::PayrollAccrual, $entries, $user,
+                    ['source' => 'payroll', 'payroll_run_id' => $run->id, 'correction' => true]);
+                $this->ledger->post($entry, $user);
+                activity('payroll')->causedBy($user)->performedOn($run)->withProperties(['added' => $added, 'changed' => $changed, 'entry' => $entry->number])->event('recalculated')->log('recalculated');
+            }
+            $this->refreshPaidStatus($run);
+
+            return ['added' => $added, 'changed' => $changed, 'paid' => array_values(array_unique($paid))];
+        });
+    }
+
+    /**
+     * @param  list<LineInput>  $lines
+     * @return list<LineInput>
+     */
+    private function flipped(array $lines): array
+    {
+        return array_map(fn (LineInput $l) => new LineInput($l->account, ! $l->debit, $l->currency, $l->amount, $l->rate, $l->counterpartyId, $l->description, $l->functional, $l->personId), $lines);
     }
 
     /**
@@ -348,7 +452,7 @@ final class Payroll
             // (Filtered here: JSON comparison differs between Postgres and SQLite.)
             $corrections = JournalEntry::query()->where('entity_id', $run->entity_id)->where('type', JournalType::PayrollAccrual)
                 ->whereKeyNot($run->accrual_entry_id ?? 0)->whereNull('reversal_of_id')->whereDoesntHave('reversedBy')->get()
-                ->filter(fn (JournalEntry $e) => (int) ($e->meta['payroll_run_id'] ?? 0) === $run->id && isset($e->meta['payroll_line_id']));
+                ->filter(fn (JournalEntry $e) => (int) ($e->meta['payroll_run_id'] ?? 0) === $run->id && (isset($e->meta['payroll_line_id']) || ! empty($e->meta['correction'])));
             foreach ($corrections as $correction) {
                 if ($correction->isPosted()) {
                     $this->ledger->reverse($correction, $this->reversalDate($correction), $user, 'Payroll reopened');

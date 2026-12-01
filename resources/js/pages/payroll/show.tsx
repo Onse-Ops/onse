@@ -228,6 +228,26 @@ export default function PayrollShow({
                                 )}
                             {(run.status === 'approved' ||
                                 run.status === 'paid') &&
+                                can.approve && (
+                                    <ConfirmButton
+                                        variant="outline"
+                                        title={t('Recalculate this payroll?')}
+                                        description={t(
+                                            'Pay added since approval (for example a second currency) becomes new lines, and unpaid lines are recalculated from the current pay records. A correcting entry is posted; paid lines stay as they are.',
+                                        )}
+                                        confirmLabel={t('Recalculate')}
+                                        onConfirm={() =>
+                                            post(
+                                                payroll.recalculate.url(run.id),
+                                            )
+                                        }
+                                    >
+                                        <RefreshCw />
+                                        {t('Recalculate')}
+                                    </ConfirmButton>
+                                )}
+                            {(run.status === 'approved' ||
+                                run.status === 'paid') &&
                                 can.approve &&
                                 run.payments.every((p) => p.reversed) && (
                                     <ConfirmButton

@@ -186,6 +186,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('{run}/return', 'returnToDraft')->name('return');
         Route::post('{run}/approve', 'approve')->name('approve');
         Route::post('{run}/reopen', 'reopen')->name('reopen');
+        Route::post('{run}/recalculate', 'recalculate')->name('recalculate');
         Route::post('{run}/payments', 'pay')->name('pay');
         Route::get('{run}/candidates', 'candidates')->name('candidates');
         Route::put('lines/{line}', 'updateLine')->name('lines.update');

@@ -203,6 +203,23 @@ class PayrollController extends Controller
         return back();
     }
 
+    /** Recalculate an approved payroll from the pay records (new pay, unpaid lines). */
+    public function recalculate(Request $request, PayrollRun $run): RedirectResponse
+    {
+        Gate::authorize(Permission::PayrollApprove->value, $run->entity_id);
+        /** @var array{added: int, changed: int, paid: list<string>} $result */
+        $result = $this->call(fn () => $this->payroll->recalculateApproved($run, $request->user()));
+        $message = $result['added'] + $result['changed'] === 0
+            ? __('Nothing to change: the payroll matches the pay records.')
+            : __(':added lines added, :changed updated.', ['added' => $result['added'], 'changed' => $result['changed']]);
+        if ($result['paid'] !== []) {
+            $message .= ' '.__('Paid lines were left as they are: :names.', ['names' => implode(', ', $result['paid'])]);
+        }
+        Inertia::flash('toast', ['type' => $result['paid'] === [] ? 'success' : 'warning', 'message' => $message]);
+
+        return back();
+    }
+
     /** Correct an unpaid line of an approved payroll (posts a correcting entry). */
     public function correctLine(Request $request, PayrollLine $line): RedirectResponse
     {
