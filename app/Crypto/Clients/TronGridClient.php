@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Http;
  *
  * Native TRX: TransferContract movements, plus every other transaction this
  * wallet sent with a fee (e.g. the energy burnt by a USDT transfer) as a
- * zero-value native item. Tokens: TRC-20 transfer events.
+ * zero-value native item. Tokens: TRC-20 transfer events (approvals skipped).
  */
 final class TronGridClient implements ChainClient
 {
@@ -56,7 +56,11 @@ final class TronGridClient implements ChainClient
     private function trc20(Wallet $wallet, WalletToken $token, int $since): array
     {
         $out = [];
-        foreach ($this->pages("/v1/accounts/{$wallet->address}/transactions/trc20", ['contract_address' => $token->contract_address, 'min_timestamp' => $since]) as $i => $row) {
+        foreach ($this->pages("/v1/accounts/{$wallet->address}/transactions/trc20", ['contract_address' => $token->contract_address, 'min_timestamp' => $since]) as $row) {
+            // The feed also lists approvals (often "unlimited": 2^256 − 1); they move nothing.
+            if (($row['type'] ?? 'Transfer') !== 'Transfer') {
+                continue;
+            }
             $out[] = new Transfer(
                 hash: (string) $row['transaction_id'],
                 logIndex: (int) ($row['event_index'] ?? 0),

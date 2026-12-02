@@ -16,6 +16,9 @@ use Throwable;
  */
 final class SyncWallet
 {
+    /** numeric(38,18) holds 20 integer digits. */
+    private const MAX_AMOUNT = '100000000000000000000';
+
     public function __construct(
         private readonly ChainClients $clients,
         private readonly ApplyWalletRules $rules,
@@ -83,6 +86,14 @@ final class SyncWallet
                     ->where('direction', $direction)
                     ->exists();
                 if ($exists) {
+                    continue;
+                }
+
+                // No real value is this large (amounts hold up to 10^20): a
+                // spam token or a misread event. Skip it rather than fail the sync.
+                if (BigDecimal::of($t->amount)->abs()->isGreaterThanOrEqualTo(self::MAX_AMOUNT)) {
+                    Log::warning('wallet sync skipped an impossible amount', ['wallet' => $wallet->id, 'token' => $token->token, 'hash' => $t->hash, 'amount' => $t->amount]);
+
                     continue;
                 }
 

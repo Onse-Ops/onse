@@ -119,7 +119,9 @@ class AddressAndClientsTest extends LedgerTestCase
 
         Http::fake([
             'api.trongrid.io/v1/accounts/*/transactions/trc20*' => Http::response(['data' => [
-                ['transaction_id' => 'h1', 'block_timestamp' => 1768000000000, 'from' => $address, 'to' => 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf', 'value' => '1000000', 'token_info' => ['decimals' => 6]],
+                // An unlimited approval in the same feed: not a transfer.
+                ['transaction_id' => 'h0', 'type' => 'Approval', 'block_timestamp' => 1767999000000, 'from' => $address, 'to' => 'TJ4KeiGTvTX4wRUgLAriwr8rGLaurmVkdZ', 'value' => '115792089237316195423570985008687907853269984665640564039457584007913129639935', 'token_info' => ['decimals' => 6]],
+                ['transaction_id' => 'h1', 'type' => 'Transfer', 'block_timestamp' => 1768000000000, 'from' => $address, 'to' => 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf', 'value' => '1000000', 'token_info' => ['decimals' => 6]],
             ], 'meta' => []]),
             'api.trongrid.io/v1/accounts/*/transactions*' => Http::response(['data' => [
                 // USDT send: TriggerSmartContract with a fee → fee-only item.
@@ -134,6 +136,7 @@ class AddressAndClientsTest extends LedgerTestCase
 
         $client = app(TronGridClient::class);
         $usdt = $client->transfers($wallet, $wallet->tokens()->where('token', 'USDT')->first());
+        $this->assertCount(1, $usdt);
         $this->assertSame('1', $usdt[0]->amount);
 
         $native = $client->transfers($wallet, $wallet->tokens()->where('token', 'native')->first());

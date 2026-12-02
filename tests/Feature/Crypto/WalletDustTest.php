@@ -47,4 +47,18 @@ class WalletDustTest extends CryptoTestCase
         $this->assertSame(['0xout', '0xreal'], WalletTransaction::query()->pending()->orderBy('tx_hash')->pluck('tx_hash')->all());
         $this->assertSame(0, JournalEntry::query()->count());
     }
+
+    public function test_an_impossible_amount_is_skipped_and_the_sync_goes_on(): void
+    {
+        $wallet = $this->wallet($this->entity());
+        $this->chain->add($wallet, 'USDT',
+            $this->transfer('0xmax', self::WALLET, self::VENDOR, '115792089237316195423570985008687907853269984665640564039457584007913129.639935'),
+            $this->transfer('0xok', self::VENDOR, self::WALLET, '5', log: 1),
+        );
+
+        app(SyncWallet::class)->handle($wallet);
+
+        $this->assertSame(['0xok'], WalletTransaction::query()->pluck('tx_hash')->all());
+        $this->assertNull($wallet->fresh()->last_sync_error);
+    }
 }
