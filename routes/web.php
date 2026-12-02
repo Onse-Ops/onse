@@ -17,6 +17,7 @@ use App\Http\Controllers\Finance\ExchangeRateController;
 use App\Http\Controllers\Finance\FinanceSettingsController;
 use App\Http\Controllers\Finance\MoneyAccountController;
 use App\Http\Controllers\Finance\OperationController;
+use App\Http\Controllers\Finance\OverviewController;
 use App\Http\Controllers\Finance\PeriodController;
 use App\Http\Controllers\Finance\RecurringController;
 use App\Http\Controllers\Finance\ReportController;
@@ -127,6 +128,9 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('reports/trial-balance', [ReportController::class, 'trialBalance'])->name('reports.trial-balance');
         Route::get('reports/statement', [ReportController::class, 'statement'])->name('reports.statement');
+        Route::get('reports/categories', [OverviewController::class, 'categories'])->name('reports.categories');
+        Route::get('reports/funding', [OverviewController::class, 'funding'])->name('reports.funding');
+        Route::get('reports/debts', [OverviewController::class, 'debts'])->name('reports.debts');
 
         Route::get('periods', [PeriodController::class, 'index'])->name('periods.index');
         Route::post('periods/{entity}/lock', [PeriodController::class, 'lock'])->name('periods.lock');

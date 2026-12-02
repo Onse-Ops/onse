@@ -160,6 +160,18 @@ export function buildNavigation(
                     href: pnl.matrix(),
                 },
                 !!can['finance.view'] && {
+                    title: t('Categories'),
+                    href: reports.categories(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Funding'),
+                    href: reports.funding(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Debts'),
+                    href: reports.debts(),
+                },
+                !!can['finance.view'] && {
                     title: t('Trial balance'),
                     href: reports.trialBalance(),
                 },
