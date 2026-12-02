@@ -1,8 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { action } from '@/lib/action';
 import { type FormEvent } from 'react';
-import { Trash2 } from 'lucide-react';
-import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
 import { CountrySelect } from '@/components/country-select';
 import { GroupBadge } from '@/components/group-badge';
@@ -53,8 +51,6 @@ type EditableEntity = {
 
 type Props = {
     canSetApprovalLimit?: boolean;
-    /** Empty, and the viewer manages entities holding-wide. */
-    deletable?: boolean;
     entity: EditableEntity | null;
     statuses: { value: string; label: string }[];
     countries: string[];
@@ -85,7 +81,6 @@ export default function EntityForm({
     groups,
     canEditGroups,
     canSetApprovalLimit = false,
-    deletable = false,
 }: Props) {
     const { t, locale } = useTrans();
     const form = useForm({
@@ -189,13 +184,6 @@ export default function EntityForm({
                                     </option>
                                 ))}
                             </NativeSelect>
-                            {form.data.status !== 'active' && (
-                                <p className="text-xs text-muted-foreground">
-                                    {t(
-                                        'Hidden from the entity switcher and from new forms. Its history and reports stay.',
-                                    )}
-                                </p>
-                            )}
                             <InputError message={form.errors.status} />
                         </div>
                     </CardContent>
@@ -402,26 +390,6 @@ export default function EntityForm({
                             {t('Cancel')}
                         </Link>
                     </Button>
-                    {entity && deletable && (
-                        <div className="ml-auto">
-                            <ConfirmButton
-                                variant="ghost"
-                                title={t('Delete this entity?')}
-                                description={t(
-                                    'Nothing is recorded in it, so it is removed for good, with its chart of accounts.',
-                                )}
-                                confirmLabel={t('Delete')}
-                                onConfirm={() =>
-                                    action.delete(
-                                        entities.destroy.url(entity.id),
-                                    )
-                                }
-                            >
-                                <Trash2 />
-                                {t('Delete')}
-                            </ConfirmButton>
-                        </div>
-                    )}
                 </div>
             </form>
         </>

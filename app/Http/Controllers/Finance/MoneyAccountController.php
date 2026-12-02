@@ -179,7 +179,7 @@ class MoneyAccountController extends Controller
                 'deletable' => $unused && $moneyAccount->type !== MoneyAccountType::CryptoWallet,
             ],
             'defaults' => ['entityId' => $moneyAccount->entity_id],
-            ...$this->formOptions($request->user(), $moneyAccount->entity_id),
+            ...$this->formOptions($request->user()),
         ]);
     }
 
@@ -277,10 +277,10 @@ class MoneyAccountController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function formOptions(User $user, ?int $keep = null): array
+    private function formOptions(User $user): array
     {
         return [
-            'entities' => Entity::query()->accessibleBy($user, Permission::FinancePost)->selectable($keep)->orderBy('code')->get(['id', 'code', 'name', 'functional_currency']),
+            'entities' => Entity::query()->accessibleBy($user, Permission::FinancePost)->orderBy('code')->get(['id', 'code', 'name', 'functional_currency']),
             'types' => MoneyAccountType::options(),
             'currencies' => Currency::query()->where('is_active', true)->orderByRaw("case when kind = 'fiat' then 0 else 1 end")->orderBy('code')->get(['code', 'name', 'kind']),
             'persons' => Person::query()->active()->orderBy('legal_name')->get(['id', 'legal_name', 'preferred_name'])

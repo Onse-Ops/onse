@@ -70,7 +70,7 @@ class HandleInertiaRequests extends Middleware
             // Header entity switcher: "All entities" (null) or one entity.
             'entitySwitcher' => fn () => $user instanceof User && $user->access()->canAnywhere(Permission::EntitiesView) ? [
                 'current' => CurrentEntity::id($request),
-                'entities' => Entity::query()->accessibleBy($user, Permission::EntitiesView)->selectable(CurrentEntity::id($request))->orderBy('code')
+                'entities' => Entity::query()->accessibleBy($user, Permission::EntitiesView)->orderBy('code')
                     ->get(['id', 'code', 'name'])->map(fn (Entity $e) => ['id' => $e->id, 'code' => $e->code, 'name' => $e->name]),
             ] : null,
             'locale' => $locale,

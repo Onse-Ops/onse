@@ -101,7 +101,7 @@ final class PersonEngagementData
                 'canApprove' => $canManagePayout && ! $self,
             ] : null,
             'engagementOptions' => [
-                'entities' => Entity::query()->accessibleBy($user, Permission::PeopleManage)->selectable($engagements->pluck('entity_id'))->orderBy('code')->get(['id', 'code', 'name']),
+                'entities' => Entity::query()->accessibleBy($user, Permission::PeopleManage)->orderBy('code')->get(['id', 'code', 'name']),
                 'types' => EngagementType::options(),
                 'statuses' => EngagementStatus::options(),
                 'periods' => CompensationPeriod::options(),

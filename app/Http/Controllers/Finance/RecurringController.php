@@ -44,7 +44,7 @@ class RecurringController extends Controller
                 'lastEntryId' => $t->last_entry_id, 'createdBy' => $t->creator?->name,
                 'canManage' => $user->can(Permission::FinancePost->value, $t->entity_id),
             ]),
-            ...FinanceContext::formOptions($user, $templates->pluck('entity_id')),
+            ...FinanceContext::formOptions($user),
         ]);
     }
 

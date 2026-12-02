@@ -70,7 +70,7 @@ class OperationController extends Controller
             'defaults' => ['entityId' => $entry->entity_id, 'date' => $entry->date->toDateString()],
             // Opened from the drafts list: saving and cancelling go back there.
             'back' => $request->query('back') === 'drafts' ? 'drafts' : null,
-            ...FinanceContext::formOptions($request->user(), array_filter([$entry->entity_id, (int) ($entry->meta['from_entity_id'] ?? 0), (int) ($entry->meta['to_entity_id'] ?? 0)])),
+            ...FinanceContext::formOptions($request->user()),
         ]);
     }
 

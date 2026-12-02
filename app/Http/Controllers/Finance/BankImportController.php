@@ -68,8 +68,7 @@ class BankImportController extends Controller
             ]),
             'status' => $status,
             'importAccounts' => $accounts->map(fn (MoneyAccount $m) => ['id' => $m->id, 'name' => $m->name, 'entity' => $m->entity->code, 'currency' => $m->currency_code, 'mapping' => $last[$m->id] ?? null])->values(),
-            // Rows of an account whose entity has gone dormant still need booking.
-            ...FinanceContext::formOptions($user, $accounts->pluck('entity_id')),
+            ...FinanceContext::formOptions($user),
         ]);
     }
 
