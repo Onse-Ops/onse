@@ -6,6 +6,7 @@ use App\Enums\JournalStatus;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Ledger\Money;
+use App\Ledger\Reports\CancelledPairs;
 use App\Models\BudgetVersion;
 use App\Models\Entity;
 use App\Models\PnlLine;
@@ -64,6 +65,8 @@ class PnlController extends Controller
         $entityFilter = $request->integer('cell_entity') ?: null;
         $entities = $entityFilter ? $q['entities']->where('id', $entityFilter) : $q['entities'];
         abort_if($entities->isEmpty(), 403);
+        // Corrected mistakes (an entry and its reversal in the same month) net to zero: leave both out.
+        $hidden = CancelledPairs::within($q['from'], $q['to'], array_values($entities->pluck('id')->map(fn ($id) => (int) $id)->all()), sameMonth: true);
 
         $rows = DB::table('journal_lines as l')
             ->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')
@@ -75,6 +78,7 @@ class PnlController extends Controller
             ->whereIn('a.type', ['revenue', 'expense'])
             ->whereDate('e.date', '>=', $q['from']->toDateString())
             ->whereDate('e.date', '<=', $q['to']->toDateString())
+            ->when($hidden !== [], fn ($w) => $w->whereNotIn('e.id', $hidden))
             ->when($line === PnlReport::UNMAPPED, fn ($w) => $w->whereNull('a.pnl_line_id')->whereNull('p.pnl_line_id'))
             ->when($line !== PnlReport::UNMAPPED, fn ($w) => $w->whereRaw('coalesce(a.pnl_line_id, p.pnl_line_id) = ?', [(int) $line]))
             ->when($q['consolidated'] && ! $entityFilter, fn ($w) => $w->where('a.is_intercompany', false)->whereNull('a.counterpart_entity_id')

@@ -162,7 +162,7 @@ class WalletController extends Controller
             ],
             'defaults' => ['entityId' => $wallet->entity_id, 'syncFrom' => $wallet->sync_from->toDateString()],
             'moveBlocker' => $move->blocker($wallet),
-            ...$this->formOptions($request->user()),
+            ...$this->formOptions($request->user(), $wallet->entity_id),
         ]);
     }
 
@@ -338,10 +338,10 @@ class WalletController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function formOptions(User $user): array
+    private function formOptions(User $user, ?int $keep = null): array
     {
         return [
-            'entities' => Entity::query()->accessibleBy($user, Permission::WalletsManage)->orderBy('code')->get(['id', 'code', 'name']),
+            'entities' => Entity::query()->accessibleBy($user, Permission::WalletsManage)->selectable($keep)->orderBy('code')->get(['id', 'code', 'name']),
             'chains' => collect(ChainClients::chains())->map(fn (array $c, string $key) => [
                 'key' => $key,
                 'name' => $c['name'],

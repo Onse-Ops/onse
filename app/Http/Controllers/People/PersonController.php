@@ -149,7 +149,7 @@ class PersonController extends Controller
             // Without a global grant a new person must start with an
             // engagement in an entity the user manages (else they'd vanish).
             'requiresEngagement' => ! $user->can(Permission::PeopleManage->value),
-            'engagementEntities' => Entity::query()->accessibleBy($user, Permission::PeopleManage)->orderBy('code')->get(['id', 'code', 'name']),
+            'engagementEntities' => Entity::query()->accessibleBy($user, Permission::PeopleManage)->selectable()->orderBy('code')->get(['id', 'code', 'name']),
             'engagementTypes' => EngagementType::options(),
         ]);
     }

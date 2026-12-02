@@ -11,6 +11,7 @@ use App\Models\BudgetVersion;
 use App\Models\Engagement;
 use App\Models\Entity;
 use App\Models\GlAccount;
+use App\Models\JournalEntry;
 use App\Models\Person;
 use App\Models\PnlLine;
 use App\Notifications\BudgetOverrun;
@@ -186,6 +187,17 @@ class PnlTest extends LedgerTestCase
         $this->artisan('pnl:alerts')->assertSuccessful();
         $this->artisan('pnl:alerts')->assertSuccessful();
         Notification::assertSentTimes(BudgetOverrun::class, 1);
+    }
+
+    public function test_drill_leaves_out_mistakes_reversed_in_the_same_month(): void
+    {
+        $this->book($this->a, '6300', $this->money($this->a), '42');
+        $this->book($this->a, '6300', $this->money($this->a), '7');
+        $wrong = JournalEntry::query()->latest('id')->firstOrFail();
+        app(Ledger::class)->reverse($wrong, CarbonImmutable::parse('2026-11-20'), null);
+
+        $this->get(route('pnl.drill', ['entity' => $this->a->id, 'year' => 2026, 'month' => 11, 'line' => $this->line('marketing')->id]))
+            ->assertInertia(fn ($p) => $p->has('rows', 1)->where('rows.0.amount', '42'));
     }
 
     public function test_drill_export_and_dashboard(): void

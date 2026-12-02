@@ -4,6 +4,7 @@ import { Download } from 'lucide-react';
 import { PageHeader } from '@/components/admin/page-header';
 import { EntityPicker } from '@/components/finance/entity-picker';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -48,7 +49,7 @@ type Props = {
         closingNative: string | null;
         lines: Line[];
     } | null;
-    filters: { from: string; to: string };
+    filters: { from: string; to: string; corrections: boolean };
 };
 
 export default function Statement({
@@ -65,6 +66,7 @@ export default function Statement({
         account: account?.id ?? null,
         from: filters.from,
         to: filters.to,
+        corrections: filters.corrections ? 1 : null,
     };
     const go = (next: Record<string, string | number | null>) =>
         router.get(
@@ -165,6 +167,15 @@ export default function Statement({
                             }
                         />
                     </div>
+                    <label className="flex h-9 items-center gap-2 text-sm text-muted-foreground">
+                        <Checkbox
+                            checked={filters.corrections}
+                            onCheckedChange={(v) =>
+                                go({ corrections: v === true ? 1 : null })
+                            }
+                        />
+                        {t('Show reversed entries')}
+                    </label>
                 </div>
 
                 {report && (

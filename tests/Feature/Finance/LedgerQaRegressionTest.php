@@ -84,7 +84,7 @@ class LedgerQaRegressionTest extends LedgerTestCase
         $this->expense($eur, '40', ['date' => '2026-03-10'])->assertSessionHasNoErrors();
 
         $props = $this->props(route('finance.reports.statement', ['entity' => $this->hold->id, 'account' => $eur->gl_account_id, 'from' => '2026-01-31', 'to' => '2026-01-01']));
-        $this->assertSame(['from' => '2026-01-01', 'to' => '2026-01-31'], $props['filters']);
+        $this->assertSame(['from' => '2026-01-01', 'to' => '2026-01-31', 'corrections' => false], $props['filters']);
         $this->assertSame('0', $props['report']['opening']);
         $this->assertSame('-100', $props['report']['closing']);
     }

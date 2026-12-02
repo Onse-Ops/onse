@@ -17,10 +17,15 @@ use Illuminate\Support\Facades\DB;
 final class AccountStatement
 {
     /**
+     * `$corrections` false leaves out entries reversed within the period and
+     * their reversals: they net to zero, so balances are unchanged.
+     *
      * @return array<string, mixed>
      */
-    public function build(GlAccount $account, CarbonImmutable $from, CarbonImmutable $to): array
+    public function build(GlAccount $account, CarbonImmutable $from, CarbonImmutable $to, bool $corrections = true): array
     {
+        $hidden = $corrections ? [] : CancelledPairs::within($from, $to);
+
         $base = fn () => DB::table('journal_lines as l')
             ->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')
             ->where('l.gl_account_id', $account->id)
@@ -34,6 +39,7 @@ final class AccountStatement
         $rows = $base()
             ->whereDate('e.date', '>=', $from->toDateString())
             ->whereDate('e.date', '<=', $to->toDateString())
+            ->when($hidden !== [], fn ($q) => $q->whereNotIn('e.id', $hidden))
             ->leftJoin('counterparties as c', 'c.id', '=', 'l.counterparty_id')
             ->orderBy('e.date')->orderBy('e.id')->orderBy('l.line_no')
             ->get(['e.id as entry_id', 'e.number', 'e.date', 'e.type', 'l.description', 'l.debit', 'l.credit', 'l.amount', 'l.currency_code', 'c.name as counterparty']);

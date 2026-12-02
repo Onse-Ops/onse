@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Holding;
 
+use App\Actions\Holding\DeleteEntity;
 use App\Enums\EntityStatus;
 use App\Enums\OfficerRole;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Ledger\LedgerException;
 use App\Models\Entity;
 use App\Models\EntityGroup;
 use App\Models\EntityOfficer;
@@ -22,6 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -140,7 +143,7 @@ class EntityController extends Controller
                 ]),
             'totalOwnedToday' => round($shareholders->filter(fn (EntityOwnership $o) => $o->isActiveOn($today))->sum(fn (EntityOwnership $o) => $o->units()) / 10000, 4),
             'officerRoles' => OfficerRole::options(),
-            'ownerEntities' => Entity::query()->accessibleBy($user, Permission::EntitiesView)->whereKeyNot($entity->id)->orderBy('code')->get(['id', 'code', 'name']),
+            'ownerEntities' => Entity::query()->accessibleBy($user, Permission::EntitiesView)->selectable($shareholders->pluck('owner_entity_id'))->whereKeyNot($entity->id)->orderBy('code')->get(['id', 'code', 'name']),
             'canManage' => $user->can(Permission::EntitiesManage->value, $entity),
             'canViewPeople' => $user->can(Permission::PeopleView->value),
         ]);
@@ -171,7 +174,7 @@ class EntityController extends Controller
         return to_route('holding.entities.show', $entity);
     }
 
-    public function edit(Entity $entity): Response
+    public function edit(Entity $entity, DeleteEntity $delete): Response
     {
         Gate::authorize(Permission::EntitiesManage->value, $entity);
 
@@ -179,6 +182,8 @@ class EntityController extends Controller
             'entity' => [...$this->present($entity), 'groups' => $entity->groups()->pluck('entity_groups.id'), 'logoUrl' => $this->logoUrl($entity)],
             ...$this->formOptions(),
             'canSetApprovalLimit' => request()->user()?->can(Permission::FinanceApprove->value, $entity) ?? false,
+            // Only a holding-wide entity manager removes an entity, and only an empty one.
+            'deletable' => request()->user()?->can(Permission::EntitiesManage->value) === true && $delete->blocker($entity) === null,
         ]);
     }
 
@@ -200,6 +205,21 @@ class EntityController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Entity saved.')]);
 
         return to_route('holding.entities.show', $entity);
+    }
+
+    public function destroy(Entity $entity, DeleteEntity $delete): RedirectResponse
+    {
+        Gate::authorize(Permission::EntitiesManage->value);
+
+        try {
+            $delete->handle($entity);
+        } catch (LedgerException $e) {
+            throw ValidationException::withMessages(['entity' => $e->getMessage()]);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Entity deleted.')]);
+
+        return to_route('holding.entities.index');
     }
 
     public function updateLogo(Request $request, Entity $entity): RedirectResponse

@@ -227,6 +227,22 @@ class FinanceHttpTest extends LedgerTestCase
         $this->assertStringContainsString("'=HYPERLINK", $csv->streamedContent());
     }
 
+    public function test_statement_hides_pairs_reversed_within_the_period(): void
+    {
+        $hold = $this->entity();
+        $bank = $this->moneyAccount($hold);
+        $this->actingAs($this->owner())->post(route('finance.transactions.store', 'expense'), $this->expensePayload($hold, $bank, ['post' => true]));
+        $this->post(route('finance.transactions.store', 'expense'), $this->expensePayload($hold, $bank, ['post' => true, 'description' => 'Kept']));
+        $wrong = JournalEntry::query()->where('description', 'Notion')->sole();
+        $this->post(route('finance.transactions.reverse', $wrong), ['date' => $wrong->date->toDateString()])->assertSessionHasNoErrors();
+        $query = ['entity' => $hold->id, 'account' => $bank->gl_account_id, 'from' => '2026-01-01', 'to' => '2026-12-31'];
+
+        $all = $this->get(route('finance.reports.statement', [...$query, 'corrections' => 1]))->assertInertia(fn ($p) => $p->has('report.lines', 3));
+        $this->get(route('finance.reports.statement', $query))
+            ->assertInertia(fn ($p) => $p->has('report.lines', 1)->where('report.lines.0.description', fn ($d) => $d !== 'Notion')
+                ->where('report.closing', $all->inertiaProps('report.closing')));
+    }
+
     public function test_settings_and_counterparties(): void
     {
         $this->actingAs($this->userWithRole(SystemRole::Finance))->put(route('finance.settings.update'), ['reporting_currency' => 'USD'])->assertForbidden();

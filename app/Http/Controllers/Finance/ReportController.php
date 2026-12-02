@@ -61,7 +61,9 @@ class ReportController extends Controller
         if ($from->gt($to)) {
             [$from, $to] = [$to, $from];
         }
-        $data = $account ? $report->build($account, $from, $to) : null;
+        // Reversed entries and their reversals cancel out: hidden unless asked for.
+        $corrections = $request->boolean('corrections');
+        $data = $account ? $report->build($account, $from, $to, $corrections) : null;
 
         if ($account && $data && $request->query('format') === 'csv') {
             return $this->csv("statement-{$entity->code}-{$account->code}-{$from->toDateString()}-{$to->toDateString()}.csv", [
@@ -77,7 +79,7 @@ class ReportController extends Controller
             'accounts' => $accounts->map(fn (GlAccount $a) => ['id' => $a->id, 'label' => $a->label(), 'currency' => $a->currency_code])->values(),
             'account' => $account ? ['id' => $account->id, 'label' => $account->label(), 'currency' => $account->currency_code] : null,
             'report' => $data,
-            'filters' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
+            'filters' => ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'corrections' => $corrections],
         ]);
     }
 

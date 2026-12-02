@@ -17,7 +17,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('list-transactions')]
 #[IsReadOnly]
-#[Description('Journal entries (newest first) with their lines. Filter by entity, date range, type and status.')]
+#[Description('Journal entries (newest first) with their lines. Filter by entity, date range, type and status. Mistakes that were reversed (the entry and its reversal) are left out unless include_reversed is true.')]
 class ListTransactionsTool extends OnseTool
 {
     protected function run(Request $request, User $user): Response
@@ -29,11 +29,13 @@ class ListTransactionsTool extends OnseTool
             'type' => ['nullable', 'string'],
             'status' => ['nullable', 'in:draft,posted'],
             'limit' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'include_reversed' => ['nullable', 'boolean'],
         ]);
         $ids = isset($data['entity']) ? [$this->entity($user, $data['entity'], Permission::FinanceView)->id] : Entity::query()->accessibleBy($user, Permission::FinanceView)->pluck('id')->all();
 
         $entries = JournalEntry::query()->with(['entity:id,code,functional_currency', 'lines.account:id,code,name'])
             ->whereIn('entity_id', $ids)
+            ->when(! ($data['include_reversed'] ?? false), fn ($q) => $q->whereNull('reversal_of_id')->whereDoesntHave('reversedBy'))
             ->when($data['from'] ?? null, fn ($q, $d) => $q->whereDate('date', '>=', $d))
             ->when($data['to'] ?? null, fn ($q, $d) => $q->whereDate('date', '<=', $d))
             ->when($data['type'] ?? null, fn ($q, $t) => $q->where('type', $t))
@@ -65,6 +67,7 @@ class ListTransactionsTool extends OnseTool
             'type' => $schema->string()->enum(['expense', 'income', 'transfer', 'intercompany', 'manual', 'opening_balance', 'reversal', 'payroll_accrual', 'payroll_payment']),
             'status' => $schema->string()->enum(['draft', 'posted']),
             'limit' => $schema->integer()->description('1–100, default 25'),
+            'include_reversed' => $schema->boolean()->description('Also list reversed entries and their reversals (default false: they cancel out).'),
         ];
     }
 }

@@ -119,6 +119,22 @@ class Entity extends Model
     }
 
     /**
+     * Entities to offer when starting something new: active ones, plus any
+     * already chosen (an existing record's entity stays pickable when the
+     * entity has since gone dormant or been liquidated).
+     *
+     * @param  Builder<Entity>  $query
+     * @param  int|iterable<int>|null  $keep
+     */
+    public function scopeSelectable(Builder $query, int|iterable|null $keep = null): void
+    {
+        $keep = $keep === null ? [] : (is_int($keep) ? [$keep] : collect($keep)->filter()->values()->all());
+
+        $query->where(fn (Builder $q) => $q->where($this->qualifyColumn('status'), EntityStatus::Active)
+            ->when($keep !== [], fn (Builder $q) => $q->orWhereIn($this->qualifyColumn('id'), $keep)));
+    }
+
+    /**
      * Restrict to entities the user holds the given permission in.
      *
      * @param  Builder<Entity>  $query
