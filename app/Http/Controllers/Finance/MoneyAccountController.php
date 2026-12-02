@@ -25,6 +25,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -171,6 +172,8 @@ class MoneyAccountController extends Controller
                 'personId' => $moneyAccount->person_id,
                 'notes' => $moneyAccount->notes,
                 'archived' => $moneyAccount->archived_at !== null,
+                // A mistyped currency can be fixed until something uses the account.
+                'currencyEditable' => $moneyAccount->type !== MoneyAccountType::CryptoWallet && $moneyAccount->isUnused(),
             ],
             'defaults' => ['entityId' => $moneyAccount->entity_id],
             ...$this->formOptions($request->user()),
@@ -181,10 +184,33 @@ class MoneyAccountController extends Controller
     {
         Gate::authorize(Permission::FinancePost->value, $moneyAccount->entity_id);
 
-        // Entity, type and currency are fixed: postings already depend on them.
-        $data = $request->validate($this->rules());
+        // Entity and type are fixed; the currency only while nothing uses the account.
+        $data = $request->validate([
+            ...$this->rules(),
+            'currency_code' => ['sometimes', Rule::exists('currencies', 'code')->where('is_active', true)],
+        ]);
 
-        $moneyAccount->update($data);
+        DB::transaction(function () use ($moneyAccount, $data) {
+            /** @var MoneyAccount $account */
+            $account = MoneyAccount::query()->with('glAccount')->whereKey($moneyAccount->id)->lockForUpdate()->firstOrFail();
+            $currency = $data['currency_code'] ?? $account->currency_code;
+            unset($data['currency_code']);
+
+            if ($currency !== $account->currency_code) {
+                if ($account->type === MoneyAccountType::CryptoWallet || ! $account->isUnused()) {
+                    throw ValidationException::withMessages(['currency_code' => __('The currency cannot change: the account is already used. Archive it and open a new one.')]);
+                }
+                $gl = $account->glAccount;
+                $suffix = ' ('.$account->currency_code.')';
+                $gl->update([
+                    'currency_code' => $currency,
+                    'name' => str_ends_with($gl->name, $suffix) ? substr($gl->name, 0, -strlen($suffix)).' ('.$currency.')' : $gl->name,
+                ]);
+                $data['currency_code'] = $currency;
+            }
+
+            $account->update($data);
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Account saved.')]);
 

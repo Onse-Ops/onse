@@ -33,6 +33,7 @@ type Props = {
         identifier: string | null;
         personId: number | null;
         notes: string | null;
+        currencyEditable: boolean;
     } | null;
     defaults: { entityId: number | null };
     entities: {
@@ -167,7 +168,7 @@ export default function MoneyAccountForm({
                                 id="currency_code"
                                 currencies={currencies.map((c) => c.code)}
                                 value={form.data.currency_code}
-                                disabled={locked}
+                                disabled={locked && !account?.currencyEditable}
                                 onChange={(v) =>
                                     form.setData('currency_code', v)
                                 }
@@ -244,9 +245,13 @@ export default function MoneyAccountForm({
                         </div>
                         {locked && (
                             <p className="text-xs text-muted-foreground sm:col-span-2">
-                                {t(
-                                    'Entity, type and currency cannot change once an account exists.',
-                                )}
+                                {account?.currencyEditable
+                                    ? t(
+                                          'Entity and type cannot change once an account exists. The currency can, until something is booked to it.',
+                                      )
+                                    : t(
+                                          'Entity, type and currency cannot change once an account is used. To use another currency, archive it and open a new account.',
+                                      )}
                             </p>
                         )}
                     </CardContent>

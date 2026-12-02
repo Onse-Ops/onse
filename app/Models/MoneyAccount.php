@@ -7,6 +7,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 
@@ -40,6 +41,25 @@ class MoneyAccount extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()->useLogName('finance')->logFillable()->logOnlyDirty()->dontLogEmptyChanges();
+    }
+
+    /**
+     * Nothing refers to it yet: no journal line (drafts included), bank
+     * import, recurring template, wallet token or payroll payment/refund.
+     * Only then may its currency still be corrected.
+     */
+    public function isUnused(): bool
+    {
+        if (JournalLine::query()->where('gl_account_id', $this->gl_account_id)->exists()) {
+            return false;
+        }
+        foreach (['bank_imports', 'bank_import_rows', 'recurring_templates', 'wallet_tokens', 'payroll_payments', 'payroll_refunds'] as $table) {
+            if (DB::table($table)->where('money_account_id', $this->id)->exists()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @return BelongsTo<Entity, $this> */
