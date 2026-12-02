@@ -1,8 +1,11 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { action } from '@/lib/action';
 import { Money } from '@/components/money';
+import { shortAddress } from '@/lib/crypto';
 import {
     Download,
+    ExternalLink,
+    Link2,
     Paperclip,
     Pencil,
     RotateCcw,
@@ -81,8 +84,25 @@ type Entry = {
     }[];
 };
 
+type Onchain = {
+    transfers: {
+        id: number;
+        wallet: string;
+        direction: 'in' | 'out' | 'self';
+        amount: string;
+        currency: string;
+        fee: string | null;
+        feeCurrency: string | null;
+        occurredAt: string;
+        hash: string;
+        explorerUrl: string | null;
+    }[];
+    unmatched: string[];
+};
+
 type Props = {
     entry: Entry;
+    onchain?: Onchain | null;
     needsApproval?: boolean;
     can: {
         edit: boolean;
@@ -95,6 +115,7 @@ type Props = {
 
 export default function TransactionShow({
     entry,
+    onchain = null,
     can,
     needsApproval = false,
 }: Props) {
@@ -332,6 +353,12 @@ export default function TransactionShow({
                     </CardContent>
                 </Card>
 
+                {onchain &&
+                    (onchain.transfers.length > 0 ||
+                        onchain.unmatched.length > 0) && (
+                        <OnchainCard onchain={onchain} />
+                    )}
+
                 <Attachments entry={entry} canAttach={can.attach} />
 
                 <p className="text-xs text-muted-foreground">
@@ -427,6 +454,74 @@ function ReverseDialog({ entry }: { entry: Entry }) {
                 </form>
             </DialogContent>
         </Dialog>
+    );
+}
+
+function OnchainCard({ onchain }: { onchain: Onchain }) {
+    const { t, locale } = useTrans();
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                    <Link2 className="size-4" />
+                    {t('On-chain transfers')}
+                </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+                {onchain.transfers.length > 0 && (
+                    <ul className="grid gap-2 text-sm">
+                        {onchain.transfers.map((tx) => (
+                            <li
+                                key={tx.id}
+                                className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                            >
+                                <Money
+                                    value={
+                                        tx.direction === 'out'
+                                            ? `-${tx.amount}`
+                                            : tx.amount
+                                    }
+                                    currency={tx.currency}
+                                    tone="flow"
+                                    className="font-medium"
+                                />
+                                <span className="text-muted-foreground">
+                                    {tx.wallet} ·{' '}
+                                    {formatDateTime(tx.occurredAt, locale)}
+                                    {tx.fee &&
+                                        tx.feeCurrency &&
+                                        ` · ${t('fee')} ${formatAmount(tx.fee, tx.feeCurrency, locale)}`}
+                                </span>
+                                {tx.explorerUrl ? (
+                                    <a
+                                        href={tx.explorerUrl}
+                                        target="_blank"
+                                        rel="noreferrer noopener"
+                                        className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:underline"
+                                    >
+                                        {shortAddress(tx.hash)}
+                                        <ExternalLink className="size-3" />
+                                    </a>
+                                ) : (
+                                    <span className="font-mono text-xs text-muted-foreground">
+                                        {shortAddress(tx.hash)}
+                                    </span>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {onchain.unmatched.length > 0 && (
+                    <p className="rounded-md border border-warning/30 bg-warning-soft p-3 text-sm text-warning">
+                        {t(
+                            'Not matched to an on-chain transfer: :accounts. Link it from Inbox → Wallet transfers once the wallet has synced.',
+                            { accounts: onchain.unmatched.join(', ') },
+                        )}
+                    </p>
+                )}
+            </CardContent>
+        </Card>
     );
 }
 

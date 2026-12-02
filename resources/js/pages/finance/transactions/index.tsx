@@ -12,7 +12,9 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
 import { StatusBadge } from '@/components/finance/status-badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -48,6 +50,8 @@ type Row = {
     currency: string;
     original: { amount: string; currency: string } | null;
     isIntercompany: boolean;
+    isReversed: boolean;
+    isReversal: boolean;
 };
 
 type Filters = {
@@ -58,6 +62,7 @@ type Filters = {
     to: string | null;
     search: string;
     account: number | null;
+    corrections: boolean;
 };
 
 type Props = {
@@ -238,6 +243,15 @@ export default function TransactionsIndex({
                         value={filters.to ?? ''}
                         onChange={(e) => apply({ to: e.target.value || null })}
                     />
+                    <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <Checkbox
+                            checked={filters.corrections}
+                            onCheckedChange={(v) =>
+                                apply({ corrections: v === true })
+                            }
+                        />
+                        {t('Show reversed entries')}
+                    </label>
                 </form>
 
                 <div className="surface">
@@ -268,7 +282,14 @@ export default function TransactionsIndex({
                                 </TableRow>
                             )}
                             {entries.data.map((e) => (
-                                <TableRow key={e.id}>
+                                <TableRow
+                                    key={e.id}
+                                    className={
+                                        e.isReversed || e.isReversal
+                                            ? 'text-muted-foreground'
+                                            : undefined
+                                    }
+                                >
                                     <TableCell className="whitespace-nowrap tabular-nums">
                                         {formatDate(e.date, locale)}
                                     </TableCell>
@@ -314,7 +335,17 @@ export default function TransactionsIndex({
                                         )}
                                     </TableCell>
                                     <TableCell>
-                                        <StatusBadge status={e.status} />
+                                        {e.isReversed ? (
+                                            <Badge variant="muted">
+                                                {t('Reversed')}
+                                            </Badge>
+                                        ) : e.isReversal ? (
+                                            <Badge variant="muted">
+                                                {t('Reversal')}
+                                            </Badge>
+                                        ) : (
+                                            <StatusBadge status={e.status} />
+                                        )}
                                     </TableCell>
                                 </TableRow>
                             ))}
@@ -329,13 +360,16 @@ export default function TransactionsIndex({
 }
 
 function cleanup(
-    filters: Record<string, string | number | null | undefined>,
+    filters: Record<string, string | number | boolean | null | undefined>,
 ): Record<string, string | number> {
+    // Flags go in the URL only when on (?corrections=1).
     return Object.fromEntries(
-        Object.entries(filters).filter(
-            (e): e is [string, string | number] =>
-                e[1] !== null && e[1] !== '' && e[1] !== undefined,
-        ),
+        Object.entries(filters)
+            .filter(
+                ([, v]) =>
+                    v !== null && v !== '' && v !== undefined && v !== false,
+            )
+            .map(([k, v]) => [k, v === true ? 1 : (v as string | number)]),
     );
 }
 

@@ -41,6 +41,23 @@ class FinanceHttpTest extends LedgerTestCase
         $this->actingAs($finance)->get(route('finance.transactions.index'))->assertInertia(fn ($p) => $p->has('entries.data', 1));
     }
 
+    public function test_reversed_pairs_are_hidden_from_the_list_unless_asked_for(): void
+    {
+        $hold = $this->entity();
+        $bank = $this->moneyAccount($hold);
+        $finance = $this->userWithRole(SystemRole::Finance);
+        $this->actingAs($finance)->post(route('finance.transactions.store', 'expense'), $this->expensePayload($hold, $bank, ['post' => true]));
+        $this->actingAs($finance)->post(route('finance.transactions.store', 'expense'), $this->expensePayload($hold, $bank, ['post' => true, 'description' => 'Kept']));
+        $wrong = JournalEntry::query()->where('description', 'Notion')->sole();
+        $this->actingAs($finance)->post(route('finance.transactions.reverse', $wrong))->assertSessionHasNoErrors();
+
+        $this->actingAs($finance)->get(route('finance.transactions.index'))
+            ->assertInertia(fn ($p) => $p->has('entries.data', 1)->where('entries.data.0.description', 'Kept'));
+        $this->actingAs($finance)->get(route('finance.transactions.index', ['corrections' => 1]))
+            ->assertInertia(fn ($p) => $p->has('entries.data', 3)
+                ->where('entries.data', fn ($rows) => collect($rows)->where('isReversed', true)->count() === 1 && collect($rows)->where('isReversal', true)->count() === 1));
+    }
+
     public function test_drafts_can_be_edited_posted_and_deleted_over_http(): void
     {
         $hold = $this->entity();

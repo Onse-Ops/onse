@@ -68,6 +68,8 @@ class OperationController extends Controller
                 'meta' => $entry->meta ?? [],
             ],
             'defaults' => ['entityId' => $entry->entity_id, 'date' => $entry->date->toDateString()],
+            // Opened from the drafts list: saving and cancelling go back there.
+            'back' => $request->query('back') === 'drafts' ? 'drafts' : null,
             ...FinanceContext::formOptions($request->user()),
         ]);
     }
@@ -80,7 +82,9 @@ class OperationController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $saved->isPosted() ? __('Entry posted.') : __('Draft saved.')]);
 
-        return to_route('finance.transactions.show', $saved);
+        return $request->query('back') === 'drafts'
+            ? to_route('finance.drafts.index')
+            : to_route('finance.transactions.show', $saved);
     }
 
     private function record(Request $request, JournalType $type, ?JournalEntry $draft): JournalEntry

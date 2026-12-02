@@ -12,6 +12,7 @@ use App\Http\Controllers\Equity\EquityController;
 use App\Http\Controllers\Finance\BankImportController;
 use App\Http\Controllers\Finance\ChartOfAccountsController;
 use App\Http\Controllers\Finance\CounterpartyController;
+use App\Http\Controllers\Finance\DraftController;
 use App\Http\Controllers\Finance\ExchangeRateController;
 use App\Http\Controllers\Finance\FinanceSettingsController;
 use App\Http\Controllers\Finance\MoneyAccountController;
@@ -88,6 +89,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('transactions', [TransactionController::class, 'index'])->name('transactions.index');
         Route::get('transactions/new/{type}', [OperationController::class, 'create'])->name('transactions.create');
         Route::post('transactions/new/{type}', [OperationController::class, 'store'])->name('transactions.store');
+        Route::get('drafts', [DraftController::class, 'index'])->name('drafts.index');
+        Route::post('drafts/bulk', [DraftController::class, 'bulk'])->name('drafts.bulk');
         Route::get('bank-inbox', [BankImportController::class, 'index'])->name('bank-inbox.index');
         Route::post('bank-inbox', [BankImportController::class, 'store'])->name('bank-inbox.store');
         Route::post('bank-inbox/{row}/book', [BankImportController::class, 'book'])->name('bank-inbox.book');

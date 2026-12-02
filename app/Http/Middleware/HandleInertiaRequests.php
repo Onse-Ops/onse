@@ -2,9 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\JournalStatus;
 use App\Enums\Permission;
 use App\Models\BankImportRow;
 use App\Models\Entity;
+use App\Models\JournalEntry;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Support\CurrentEntity;
@@ -85,6 +87,13 @@ class HandleInertiaRequests extends Middleware
         if ($access->canAnywhere(Permission::FinanceView)) {
             $count += BankImportRow::query()->where('status', 'pending')
                 ->whereHas('moneyAccount', fn ($q) => $q->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinanceView)->select('id')))
+                ->count();
+        }
+        // Drafts waiting to be posted (payroll drafts follow their run).
+        if ($access->canAnywhere(Permission::FinancePost)) {
+            $count += JournalEntry::query()->where('status', JournalStatus::Draft)
+                ->where(fn ($q) => $q->whereNull('meta->source')->orWhere('meta->source', '!=', 'payroll'))
+                ->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinancePost)->select('id'))
                 ->count();
         }
         if ($access->canAnywhere(Permission::WalletsView)) {

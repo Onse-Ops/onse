@@ -26,6 +26,7 @@ import users from '@/routes/admin/users';
 import budgets from '@/routes/budgets';
 import equity from '@/routes/equity';
 import bankInbox from '@/routes/finance/bank-inbox';
+import drafts from '@/routes/finance/drafts';
 import chart from '@/routes/finance/chart';
 import counterparties from '@/routes/finance/counterparties';
 import exchangeRates from '@/routes/finance/exchange-rates';
@@ -98,6 +99,10 @@ export function buildNavigation(
                 !!can['wallets.view'] && {
                     title: t('Wallet transfers'),
                     href: wallets.inbox(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Drafts'),
+                    href: drafts.index(),
                 },
             ),
             inboxCount,

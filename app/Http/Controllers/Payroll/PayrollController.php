@@ -387,6 +387,8 @@ class PayrollController extends Controller
         return response()->json($this->payroll->matchCandidates($account, $direction)->map(fn (WalletTransaction $tx) => [
             'id' => $tx->id,
             'date' => $tx->occurred_at->toIso8601String(),
+            // The day it is booked on (the books' time zone).
+            'day' => $tx->occurred_at->copy()->setTimezone((string) config('app.timezone'))->toDateString(),
             'amount' => $this->str($tx->amount),
             'currency' => $tx->currency_code,
             'to' => $tx->to_address,

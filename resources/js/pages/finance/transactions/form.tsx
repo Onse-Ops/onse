@@ -28,6 +28,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { useTrans } from '@/hooks/use-trans';
 import { sumDecimals } from '@/lib/money';
+import drafts from '@/routes/finance/drafts';
 import transactions from '@/routes/finance/transactions';
 
 type EntityOption = {
@@ -62,6 +63,7 @@ type Props = {
         meta: Record<string, unknown>;
     } | null;
     defaults: { entityId: number | null; date: string };
+    back?: 'drafts' | null;
     entities: EntityOption[];
     moneyAccounts: MoneyAccountOption[];
     expenseCategories: CategoryOption[];
@@ -165,9 +167,15 @@ export default function TransactionForm(props: Props) {
                 cleanPayload(type, { ...data, post }) as unknown as TxForm,
         );
         if (entry) {
-            form.put(transactions.update.url(entry.id), {
-                preserveScroll: true,
-            });
+            form.put(
+                transactions.update.url(
+                    entry.id,
+                    props.back ? { query: { back: props.back } } : undefined,
+                ),
+                {
+                    preserveScroll: true,
+                },
+            );
         } else {
             form.post(transactions.store.url(type), { preserveScroll: true });
         }
@@ -294,9 +302,11 @@ export default function TransactionForm(props: Props) {
                     <Button variant="ghost" asChild>
                         <Link
                             href={
-                                entry
-                                    ? transactions.show(entry.id)
-                                    : transactions.index()
+                                props.back === 'drafts'
+                                    ? drafts.index()
+                                    : entry
+                                      ? transactions.show(entry.id)
+                                      : transactions.index()
                             }
                         >
                             {t('Cancel')}

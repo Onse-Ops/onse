@@ -16,6 +16,8 @@ use App\Models\Entity;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\User;
+use App\Models\WalletToken;
+use App\Models\WalletTransaction;
 use App\Support\CurrentEntity;
 use App\Support\Like;
 use Brick\Math\BigDecimal;
@@ -66,12 +68,16 @@ class TransactionController extends Controller
             'to' => $this->date($request->query('to')),
             'search' => trim((string) $request->query('search', '')),
             'account' => $request->integer('account') ?: null,
+            // Reversed entries and their reversals cancel out: hidden unless asked for.
+            'corrections' => $request->boolean('corrections'),
         ];
 
         $entries = JournalEntry::query()
             ->with(['entity:id,code,functional_currency', 'lines:id,journal_entry_id,line_no,debit,amount,currency_code'])
             ->withSum('lines as total', 'debit')
+            ->withExists('reversedBy as is_reversed')
             ->when($visible !== null, fn ($q) => $q->whereIn('entity_id', $visible))
+            ->when(! $filters['corrections'], fn ($q) => $q->whereNull('reversal_of_id')->whereDoesntHave('reversedBy'))
             ->when($filters['entity'], fn ($q, $id) => $q->where('entity_id', $id))
             ->when($filters['status'], fn ($q, $s) => $q->where('status', $s))
             ->when($filters['type'], fn ($q, $t) => $q->where('type', $t))
@@ -102,6 +108,8 @@ class TransactionController extends Controller
                 // currency (e.g. 8 400 USD booked as 7 727.69 EUR).
                 'original' => $this->originalAmount($e),
                 'isIntercompany' => $e->group_uuid !== null,
+                'isReversed' => (bool) $e->getAttribute('is_reversed'),
+                'isReversal' => $e->reversal_of_id !== null,
             ]);
 
         return Inertia::render('finance/transactions/index', [
@@ -133,6 +141,7 @@ class TransactionController extends Controller
 
         return Inertia::render('finance/transactions/show', [
             'needsApproval' => $needsApproval,
+            'onchain' => $user->can(Permission::WalletsView->value, $entry->entity_id) ? $this->onchain($entry) : null,
             'entry' => [
                 'id' => $entry->id,
                 'number' => $entry->number,
@@ -180,6 +189,42 @@ class TransactionController extends Controller
                 'attach' => $user->can(Permission::FinancePost->value, $entry->entity_id),
             ],
         ]);
+    }
+
+    /**
+     * The on-chain transfers this entry books, and the wallets it moves that
+     * no transfer is linked to yet (booked by hand, still to be matched).
+     *
+     * @return array{transfers: list<array<string, mixed>>, unmatched: list<string>}
+     */
+    private function onchain(JournalEntry $entry): array
+    {
+        $transfers = WalletTransaction::query()->where('journal_entry_id', $entry->id)
+            ->with(['wallet', 'walletToken.moneyAccount:id,gl_account_id'])->orderBy('occurred_at')->get();
+
+        $linked = $transfers->map(fn (WalletTransaction $tx) => $tx->walletToken->moneyAccount->gl_account_id)->all();
+        $unmatched = WalletToken::query()->with(['moneyAccount:id,name,gl_account_id'])
+            ->whereHas('moneyAccount', fn ($q) => $q->whereIn('gl_account_id', $entry->lines->pluck('gl_account_id')))
+            ->get()
+            ->reject(fn (WalletToken $t) => in_array($t->moneyAccount->gl_account_id, $linked, true))
+            ->map(fn (WalletToken $t) => $t->moneyAccount->name)
+            ->unique()->values()->all();
+
+        return [
+            'transfers' => array_values($transfers->map(fn (WalletTransaction $tx) => [
+                'id' => $tx->id,
+                'wallet' => $tx->wallet->label,
+                'direction' => $tx->direction,
+                'amount' => Money::str(BigDecimal::of($tx->amount)),
+                'currency' => $tx->currency_code,
+                'fee' => $tx->fee_amount !== null ? Money::str(BigDecimal::of((string) $tx->fee_amount)) : null,
+                'feeCurrency' => $tx->fee_currency,
+                'occurredAt' => $tx->occurred_at->toIso8601String(),
+                'hash' => $tx->tx_hash,
+                'explorerUrl' => $tx->wallet->explorerTxUrl($tx->tx_hash),
+            ])->all()),
+            'unmatched' => array_values($unmatched),
+        ];
     }
 
     public function post(Request $request, JournalEntry $entry, EntryChanges $changes): RedirectResponse

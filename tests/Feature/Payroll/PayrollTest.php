@@ -182,10 +182,10 @@ class PayrollTest extends LedgerTestCase
         $usdt = $this->moneyAccount($this->entity, 'USDT', MoneyAccountType::CryptoWallet, 'Treasury');
         $wallet = Wallet::query()->create(['entity_id' => $this->entity->id, 'chain' => 'tron', 'address' => 'TTreasury00000000000000000000000', 'label' => 'Treasury', 'custodian' => 'self', 'sync_from' => '2026-01-01']);
         $token = WalletToken::query()->create(['wallet_id' => $wallet->id, 'token' => 'USDT', 'currency_code' => 'USDT', 'decimals' => 6, 'money_account_id' => $usdt->id]);
-        $tx = WalletTransaction::query()->create(['wallet_id' => $wallet->id, 'wallet_token_id' => $token->id, 'tx_hash' => 'abc', 'log_index' => 0, 'occurred_at' => '2026-12-01 10:00:00', 'direction' => 'out', 'from_address' => $wallet->address, 'to_address' => 'TJaneAddress000000000000000000000', 'amount' => '1100', 'currency_code' => 'USDT']);
+        $tx = WalletTransaction::query()->create(['wallet_id' => $wallet->id, 'wallet_token_id' => $token->id, 'tx_hash' => 'abc', 'log_index' => 0, 'occurred_at' => '2026-11-28 10:00:00', 'direction' => 'out', 'from_address' => $wallet->address, 'to_address' => 'TJaneAddress000000000000000000000', 'amount' => '1100', 'currency_code' => 'USDT']);
         $line = $run->lines()->sole();
 
-        $this->getJson(route('payroll.candidates', [$run, 'money_account_id' => $usdt->id]))->assertOk()->assertJsonPath('0.id', $tx->id)->assertJsonPath('0.knownPayee', true);
+        $this->getJson(route('payroll.candidates', [$run, 'money_account_id' => $usdt->id]))->assertOk()->assertJsonPath('0.id', $tx->id)->assertJsonPath('0.knownPayee', true)->assertJsonPath('0.day', '2026-11-28');
 
         // 1 100 USDT at 0.90 EUR = 990 EUR clears a 1 000 EUR payable: 10 EUR FX gain.
         $this->post(route('payroll.pay', $run), [
@@ -198,6 +198,10 @@ class PayrollTest extends LedgerTestCase
         $this->assertSame('-10.00', $this->balance('7100'));
         $this->assertSame('categorised', $tx->fresh()->status);
         $this->assertSame($run->payments()->sole()->journal_entry_id, $tx->fresh()->journal_entry_id);
+        // Booked on the day the transfer happened, not the day it was entered.
+        $this->assertSame('2026-11-28', $run->payments()->sole()->journalEntry->date->toDateString());
+        $this->get(route('finance.transactions.show', $tx->fresh()->journal_entry_id))
+            ->assertInertia(fn ($p) => $p->where('onchain.transfers.0.id', $tx->id)->where('onchain.unmatched', []));
 
         // Reversing the payment sends the transfer back to the inbox.
         $this->post(route('payroll.payments.reverse', $run->payments()->sole()))->assertSessionHasNoErrors();

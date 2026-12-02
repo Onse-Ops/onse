@@ -567,6 +567,10 @@ final class Payroll
 
             // The transfer is checked first: an overpayment changes the entry.
             $tx = $walletTransactionId !== null ? $this->matchable($account, $walletTransactionId) : null;
+            // A matched transfer is the payment: it happened on the chain's date.
+            if ($tx !== null) {
+                $date = $this->chainDay($tx);
+            }
             $excess = BigDecimal::zero();
             if ($tx !== null) {
                 $sent = BigDecimal::of($tx->amount);
@@ -651,6 +655,9 @@ final class Payroll
             }
 
             $tx = $walletTransactionId !== null ? $this->matchable($account, $walletTransactionId, 'in') : null;
+            if ($tx !== null) {
+                $date = $this->chainDay($tx);
+            }
             $value = $tx !== null ? BigDecimal::of($tx->amount) : $this->support->positiveAmount($amount, 'amount', $currency);
             if ($tx !== null && $amount !== null && $amount !== '' && ! $this->support->positiveAmount($amount, 'amount', $currency)->isEqualTo($value)) {
                 throw new LedgerException(__('The transfer was :amount :currency.', ['amount' => (string) $value->strippedOfTrailingZeros(), 'currency' => $currency]), 'amount');
@@ -788,6 +795,12 @@ final class Payroll
             ->latest('occurred_at')
             ->limit(50)
             ->get();
+    }
+
+    /** The day a transfer happened, in the books' time zone. */
+    private function chainDay(WalletTransaction $tx): CarbonImmutable
+    {
+        return CarbonImmutable::parse($tx->occurred_at)->setTimezone((string) config('app.timezone'))->startOfDay();
     }
 
     private function matchable(MoneyAccount $account, int $id, string $direction = 'out'): WalletTransaction

@@ -1103,6 +1103,8 @@ function InvoiceButton({
 type Candidate = {
     id: number;
     date: string;
+    /** The day it is booked on. */
+    day: string;
     amount: string;
     currency: string;
     to: string;
@@ -1289,8 +1291,15 @@ function PayDialog({
                                 onChange={(e) =>
                                     form.setData('date', e.target.value)
                                 }
+                                // A matched transfer sets the date: the day it happened.
+                                readOnly={!!form.data.wallet_transaction_id}
                                 required
                             />
+                            {!!form.data.wallet_transaction_id && (
+                                <p className="text-xs text-muted-foreground">
+                                    {t('The date of the matched transfer.')}
+                                </p>
+                            )}
                         </Field>
                         <Field id="pay-ref" label={t('Reference')}>
                             <Input
@@ -1453,6 +1462,10 @@ function PayDialog({
                                     const tx = candidates.find(
                                         (c) => String(c.id) === e.target.value,
                                     );
+                                    // The payment is booked on the transfer's day.
+                                    if (tx) {
+                                        form.setData('date', tx.day);
+                                    }
                                     const ticked = Object.entries(
                                         selected,
                                     ).filter(([, v]) => v);
@@ -1680,8 +1693,15 @@ function RefundDialog({
                                 onChange={(e) =>
                                     form.setData('date', e.target.value)
                                 }
+                                // A matched transfer sets the date: the day it happened.
+                                readOnly={!!form.data.wallet_transaction_id}
                                 required
                             />
+                            {!!form.data.wallet_transaction_id && (
+                                <p className="text-xs text-muted-foreground">
+                                    {t('The date of the matched transfer.')}
+                                </p>
+                            )}
                         </Field>
                         <Amount
                             id="refund-amount"
@@ -1710,6 +1730,7 @@ function RefundDialog({
                                         ...d,
                                         wallet_transaction_id: e.target.value,
                                         amount: tx ? tx.amount : d.amount,
+                                        date: tx ? tx.day : d.date,
                                     }));
                                 }}
                             >
