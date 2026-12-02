@@ -7,6 +7,7 @@ use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Ledger\Money;
 use App\Ledger\Reports\CancelledPairs;
+use App\Ledger\Reports\Unbooked;
 use App\Models\BudgetVersion;
 use App\Models\Entity;
 use App\Models\PnlLine;
@@ -35,15 +36,19 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class PnlController extends Controller
 {
-    public function __construct(private readonly PnlReport $report) {}
+    public function __construct(private readonly PnlReport $report, private readonly Unbooked $unbooked) {}
 
     public function index(Request $request): Response
     {
         $q = $this->query($request);
+        /** @var User $user */
+        $user = $request->user();
 
         return Inertia::render('pnl/index', [
             ...$this->filters($request, $q),
             'statement' => $this->report->statement($q['entities'], $q['from'], $q['to'], $q['currency'], $q['consolidated'], $q['budget']),
+            // Not in the figures yet: unmatched wallet/bank movements and drafts.
+            'unbooked' => $this->unbooked->summary($q['entities'], $user->access()->entityIdsWith(Permission::WalletsView), $q['from'], $q['to'], $q['currency'], $q['consolidated']),
         ]);
     }
 
@@ -151,6 +156,9 @@ class PnlController extends Controller
             }
             $writer->addRow(Row::fromValues([]));
             $writer->addRow(Row::fromValues([__('Currency'), $q['currency'], __('Period'), $q['from']->toDateString().' – '.$q['to']->toDateString()]));
+            if (! $matrix) {
+                $this->exportUnbooked($writer, $q, $num, $text);
+            }
             if ($data['rates'] !== []) {
                 $writer->addRow(Row::fromValues([]));
                 $writer->addRow(Row::fromValues([__('Month'), __('Currencies'), __('Rate'), __('Basis')]));
@@ -160,6 +168,29 @@ class PnlController extends Controller
             }
             $writer->close();
         }, $name, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+    }
+
+    /**
+     * The "not in these figures yet" block, as on the page.
+     *
+     * @param  array<string, mixed>  $q
+     */
+    private function exportUnbooked(Writer $writer, array $q, \Closure $num, \Closure $text): void
+    {
+        /** @var User $user */
+        $user = request()->user();
+        $u = $this->unbooked->summary($q['entities'], $user->access()->entityIdsWith(Permission::WalletsView), $q['from'], $q['to'], $q['currency'], $q['consolidated']);
+        if ($u['movements']['in']['count'] + $u['movements']['out']['count'] + $u['drafts']['count'] === 0) {
+            return;
+        }
+        $writer->addRow(Row::fromValues([]));
+        $writer->addRow(new Row([$text(__('Not in these figures yet')), $text(__('Count')), $text(__('Amount'))]));
+        foreach ([[__('Unmatched payments').': '.__('Received'), $u['movements']['in']['count'], $u['movements']['in']['total']],
+            [__('Unmatched payments').': '.__('Paid out'), $u['movements']['out']['count'], $u['movements']['out']['total']],
+            [__('Draft transactions').': '.__('Income'), $u['drafts']['count'], $u['drafts']['income']],
+            [__('Draft transactions').': '.__('Costs'), $u['drafts']['count'], $u['drafts']['costs']]] as [$label, $count, $amount]) {
+            $writer->addRow(new Row([$text($label), Cell::fromValue($count), Cell::fromValue($num($amount))]));
+        }
     }
 
     private static function basisLabel(string $basis, int $days): string

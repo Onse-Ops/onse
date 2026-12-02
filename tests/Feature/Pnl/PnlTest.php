@@ -3,10 +3,13 @@
 namespace Tests\Feature\Pnl;
 
 use App\Enums\JournalType;
+use App\Enums\MoneyAccountType;
 use App\Enums\SystemRole;
 use App\Ledger\ChartOfAccounts;
 use App\Ledger\Ledger;
 use App\Ledger\LineInput;
+use App\Models\BankImport;
+use App\Models\BankImportRow;
 use App\Models\BudgetVersion;
 use App\Models\Engagement;
 use App\Models\Entity;
@@ -14,6 +17,9 @@ use App\Models\GlAccount;
 use App\Models\JournalEntry;
 use App\Models\Person;
 use App\Models\PnlLine;
+use App\Models\Wallet;
+use App\Models\WalletToken;
+use App\Models\WalletTransaction;
 use App\Notifications\BudgetOverrun;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
@@ -214,6 +220,46 @@ class PnlTest extends LedgerTestCase
         $this->assertStringStartsWith('PK', $response->streamedContent()); // a zip (xlsx)
 
         $this->get(route('dashboard'))->assertInertia(fn ($p) => $p->where('pnl.mtd.costs', '42')->has('tasks.payrollDue')->has('cash.byEntity'));
+    }
+
+    public function test_unbooked_payments_and_drafts_are_summed_apart_from_the_figures(): void
+    {
+        $this->rate('USDT', '0.9', '2026-11-10');
+        $usdt = $this->moneyAccount($this->a, 'USDT', MoneyAccountType::CryptoWallet, 'Treasury');
+        $wallet = Wallet::query()->create(['entity_id' => $this->a->id, 'chain' => 'tron', 'address' => 'TTreasury00000000000000000000000', 'label' => 'Treasury', 'custodian' => 'self', 'sync_from' => '2026-01-01']);
+        $token = WalletToken::query()->create(['wallet_id' => $wallet->id, 'token' => 'USDT', 'currency_code' => 'USDT', 'decimals' => 6, 'money_account_id' => $usdt->id]);
+        $tx = fn (string $hash, string $direction, string $amount, string $at) => WalletTransaction::query()->create(['wallet_id' => $wallet->id, 'wallet_token_id' => $token->id, 'tx_hash' => $hash, 'log_index' => 0, 'occurred_at' => $at, 'direction' => $direction, 'from_address' => 'TFrom', 'to_address' => 'TTo', 'amount' => $amount, 'currency_code' => 'USDT']);
+        $tx('out', 'out', '100', '2026-11-12 10:00:00');
+        $tx('in', 'in', '50', '2026-11-13 10:00:00');
+        $tx('dust', 'in', '0.001', '2026-11-14 10:00:00');
+        $tx('october', 'out', '999', '2026-10-30 10:00:00');
+        $tx('done', 'out', '777', '2026-11-15 10:00:00')->forceFill(['status' => WalletTransaction::CATEGORISED])->save();
+
+        $bank = $this->moneyAccount($this->a, 'EUR', name: 'Bank');
+        $import = BankImport::query()->create(['money_account_id' => $bank->id, 'file_name' => 'nov.csv', 'mapping' => [], 'rows_count' => 1, 'duplicates_count' => 0]);
+        BankImportRow::query()->create(['bank_import_id' => $import->id, 'money_account_id' => $bank->id, 'date' => '2026-11-05', 'amount' => '-30']);
+
+        $ledger = app(Ledger::class);
+        $one = BigDecimal::one();
+        $ledger->createDraft($this->a, CarbonImmutable::parse('2026-11-20'), 'Card', JournalType::Manual, [
+            new LineInput($this->account($this->a, '6400'), true, 'EUR', BigDecimal::of('40'), $one),
+            new LineInput($bank->glAccount, false, 'EUR', BigDecimal::of('40'), $one),
+        ], null);
+
+        $this->get(route('pnl.index', ['entity' => $this->a->id, 'year' => 2026, 'month' => 11]))->assertOk()->assertInertia(fn ($p) => $p
+            ->where('unbooked.movements.out.count', 2)
+            ->where('unbooked.movements.out.wallet', 1)
+            ->where('unbooked.movements.out.bank', 1)
+            ->where('unbooked.movements.out.total', '120')
+            ->where('unbooked.movements.in.count', 1)
+            ->where('unbooked.movements.in.total', '45')
+            ->where('unbooked.net', '-75')
+            ->where('unbooked.drafts.count', 1)
+            ->where('unbooked.drafts.costs', '40')
+            ->where('unbooked.drafts.result', '-40')
+            // The figures themselves are untouched.
+            ->where('statement.rows', fn ($rows) => collect($rows)->every(fn ($r) => BigDecimal::of($r['actual'])->isZero())));
+        $this->get(route('pnl.export', ['entity' => $this->a->id, 'year' => 2026, 'month' => 11]))->assertOk();
     }
 
     public function test_structure_is_edited_by_settings_managers_only(): void

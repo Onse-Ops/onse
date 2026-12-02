@@ -1,6 +1,7 @@
 import { Money } from '@/components/money';
 import { Head, Link } from '@inertiajs/react';
 import { RatesUsed, type RateUsed } from '@/components/pnl/rates-used';
+import { Unbooked, type UnbookedSummary } from '@/components/pnl/unbooked';
 import { AlertTriangle } from 'lucide-react';
 import { PageHeader } from '@/components/admin/page-header';
 import {
@@ -44,9 +45,14 @@ type Props = PnlFilterProps & {
         rates: RateUsed[];
         unmappedAccounts: number;
     };
+    unbooked: UnbookedSummary;
 };
 
-export default function PnlIndex({ statement, ...filterProps }: Props) {
+export default function PnlIndex({
+    statement,
+    unbooked,
+    ...filterProps
+}: Props) {
     const { t, locale } = useTrans();
     const { filters } = filterProps;
     const hasBudget = statement.rows.some((r) => r.budget !== null);
@@ -225,6 +231,7 @@ export default function PnlIndex({ statement, ...filterProps }: Props) {
                     )}
                 </p>
                 <RatesUsed rates={statement.rates} />
+                <Unbooked summary={unbooked} currency={statement.currency} />
             </div>
         </>
     );
