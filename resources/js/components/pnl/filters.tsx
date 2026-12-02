@@ -1,6 +1,12 @@
 import { router } from '@inertiajs/react';
-import { Download } from 'lucide-react';
+import { ChevronDown, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { NativeSelect } from '@/components/ui/native-select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useTrans } from '@/hooks/use-trans';
@@ -144,15 +150,38 @@ export function PnlFilterBar({
                 </NativeSelect>
             )}
             {exportUrl && (
-                <Button variant="outline" size="sm" asChild>
-                    <a href={exportUrl}>
-                        <Download />
-                        {t('Excel')}
-                    </a>
-                </Button>
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button variant="outline" size="sm">
+                            <Download />
+                            {t('Download')}
+                            <ChevronDown />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                        {(
+                            [
+                                ['xlsx', t('Excel')],
+                                ['csv', t('CSV')],
+                                ['pdf', t('PDF')],
+                            ] as const
+                        ).map(([format, label]) => (
+                            <DropdownMenuItem key={format} asChild>
+                                <a href={withFormat(exportUrl, format)}>
+                                    {label}
+                                </a>
+                            </DropdownMenuItem>
+                        ))}
+                    </DropdownMenuContent>
+                </DropdownMenu>
             )}
         </div>
     );
+}
+
+/** The export link for one file format. */
+function withFormat(url: string, format: 'xlsx' | 'csv' | 'pdf'): string {
+    return `${url}${url.includes('?') ? '&' : '?'}format=${format}`;
 }
 
 /** Query string for links that keep the current filters. */

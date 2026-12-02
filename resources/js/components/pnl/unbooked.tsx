@@ -25,6 +25,7 @@ export type UnbookedSummary = {
     };
     net: string;
     missingRates: string[];
+    rates: unknown[];
 };
 
 /**

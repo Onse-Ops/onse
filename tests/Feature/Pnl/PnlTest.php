@@ -259,7 +259,14 @@ class PnlTest extends LedgerTestCase
             ->where('unbooked.drafts.result', '-40')
             // The figures themselves are untouched.
             ->where('statement.rows', fn ($rows) => collect($rows)->every(fn ($r) => BigDecimal::of($r['actual'])->isZero())));
-        $this->get(route('pnl.export', ['entity' => $this->a->id, 'year' => 2026, 'month' => 11]))->assertOk();
+        $query = ['entity' => $this->a->id, 'year' => 2026, 'month' => 11];
+        $this->get(route('pnl.export', $query))->assertOk();
+        $csv = $this->get(route('pnl.export', [...$query, 'format' => 'csv']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('"Unmatched payments: Paid out",2,120', $csv);
+        $this->assertStringContainsString('"Draft transactions: Effect on the result",,-40', $csv);
+        $pdf = $this->get(route('pnl.export', [...$query, 'format' => 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', (string) $pdf->getContent());
+        $this->get(route('pnl.export', ['view' => 'matrix', 'year' => 2026, 'month' => 11, 'format' => 'pdf']))->assertOk();
     }
 
     public function test_structure_is_edited_by_settings_managers_only(): void

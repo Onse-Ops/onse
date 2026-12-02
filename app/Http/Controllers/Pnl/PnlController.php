@@ -14,9 +14,12 @@ use App\Models\PnlLine;
 use App\Models\User;
 use App\Pnl\PnlReport;
 use App\Support\CurrentEntity;
+use App\Support\Pdf\SafePdf;
 use App\Support\Settings;
+use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -25,6 +28,7 @@ use Inertia\Response;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
+use OpenSpout\Writer\CSV\Writer as CsvWriter;
 use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -44,11 +48,15 @@ class PnlController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        $statement = $this->report->statement($q['entities'], $q['from'], $q['to'], $q['currency'], $q['consolidated'], $q['budget']);
+        // Not in the figures yet: unmatched wallet/bank movements and drafts.
+        $unbooked = $this->unbooked->summary($q['entities'], $user->access()->entityIdsWith(Permission::WalletsView), $q['from'], $q['to'], $q['currency'], $q['consolidated']);
+        $statement['rates'] = self::mergeRates($statement['rates'], $unbooked['rates']);
+
         return Inertia::render('pnl/index', [
             ...$this->filters($request, $q),
-            'statement' => $this->report->statement($q['entities'], $q['from'], $q['to'], $q['currency'], $q['consolidated'], $q['budget']),
-            // Not in the figures yet: unmatched wallet/bank movements and drafts.
-            'unbooked' => $this->unbooked->summary($q['entities'], $user->access()->entityIdsWith(Permission::WalletsView), $q['from'], $q['to'], $q['currency'], $q['consolidated']),
+            'statement' => $statement,
+            'unbooked' => $unbooked,
         ]);
     }
 
@@ -128,69 +136,149 @@ class PnlController extends Controller
         ]);
     }
 
-    public function export(Request $request): StreamedResponse
+    /**
+     * Download what the page shows — statement or matrix, what is not in the
+     * figures yet, the rates used — as Excel, CSV or PDF.
+     */
+    public function export(Request $request): StreamedResponse|HttpResponse
     {
         $matrix = $request->query('view') === 'matrix';
+        $format = match ($request->query('format')) {
+            'csv' => 'csv',
+            'pdf' => 'pdf',
+            default => 'xlsx',
+        };
         $q = $this->query($request, forceConsolidated: $matrix);
-        $name = 'pnl-'.($q['consolidated'] ? 'holding' : $q['entities']->first()?->code).'-'.$q['from']->format('Y-m').'-'.$q['to']->format('Y-m').'.xlsx';
+        /** @var User $user */
+        $user = $request->user();
+        $name = 'pnl-'.($q['consolidated'] ? 'holding' : $q['entities']->first()?->code).'-'.$q['from']->format('Y-m').'-'.$q['to']->format('Y-m').'.'.$format;
 
-        return response()->streamDownload(function () use ($q, $matrix) {
-            $writer = new Writer;
+        $data = $matrix
+            ? $this->report->matrix($q['entities'], $q['from'], $q['to'], $q['currency'])
+            : $this->report->statement($q['entities'], $q['from'], $q['to'], $q['currency'], $q['consolidated'], $q['budget']);
+        $unbooked = $this->unbooked->summary($q['entities'], $user->access()->entityIdsWith(Permission::WalletsView), $q['from'], $q['to'], $q['currency'], $q['consolidated']);
+        $data['rates'] = self::mergeRates($data['rates'], $unbooked['rates']);
+
+        if ($format === 'pdf') {
+            $pdf = SafePdf::view('pnl.report', [
+                'matrix' => $matrix,
+                'data' => $data,
+                'unbooked' => $unbooked,
+                'consolidated' => $q['consolidated'],
+                'entities' => $q['entities'],
+                'from' => $q['from'],
+                'to' => $q['to'],
+                'basis' => fn (array $r) => self::basisLabel($r['basis'], $r['days']),
+            ])->setPaper('a4', $matrix ? 'landscape' : 'portrait')->output();
+
+            return response($pdf, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff']);
+        }
+
+        $rows = $this->exportRows($matrix, $data, $unbooked, $q);
+
+        return response()->streamDownload(function () use ($rows, $format) {
+            $writer = $format === 'csv' ? new CsvWriter : new Writer;
             $writer->openToFile('php://output');
-            $num = fn (?string $v) => $v === null ? '' : (float) $v; // spreadsheet cells only
-            // Names are always text: "=…" must never become a formula.
-            $text = fn (string $v) => new StringCell($v, null);
-
-            if ($matrix) {
-                $data = $this->report->matrix($q['entities'], $q['from'], $q['to'], $q['currency']);
-                $writer->addRow(new Row([$text(__('P&L line')), ...array_map(fn ($c) => $text($c['label']), $data['columns'])]));
-                foreach ($data['rows'] as $row) {
-                    $writer->addRow(new Row([$text($row['name']), ...array_map(fn ($v) => Cell::fromValue($num($v)), $row['values'])]));
-                }
-            } else {
-                $data = $this->report->statement($q['entities'], $q['from'], $q['to'], $q['currency'], $q['consolidated'], $q['budget']);
-                $writer->addRow(Row::fromValues([__('P&L line'), __('Actual'), __('Budget'), __('Variance'), __('Variance %'), __('Prior year')]));
-                foreach ($data['rows'] as $row) {
-                    $writer->addRow(new Row([$text($row['name']), ...array_map(fn ($v) => Cell::fromValue($num($v)), [$row['actual'], $row['budget'], $row['variance'], $row['variancePct'], $row['prior']])]));
-                }
-            }
-            $writer->addRow(Row::fromValues([]));
-            $writer->addRow(Row::fromValues([__('Currency'), $q['currency'], __('Period'), $q['from']->toDateString().' – '.$q['to']->toDateString()]));
-            if (! $matrix) {
-                $this->exportUnbooked($writer, $q, $num, $text);
-            }
-            if ($data['rates'] !== []) {
-                $writer->addRow(Row::fromValues([]));
-                $writer->addRow(Row::fromValues([__('Month'), __('Currencies'), __('Rate'), __('Basis')]));
-                foreach ($data['rates'] as $r) {
-                    $writer->addRow(new Row([$text($r['month']), $text($r['from'].'/'.$r['to']), Cell::fromValue($num($r['rate'])), $text(self::basisLabel($r['basis'], $r['days']))]));
-                }
+            foreach ($rows as $cells) {
+                $writer->addRow(new Row(array_map(fn ($v) => self::cell($v, $format === 'csv'), $cells)));
             }
             $writer->close();
-        }, $name, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+        }, $name, ['Content-Type' => $format === 'csv' ? 'text/csv; charset=UTF-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
     }
 
     /**
-     * The "not in these figures yet" block, as on the page.
+     * The export as rows: text is a string, figures a BigDecimal or int.
      *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $unbooked
      * @param  array<string, mixed>  $q
+     * @return list<list<string|BigDecimal|int|null>>
      */
-    private function exportUnbooked(Writer $writer, array $q, \Closure $num, \Closure $text): void
+    private function exportRows(bool $matrix, array $data, array $unbooked, array $q): array
     {
-        /** @var User $user */
-        $user = request()->user();
-        $u = $this->unbooked->summary($q['entities'], $user->access()->entityIdsWith(Permission::WalletsView), $q['from'], $q['to'], $q['currency'], $q['consolidated']);
-        if ($u['movements']['in']['count'] + $u['movements']['out']['count'] + $u['drafts']['count'] === 0) {
-            return;
+        $dec = fn (mixed $v): ?BigDecimal => $v === null ? null : Money::of((string) $v);
+        $out = [];
+        if ($matrix) {
+            $head = [__('P&L line')];
+            foreach ($data['columns'] as $c) {
+                $head[] = (string) $c['label'];
+            }
+            $out[] = $head;
+            foreach ($data['rows'] as $row) {
+                $cells = [(string) $row['name']];
+                foreach ($row['values'] as $v) {
+                    $cells[] = $dec($v);
+                }
+                $out[] = $cells;
+            }
+        } else {
+            $out[] = [__('P&L line'), __('Actual'), __('Budget'), __('Variance'), __('Variance %'), __('Prior year')];
+            foreach ($data['rows'] as $row) {
+                $out[] = [(string) $row['name'], $dec($row['actual']), $dec($row['budget']), $dec($row['variance']), $dec($row['variancePct']), $dec($row['prior'])];
+            }
         }
-        $writer->addRow(Row::fromValues([]));
-        $writer->addRow(new Row([$text(__('Not in these figures yet')), $text(__('Count')), $text(__('Amount'))]));
-        foreach ([[__('Unmatched payments').': '.__('Received'), $u['movements']['in']['count'], $u['movements']['in']['total']],
-            [__('Unmatched payments').': '.__('Paid out'), $u['movements']['out']['count'], $u['movements']['out']['total']],
-            [__('Draft transactions').': '.__('Income'), $u['drafts']['count'], $u['drafts']['income']],
-            [__('Draft transactions').': '.__('Costs'), $u['drafts']['count'], $u['drafts']['costs']]] as [$label, $count, $amount]) {
-            $writer->addRow(new Row([$text($label), Cell::fromValue($count), Cell::fromValue($num($amount))]));
+        $out[] = [];
+        $out[] = [__('Currency'), (string) $q['currency'], __('Period'), $q['from']->toDateString().' – '.$q['to']->toDateString()];
+        $out[] = [__('Costs are shown as positive numbers; subtotals are the result. Consolidated figures leave out intercompany revenue and costs.')];
+
+        $in = $unbooked['movements']['in'];
+        $paid = $unbooked['movements']['out'];
+        $drafts = $unbooked['drafts'];
+        if ($in['count'] + $paid['count'] + $drafts['count'] > 0) {
+            $out[] = [];
+            $out[] = [__('Not in these figures yet'), __('Count'), __('Amount')];
+            $out[] = [__('Unmatched payments').': '.__('Received'), $in['count'], $dec($in['total'])];
+            $out[] = [__('Unmatched payments').': '.__('Paid out'), $paid['count'], $dec($paid['total'])];
+            $out[] = [__('Unmatched payments').': '.__('Net'), null, $dec($unbooked['net'])];
+            $out[] = [__('Draft transactions').': '.__('Income'), $drafts['count'], $dec($drafts['income'])];
+            $out[] = [__('Draft transactions').': '.__('Costs'), $drafts['count'], $dec($drafts['costs'])];
+            $out[] = [__('Draft transactions').': '.__('Effect on the result'), null, $dec($drafts['result'])];
         }
+
+        $missing = array_values(array_unique([...$data['missingRates'], ...$unbooked['missingRates']]));
+        if ($missing !== []) {
+            $out[] = [];
+            $out[] = [__('Missing exchange rates (left out): :rates', ['rates' => implode(', ', $missing)])];
+        }
+        if ($data['rates'] !== []) {
+            $out[] = [];
+            $out[] = [__('Month'), __('Currencies'), __('Rate'), __('Basis')];
+            foreach ($data['rates'] as $r) {
+                $out[] = [(string) $r['month'], $r['from'].'/'.$r['to'], $dec($r['rate']), self::basisLabel($r['basis'], $r['days'])];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Text stays text ("=…" never becomes a formula); figures are numbers, exact in CSV. */
+    private static function cell(string|BigDecimal|int|null $value, bool $csv): Cell
+    {
+        return match (true) {
+            $value === null => new StringCell('', null),
+            is_int($value) => Cell::fromValue($value),
+            $value instanceof BigDecimal => $csv ? new StringCell(Money::str($value), null) : Cell::fromValue($value->toFloat()),
+            $csv && preg_match('/^[=+\-@\t\r]/', $value) === 1 => new StringCell("'".$value, null),
+            default => new StringCell($value, null),
+        };
+    }
+
+    /**
+     * Every rate a page converted with, once, by month then pair.
+     *
+     * @param  list<array{from: string, to: string, month: string, rate: string, basis: string, days: int}>  $a
+     * @param  list<array{from: string, to: string, month: string, rate: string, basis: string, days: int}>  $b
+     * @return list<array{from: string, to: string, month: string, rate: string, basis: string, days: int}>
+     */
+    private static function mergeRates(array $a, array $b): array
+    {
+        $all = [];
+        foreach ([...$a, ...$b] as $r) {
+            $all["{$r['month']} {$r['from']}>{$r['to']}"] ??= $r;
+        }
+        ksort($all);
+
+        return array_values($all);
     }
 
     private static function basisLabel(string $basis, int $days): string

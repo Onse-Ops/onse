@@ -28,7 +28,7 @@ final class Unbooked
     /**
      * @param  Collection<int, Entity>  $entities  entities of the report
      * @param  list<int>|null  $walletEntityIds  of those, where wallets may be seen (null = all)
-     * @return array{movements: array{in: array<string, mixed>, out: array<string, mixed>}, net: string, drafts: array<string, mixed>, missingRates: list<string>}
+     * @return array{movements: array{in: array<string, mixed>, out: array<string, mixed>}, net: string, drafts: array<string, mixed>, missingRates: list<string>, rates: list<array{from: string, to: string, month: string, rate: string, basis: string, days: int}>}
      */
     public function summary(Collection $entities, ?array $walletEntityIds, CarbonImmutable $from, CarbonImmutable $to, string $currency, bool $consolidate): array
     {
@@ -71,6 +71,7 @@ final class Unbooked
             'net' => Money::str($in->total->minus($out->total)),
             'drafts' => $this->drafts($ids, $from, $to, $currency, $consolidate, $missing),
             'missingRates' => array_values(array_unique($missing)),
+            'rates' => $this->report->ratesUsed(),
         ];
     }
 
