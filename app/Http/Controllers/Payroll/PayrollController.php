@@ -71,7 +71,7 @@ class PayrollController extends Controller
                 'combined' => $this->combined($r),
                 'progress' => $this->progress($r),
             ]),
-            'entities' => Entity::query()->accessibleBy($user, Permission::PayrollPrepare)->where('status', '!=', 'liquidated')->orderBy('code')->get(['id', 'code', 'name']),
+            'entities' => Entity::query()->accessibleBy($user, Permission::PayrollPrepare)->selectable()->orderBy('code')->get(['id', 'code', 'name']),
             'defaults' => ['entityId' => CurrentEntity::id($request), 'month' => now()->format('Y-m')],
         ]);
     }

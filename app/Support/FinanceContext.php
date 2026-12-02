@@ -52,14 +52,15 @@ final class FinanceContext
     }
 
     /**
-     * Everything the transaction forms need, for the entities the user can
-     * post in.
+     * Everything the transaction forms need, for the active entities the
+     * user can post in (plus $keep: the entities a record being edited uses).
      *
+     * @param  iterable<int>  $keep
      * @return array<string, mixed>
      */
-    public static function formOptions(User $user): array
+    public static function formOptions(User $user, iterable $keep = []): array
     {
-        $entities = self::entities($user, Permission::FinancePost);
+        $entities = Entity::query()->accessibleBy($user, Permission::FinancePost)->selectable($keep)->orderBy('code')->get();
         $ids = $entities->map(fn (Entity $e) => $e->id)->values();
 
         $accounts = GlAccount::query()->whereIn('entity_id', $ids)->where('is_postable', true)->where('is_active', true)

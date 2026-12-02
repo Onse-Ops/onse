@@ -68,7 +68,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Holding: every action authorises per entity (view anywhere / manage per entity).
     Route::get('structure', StructureController::class)->name('holding.structure');
-    Route::resource('entities', EntityController::class)->except(['destroy'])->names('holding.entities');
+    Route::resource('entities', EntityController::class)->names('holding.entities');
     Route::prefix('entities/{entity}')->name('holding.entities.')->group(function () {
         Route::get('logo', [EntityController::class, 'logo'])->name('logo');
         Route::post('logo', [EntityController::class, 'updateLogo'])->name('logo.update');

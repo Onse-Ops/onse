@@ -198,7 +198,7 @@ class AgreementController extends Controller
                 'signers' => $agreement->signers->map(fn (AgreementSigner $s) => ['role' => $s->role, 'person_id' => $s->person_id, 'name' => $s->name, 'email' => $s->email])->values(),
             ],
             'person' => ['id' => $agreement->person->id, 'name' => $agreement->person->displayName(), 'email' => $agreement->person->email],
-            ...$this->formOptions($user, $agreement->person),
+            ...$this->formOptions($user, $agreement->person, $agreement->entity_id),
         ]);
     }
 
@@ -549,9 +549,9 @@ class AgreementController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function formOptions(User $user, ?Person $person): array
+    private function formOptions(User $user, ?Person $person, ?int $keep = null): array
     {
-        $entities = Entity::query()->accessibleBy($user, Permission::AgreementsManage)->orderBy('code')->get(['id', 'code', 'name']);
+        $entities = Entity::query()->accessibleBy($user, Permission::AgreementsManage)->selectable($keep)->orderBy('code')->get(['id', 'code', 'name']);
 
         return [
             'entities' => $entities,
