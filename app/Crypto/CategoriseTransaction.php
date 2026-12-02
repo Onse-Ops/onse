@@ -3,9 +3,11 @@
 namespace App\Crypto;
 
 use App\Enums\AccountType;
+use App\Enums\JournalStatus;
 use App\Enums\JournalType;
 use App\Ledger\Approvals;
 use App\Ledger\ChartOfAccounts;
+use App\Ledger\EntryChanges;
 use App\Ledger\Ledger;
 use App\Ledger\LedgerException;
 use App\Ledger\LineInput;
@@ -69,6 +71,16 @@ final class CategoriseTransaction
             }
 
             if ($action === 'link') {
+                // A draft that books this transfer is posted as it is linked.
+                $draft = JournalEntry::query()->whereKey((int) ($input['journal_entry_id'] ?? 0))
+                    ->where('entity_id', $tx->wallet->entity_id)->where('status', JournalStatus::Draft)->first();
+                if ($draft !== null) {
+                    if ($user === null) {
+                        throw new LedgerException(__('Choose a posted, not reversed entry of this entity.'), 'journal_entry_id');
+                    }
+                    $this->checkMoves($tx, $draft);
+                    app(EntryChanges::class)->post($draft, $user);
+                }
                 $entry = $this->linkable($tx, (int) ($input['journal_entry_id'] ?? 0), false);
                 $this->resolve(collect([$tx]), WalletTransaction::CATEGORISED, $entry, $user, $rule);
 
@@ -403,22 +415,52 @@ final class CategoriseTransaction
     }
 
     /**
-     * An entry this item may point at: posted, not reversed, of this entity,
-     * moving the same amount through this wallet in the same direction, and
-     * not already claimed by another item of this wallet.
+     * Entries the user may link this transfer to (the inbox picker): of the
+     * wallet's entity, posted or draft, not reversed, not payroll, moving
+     * exactly this amount through this wallet and not claimed by another of
+     * its transfers. Closest dates first.
+     *
+     * @return Collection<int, JournalEntry>
      */
-    private function linkable(WalletTransaction $tx, int $entryId, bool $forPayroll): JournalEntry
+    public function linkCandidates(WalletTransaction $tx, int $limit = 50): Collection
     {
-        $entry = JournalEntry::query()->whereKey($entryId)->where('entity_id', $tx->wallet->entity_id)->lockForUpdate()->first();
-
-        if ($entry === null || ! $entry->isPosted() || $entry->reversal_of_id !== null || $entry->reversedBy()->exists()) {
-            throw new LedgerException(__('Choose a posted, not reversed entry of this entity.'), 'journal_entry_id');
-        }
-        if (! $forPayroll && ($entry->meta['source'] ?? null) === 'payroll') {
-            throw new LedgerException(__('This is a payroll payment. Match the transfer in the payroll run instead.'), 'journal_entry_id');
-        }
+        $tx->loadMissing(['wallet', 'walletToken.moneyAccount']);
         $glId = $tx->walletToken->moneyAccount->gl_account_id;
-        $lines = $entry->lines()->where('gl_account_id', $glId)->get();
+        $day = $tx->occurred_at->setTimezone(config('app.timezone'))->startOfDay();
+
+        return JournalEntry::query()
+            ->where('entity_id', $tx->wallet->entity_id)
+            ->whereNull('reversal_of_id')->whereDoesntHave('reversedBy')
+            ->where(fn ($q) => $q->whereNull('meta->source')->orWhere('meta->source', '!=', 'payroll'))
+            ->whereHas('lines', fn ($q) => $q->where('gl_account_id', $glId))
+            ->whereDoesntHave('walletTransactions', fn ($q) => $q->whereKeyNot($tx->id)
+                ->whereHas('walletToken', fn ($t) => $t->where('money_account_id', $tx->walletToken->money_account_id)))
+            ->with('lines')
+            ->get()
+            ->filter(fn (JournalEntry $e) => $this->moves($tx, $e))
+            ->sortBy(fn (JournalEntry $e) => [abs($e->date->diffInDays($day)), -$e->id])
+            ->take($limit)
+            ->values();
+    }
+
+    /** Does the entry move exactly this transfer's amount through its wallet? */
+    private function moves(WalletTransaction $tx, JournalEntry $entry): bool
+    {
+        try {
+            $this->checkMoves($tx, $entry);
+
+            return true;
+        } catch (LedgerException) {
+            return false;
+        }
+    }
+
+    private function checkMoves(WalletTransaction $tx, JournalEntry $entry): void
+    {
+        $glId = $tx->walletToken->moneyAccount->gl_account_id;
+        $lines = $entry->relationLoaded('lines')
+            ? $entry->lines->where('gl_account_id', $glId)
+            : $entry->lines()->where('gl_account_id', $glId)->get();
         if ($lines->isEmpty()) {
             throw new LedgerException(__('That entry does not touch this wallet.'), 'journal_entry_id');
         }
@@ -435,6 +477,24 @@ final class CategoriseTransaction
                 'currency' => $tx->currency_code,
             ]), 'journal_entry_id');
         }
+    }
+
+    /**
+     * An entry this item may point at: posted, not reversed, of this entity,
+     * moving the same amount through this wallet in the same direction, and
+     * not already claimed by another item of this wallet.
+     */
+    private function linkable(WalletTransaction $tx, int $entryId, bool $forPayroll): JournalEntry
+    {
+        $entry = JournalEntry::query()->whereKey($entryId)->where('entity_id', $tx->wallet->entity_id)->lockForUpdate()->first();
+
+        if ($entry === null || ! $entry->isPosted() || $entry->reversal_of_id !== null || $entry->reversedBy()->exists()) {
+            throw new LedgerException(__('Choose a posted, not reversed entry of this entity.'), 'journal_entry_id');
+        }
+        if (! $forPayroll && ($entry->meta['source'] ?? null) === 'payroll') {
+            throw new LedgerException(__('This is a payroll payment. Match the transfer in the payroll run instead.'), 'journal_entry_id');
+        }
+        $this->checkMoves($tx, $entry);
 
         $taken = WalletTransaction::query()->where('journal_entry_id', $entry->id)->whereKeyNot($tx->id)
             ->whereHas('walletToken', fn ($q) => $q->where('money_account_id', $tx->walletToken->money_account_id))->exists();

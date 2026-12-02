@@ -8,7 +8,7 @@ import {
     ExternalLink,
     RotateCcw,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
@@ -40,6 +40,7 @@ import {
 import { useTrans } from '@/hooks/use-trans';
 import { shortAddress } from '@/lib/crypto';
 import { formatDateTime } from '@/lib/format';
+import { formatDate } from '@/lib/intl';
 import { formatAmount } from '@/lib/money';
 import transactions from '@/routes/finance/transactions';
 import wallets from '@/routes/finance/wallets';
@@ -504,6 +505,15 @@ export default function WalletInbox({
     );
 }
 
+type LinkCandidate = {
+    id: number;
+    number: string | null;
+    date: string;
+    description: string;
+    type: string;
+    draft: boolean;
+};
+
 type Action =
     | 'expense'
     | 'income'
@@ -514,7 +524,7 @@ type Action =
     | 'ignore';
 
 function CategoriseDialog({ item, options }: { item: Item; options: Options }) {
-    const { t } = useTrans();
+    const { t, locale } = useTrans();
     const [open, setOpen] = useState(false);
     const selfOrFee = item.feeOnly || item.direction === 'self';
     const defaultAction: Action =
@@ -536,6 +546,21 @@ function CategoriseDialog({ item, options }: { item: Item; options: Options }) {
         post: true,
     });
     const errors = form.errors as Record<string, string | undefined>;
+
+    // "Already booked": entries that move exactly this transfer, closest first.
+    const [linkable, setLinkable] = useState<LinkCandidate[] | null>(null);
+    const linking = open && form.data.action === 'link';
+    useEffect(() => {
+        if (!linking || linkable !== null) {
+            return;
+        }
+        fetch(wallets.inbox.linkCandidates.url(item.id), {
+            headers: { Accept: 'application/json' },
+        })
+            .then((r) => (r.ok ? r.json() : []))
+            .then(setLinkable)
+            .catch(() => setLinkable([]));
+    }, [linking, linkable, item.id]);
 
     const actions: { value: Action; label: string; show: boolean }[] = [
         {
@@ -760,24 +785,44 @@ function CategoriseDialog({ item, options }: { item: Item; options: Options }) {
                     {form.data.action === 'link' && (
                         <div className="grid gap-2">
                             <Label htmlFor={`je-${item.id}`}>
-                                {t('Journal entry ID')}
+                                {t('Entry')}
                             </Label>
-                            <Input
+                            <Combobox
                                 id={`je-${item.id}`}
-                                inputMode="numeric"
                                 value={form.data.journal_entry_id}
-                                onChange={(e) =>
-                                    form.setData(
-                                        'journal_entry_id',
-                                        e.target.value,
-                                    )
+                                onChange={(v) =>
+                                    form.setData('journal_entry_id', v)
                                 }
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                {t(
-                                    'The number in the address bar of the entry, e.g. 42 for /finance/transactions/42.',
+                                disabled={linkable === null}
+                                placeholder={
+                                    linkable === null
+                                        ? t('Loading…')
+                                        : t('Choose an entry')
+                                }
+                                searchPlaceholder={t(
+                                    'Search number, description or date',
                                 )}
-                            </p>
+                                options={(linkable ?? []).map((c) => ({
+                                    value: String(c.id),
+                                    label: `${formatDate(c.date, locale)} · ${c.description}`,
+                                    hint: c.draft
+                                        ? t('Draft')
+                                        : (c.number ?? undefined),
+                                }))}
+                            />
+                            {linkable !== null && linkable.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">
+                                    {t(
+                                        'No entry moves exactly this amount through this wallet. Record it here instead, or fix the entry first.',
+                                    )}
+                                </p>
+                            ) : (
+                                <p className="text-xs text-muted-foreground">
+                                    {t(
+                                        'Only entries that move exactly this amount through this wallet. A draft is posted when you link it.',
+                                    )}
+                                </p>
+                            )}
                             <InputError message={errors.journal_entry_id} />
                         </div>
                     )}

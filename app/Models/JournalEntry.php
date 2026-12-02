@@ -53,6 +53,12 @@ class JournalEntry extends Model
         return $this->belongsTo(Entity::class);
     }
 
+    /** @return HasMany<WalletTransaction, $this> */
+    public function walletTransactions(): HasMany
+    {
+        return $this->hasMany(WalletTransaction::class);
+    }
+
     /** @return HasMany<JournalLine, $this> */
     public function lines(): HasMany
     {

@@ -1,6 +1,9 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
+import { Trash2 } from 'lucide-react';
+import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
+import { action as act } from '@/lib/action';
 import { RateField } from '@/components/finance/rate-field';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -34,6 +37,9 @@ type Props = {
         personId: number | null;
         notes: string | null;
         currencyEditable: boolean;
+        /** Types it may still switch to (just its own once used). */
+        types: string[];
+        deletable: boolean;
     } | null;
     defaults: { entityId: number | null };
     entities: {
@@ -148,17 +154,26 @@ export default function MoneyAccountForm({
                             <NativeSelect
                                 id="type"
                                 value={form.data.type}
-                                disabled={locked}
+                                disabled={
+                                    locked && (account?.types.length ?? 0) < 2
+                                }
                                 onChange={(e) =>
                                     form.setData('type', e.target.value)
                                 }
                             >
-                                {types.map((ty) => (
-                                    <option key={ty.value} value={ty.value}>
-                                        {ty.label}
-                                    </option>
-                                ))}
+                                {types
+                                    .filter(
+                                        (ty) =>
+                                            !account ||
+                                            account.types.includes(ty.value),
+                                    )
+                                    .map((ty) => (
+                                        <option key={ty.value} value={ty.value}>
+                                            {ty.label}
+                                        </option>
+                                    ))}
                             </NativeSelect>
+                            <InputError message={errors.type} />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="currency_code">
@@ -245,9 +260,9 @@ export default function MoneyAccountForm({
                         </div>
                         {locked && (
                             <p className="text-xs text-muted-foreground sm:col-span-2">
-                                {account?.currencyEditable
+                                {account?.deletable
                                     ? t(
-                                          'Entity and type cannot change once an account exists. The currency can, until something is booked to it.',
+                                          'Nothing is booked to this account yet, so its type and currency can still change, or it can be deleted.',
                                       )
                                     : t(
                                           'Entity, type and currency cannot change once an account is used. To use another currency, archive it and open a new account.',
@@ -326,6 +341,26 @@ export default function MoneyAccountForm({
                     <Button variant="ghost" asChild>
                         <Link href={moneyAccounts.index()}>{t('Cancel')}</Link>
                     </Button>
+                    {account?.deletable && (
+                        <div className="ml-auto">
+                            <ConfirmButton
+                                variant="ghost"
+                                title={t('Delete this account?')}
+                                description={t(
+                                    'Nothing is booked to it, so it is removed for good, with its account in the chart.',
+                                )}
+                                confirmLabel={t('Delete')}
+                                onConfirm={() =>
+                                    act.delete(
+                                        moneyAccounts.destroy.url(account.id),
+                                    )
+                                }
+                            >
+                                <Trash2 />
+                                {t('Delete')}
+                            </ConfirmButton>
+                        </div>
+                    )}
                 </div>
             </form>
         </>

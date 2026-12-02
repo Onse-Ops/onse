@@ -11,6 +11,7 @@ use App\Ledger\LedgerException;
 use App\Models\Counterparty;
 use App\Models\Entity;
 use App\Models\GlAccount;
+use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
 use App\Models\User;
 use App\Models\Wallet;
@@ -18,6 +19,7 @@ use App\Models\WalletTransaction;
 use App\Support\CurrentEntity;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -129,6 +131,23 @@ class WalletInboxController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => $data['action'] === 'ignore' ? __('Ignored.') : __('Booked.')]);
 
         return back();
+    }
+
+    /**
+     * Entries this transfer can be linked to ("Already booked"), for the picker.
+     */
+    public function linkCandidates(Request $request, WalletTransaction $transaction, CategoriseTransaction $categorise): JsonResponse
+    {
+        $this->authorizeResolve($request->user(), $transaction);
+
+        return response()->json($categorise->linkCandidates($transaction)->map(fn (JournalEntry $e) => [
+            'id' => $e->id,
+            'number' => $e->number,
+            'date' => $e->date->toDateString(),
+            'description' => $e->description,
+            'type' => $e->type->label(),
+            'draft' => ! $e->isPosted(),
+        ])->values());
     }
 
     public function reopen(Request $request, WalletTransaction $transaction, CategoriseTransaction $categorise): RedirectResponse

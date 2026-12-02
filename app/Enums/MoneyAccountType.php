@@ -27,6 +27,20 @@ enum MoneyAccountType: string
         };
     }
 
+    /**
+     * Types an unused account of this type may still be switched to: those
+     * under the same chart-of-accounts parent (Bank, Cash, Card, Payment
+     * provider). Personal and Crypto wallet stay what they are.
+     *
+     * @return list<self>
+     */
+    public function interchangeable(): array
+    {
+        return in_array($this, [self::CryptoWallet, self::Personal], true)
+            ? [$this]
+            : [self::Bank, self::Card, self::Cash, self::PaymentProvider];
+    }
+
     public function label(): string
     {
         return match ($this) {

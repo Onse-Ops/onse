@@ -159,6 +159,7 @@ class MoneyAccountController extends Controller
     public function edit(Request $request, MoneyAccount $moneyAccount): Response
     {
         Gate::authorize(Permission::FinancePost->value, $moneyAccount->entity_id);
+        $unused = $moneyAccount->isUnused();
 
         return Inertia::render('finance/money-accounts/form', [
             'account' => [
@@ -172,8 +173,10 @@ class MoneyAccountController extends Controller
                 'personId' => $moneyAccount->person_id,
                 'notes' => $moneyAccount->notes,
                 'archived' => $moneyAccount->archived_at !== null,
-                // A mistyped currency can be fixed until something uses the account.
-                'currencyEditable' => $moneyAccount->type !== MoneyAccountType::CryptoWallet && $moneyAccount->isUnused(),
+                // Mistakes can be fixed (or the account deleted) until something uses it.
+                'currencyEditable' => $unused && $moneyAccount->type !== MoneyAccountType::CryptoWallet,
+                'types' => $unused ? array_map(fn (MoneyAccountType $t) => $t->value, $moneyAccount->type->interchangeable()) : [$moneyAccount->type->value],
+                'deletable' => $unused && $moneyAccount->type !== MoneyAccountType::CryptoWallet,
             ],
             'defaults' => ['entityId' => $moneyAccount->entity_id],
             ...$this->formOptions($request->user()),
@@ -188,13 +191,25 @@ class MoneyAccountController extends Controller
         $data = $request->validate([
             ...$this->rules(),
             'currency_code' => ['sometimes', Rule::exists('currencies', 'code')->where('is_active', true)],
+            'type' => ['sometimes', Rule::enum(MoneyAccountType::class)],
         ]);
 
         DB::transaction(function () use ($moneyAccount, $data) {
             /** @var MoneyAccount $account */
             $account = MoneyAccount::query()->with('glAccount')->whereKey($moneyAccount->id)->lockForUpdate()->firstOrFail();
             $currency = $data['currency_code'] ?? $account->currency_code;
-            unset($data['currency_code']);
+            $type = isset($data['type']) ? MoneyAccountType::from($data['type']) : $account->type;
+            unset($data['currency_code'], $data['type']);
+
+            if ($type !== $account->type) {
+                if (! in_array($type, $account->type->interchangeable(), true)) {
+                    throw ValidationException::withMessages(['type' => __('This account cannot become that type. Open a new account instead.')]);
+                }
+                if (! $account->isUnused()) {
+                    throw ValidationException::withMessages(['type' => __('The type cannot change: the account is already used. Archive it and open a new one.')]);
+                }
+                $data['type'] = $type;
+            }
 
             if ($currency !== $account->currency_code) {
                 if ($account->type === MoneyAccountType::CryptoWallet || ! $account->isUnused()) {
@@ -213,6 +228,30 @@ class MoneyAccountController extends Controller
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Account saved.')]);
+
+        return to_route('finance.money-accounts.index');
+    }
+
+    /**
+     * Delete an account created by mistake, with its GL account. Only while
+     * nothing uses it; otherwise archive it.
+     */
+    public function destroy(Request $request, MoneyAccount $moneyAccount): RedirectResponse
+    {
+        Gate::authorize(Permission::FinancePost->value, $moneyAccount->entity_id);
+
+        DB::transaction(function () use ($moneyAccount) {
+            /** @var MoneyAccount $account */
+            $account = MoneyAccount::query()->with('glAccount')->whereKey($moneyAccount->id)->lockForUpdate()->firstOrFail();
+            if ($account->type === MoneyAccountType::CryptoWallet || ! $account->isUnused()) {
+                throw ValidationException::withMessages(['account' => __('This account is already used, so it cannot be deleted. Archive it instead.')]);
+            }
+            $gl = $account->glAccount;
+            $account->delete();
+            $gl->delete();
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Account deleted.')]);
 
         return to_route('finance.money-accounts.index');
     }

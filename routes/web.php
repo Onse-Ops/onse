@@ -111,7 +111,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('transactions/{entry}/attachments/{attachment}', [TransactionController::class, 'attachment'])->name('transactions.attachments.show');
         Route::delete('transactions/{entry}/attachments/{attachment}', [TransactionController::class, 'destroyAttachment'])->name('transactions.attachments.destroy');
 
-        Route::resource('money-accounts', MoneyAccountController::class)->except(['show', 'destroy']);
+        Route::resource('money-accounts', MoneyAccountController::class)->except(['show']);
         Route::post('money-accounts/{money_account}/archive', [MoneyAccountController::class, 'archive'])->name('money-accounts.archive');
 
         Route::get('chart', [ChartOfAccountsController::class, 'index'])->name('chart.index');
@@ -140,6 +140,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('wallets/inbox', [WalletInboxController::class, 'index'])->name('wallets.inbox');
         Route::post('wallets/inbox/bulk', [WalletInboxController::class, 'bulk'])->name('wallets.inbox.bulk');
         Route::post('wallets/inbox/{transaction}/categorise', [WalletInboxController::class, 'categorise'])->name('wallets.inbox.categorise');
+        Route::get('wallets/inbox/{transaction}/link-candidates', [WalletInboxController::class, 'linkCandidates'])->name('wallets.inbox.link-candidates');
         Route::post('wallets/inbox/{transaction}/reopen', [WalletInboxController::class, 'reopen'])->name('wallets.inbox.reopen');
         Route::get('wallets/rules', [WalletRuleController::class, 'index'])->name('wallets.rules.index');
         Route::post('wallets/rules', [WalletRuleController::class, 'store'])->name('wallets.rules.store');
