@@ -20,6 +20,7 @@ use App\Http\Controllers\Finance\OperationController;
 use App\Http\Controllers\Finance\PeriodController;
 use App\Http\Controllers\Finance\RecurringController;
 use App\Http\Controllers\Finance\ReportController;
+use App\Http\Controllers\Finance\ReversalController;
 use App\Http\Controllers\Finance\TransactionController;
 use App\Http\Controllers\Finance\Wallets\WalletController;
 use App\Http\Controllers\Finance\Wallets\WalletInboxController;
@@ -91,6 +92,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('transactions/new/{type}', [OperationController::class, 'store'])->name('transactions.store');
         Route::get('drafts', [DraftController::class, 'index'])->name('drafts.index');
         Route::post('drafts/bulk', [DraftController::class, 'bulk'])->name('drafts.bulk');
+        Route::get('reversals', [ReversalController::class, 'index'])->name('reversals.index');
         Route::get('bank-inbox', [BankImportController::class, 'index'])->name('bank-inbox.index');
         Route::post('bank-inbox', [BankImportController::class, 'store'])->name('bank-inbox.store');
         Route::post('bank-inbox/{row}/book', [BankImportController::class, 'book'])->name('bank-inbox.book');

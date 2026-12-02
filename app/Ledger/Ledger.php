@@ -173,6 +173,8 @@ final class Ledger
                 'type' => JournalType::Reversal,
                 'status' => JournalStatus::Draft,
                 'reversal_of_id' => $entry->id,
+                // Why, on its own: the Reversals page shows it.
+                'meta' => $reason !== null && trim($reason) !== '' ? ['reason' => trim($reason)] : null,
                 // Reversals of an intercompany pair stay paired.
                 'group_uuid' => $groupUuid,
                 'created_by' => $user?->id,

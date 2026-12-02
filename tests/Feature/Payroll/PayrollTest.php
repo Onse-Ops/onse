@@ -133,7 +133,7 @@ class PayrollTest extends LedgerTestCase
 
         // Locked after approval; payroll entries cannot be reversed from the journal.
         $this->put(route('payroll.lines.update', $line), ['bonus' => '1'])->assertSessionHasErrors('run');
-        $this->post(route('finance.transactions.reverse', $run->accrualEntry))->assertSessionHasErrors('entry');
+        $this->post(route('finance.transactions.reverse', $run->accrualEntry), ['reason' => 'Test'])->assertSessionHasErrors('entry');
 
         // Reopening reverses the accrual.
         $this->post(route('payroll.reopen', $run))->assertSessionHasNoErrors();

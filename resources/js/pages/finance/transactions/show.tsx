@@ -443,8 +443,14 @@ function ReverseDialog({ entry }: { entry: Entry }) {
                             onChange={(e) =>
                                 form.setData('reason', e.target.value)
                             }
+                            placeholder={t('e.g. Booked twice')}
                             maxLength={255}
+                            required
                         />
+                        <p className="text-xs text-muted-foreground">
+                            {t('Shown on the Reversals page.')}
+                        </p>
+                        <InputError message={form.errors.reason} />
                     </div>
                     <DialogFooter>
                         <Button type="submit" disabled={form.processing}>

@@ -32,6 +32,7 @@ import counterparties from '@/routes/finance/counterparties';
 import exchangeRates from '@/routes/finance/exchange-rates';
 import moneyAccounts from '@/routes/finance/money-accounts';
 import periods from '@/routes/finance/periods';
+import reversals from '@/routes/finance/reversals';
 import recurring from '@/routes/finance/recurring';
 import reports from '@/routes/finance/reports';
 import financeSettings from '@/routes/finance/settings';
@@ -118,6 +119,10 @@ export function buildNavigation(
                 !!can['finance.view'] && {
                     title: t('Transactions'),
                     href: transactions.index(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Reversals'),
+                    href: reversals.index(),
                 },
                 !!can['finance.view'] && {
                     title: t('Recurring'),

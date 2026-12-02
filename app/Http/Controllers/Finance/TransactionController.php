@@ -242,7 +242,8 @@ class TransactionController extends Controller
 
         $data = $request->validate([
             'date' => ['nullable', 'date'],
-            'reason' => ['nullable', 'string', 'max:255'],
+            // Required here: the Reversals page is where people look for why.
+            'reason' => ['required', 'string', 'max:255'],
         ]);
         $date = isset($data['date']) ? CarbonImmutable::parse($data['date'])->startOfDay() : null;
 

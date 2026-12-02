@@ -159,7 +159,7 @@ class LedgerReviewRegressionTest extends LedgerTestCase
             'amount_from' => '100', 'description' => 'Loan',
         ], $this->user, post: true);
 
-        $this->actingAs($this->user)->post(route('finance.transactions.reverse', $first))->assertRedirect();
+        $this->actingAs($this->user)->post(route('finance.transactions.reverse', $first), ['reason' => 'Test'])->assertRedirect();
 
         $reversals = JournalEntry::query()->where('type', 'reversal')->get();
         $this->assertCount(2, $reversals);

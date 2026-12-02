@@ -49,7 +49,7 @@ class FinanceHttpTest extends LedgerTestCase
         $this->actingAs($finance)->post(route('finance.transactions.store', 'expense'), $this->expensePayload($hold, $bank, ['post' => true]));
         $this->actingAs($finance)->post(route('finance.transactions.store', 'expense'), $this->expensePayload($hold, $bank, ['post' => true, 'description' => 'Kept']));
         $wrong = JournalEntry::query()->where('description', 'Notion')->sole();
-        $this->actingAs($finance)->post(route('finance.transactions.reverse', $wrong))->assertSessionHasNoErrors();
+        $this->actingAs($finance)->post(route('finance.transactions.reverse', $wrong), ['reason' => 'Booked twice'])->assertSessionHasNoErrors();
 
         $this->actingAs($finance)->get(route('finance.transactions.index'))
             ->assertInertia(fn ($p) => $p->has('entries.data', 1)->where('entries.data.0.description', 'Kept'));
@@ -132,7 +132,7 @@ class FinanceHttpTest extends LedgerTestCase
         $this->assertSame(2, JournalEntry::query()->where('status', 'posted')->count());
 
         // Reversing one side reverses the pair.
-        $this->actingAs($this->owner())->post(route('finance.transactions.reverse', JournalEntry::query()->first()));
+        $this->actingAs($this->owner())->post(route('finance.transactions.reverse', JournalEntry::query()->first()), ['reason' => 'Test']);
         $this->assertSame(4, JournalEntry::query()->where('status', 'posted')->count());
     }
 
@@ -234,7 +234,7 @@ class FinanceHttpTest extends LedgerTestCase
         $this->actingAs($this->owner())->post(route('finance.transactions.store', 'expense'), $this->expensePayload($hold, $bank, ['post' => true]));
         $this->post(route('finance.transactions.store', 'expense'), $this->expensePayload($hold, $bank, ['post' => true, 'description' => 'Kept']));
         $wrong = JournalEntry::query()->where('description', 'Notion')->sole();
-        $this->post(route('finance.transactions.reverse', $wrong), ['date' => $wrong->date->toDateString()])->assertSessionHasNoErrors();
+        $this->post(route('finance.transactions.reverse', $wrong), ['date' => $wrong->date->toDateString(), 'reason' => 'Booked twice'])->assertSessionHasNoErrors();
         $query = ['entity' => $hold->id, 'account' => $bank->gl_account_id, 'from' => '2026-01-01', 'to' => '2026-12-31'];
 
         $all = $this->get(route('finance.reports.statement', [...$query, 'corrections' => 1]))->assertInertia(fn ($p) => $p->has('report.lines', 3));

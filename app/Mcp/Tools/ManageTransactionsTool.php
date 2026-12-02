@@ -53,7 +53,7 @@ class ManageTransactionsTool extends BatchTool
             'entry' => $schema->integer()->description('Entry id (list-transactions).')->required(),
             'action' => $schema->string()->enum(self::ACTIONS)->required(),
             'date' => $schema->string()->description('Reversal date YYYY-MM-DD (reverse only; default today, not before the entry).'),
-            'reason' => $schema->string()->description('Why it is reversed (kept in the description).'),
+            'reason' => $schema->string()->description('Why it is reversed: always give one, it is shown on the Reversals page.'),
         ];
     }
 }
