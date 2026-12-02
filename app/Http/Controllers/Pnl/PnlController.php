@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Pnl;
 
+use App\Enums\EntityStatus;
 use App\Enums\JournalStatus;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
@@ -10,6 +11,7 @@ use App\Ledger\Reports\CancelledPairs;
 use App\Ledger\Reports\Unbooked;
 use App\Models\BudgetVersion;
 use App\Models\Entity;
+use App\Models\JournalEntry;
 use App\Models\PnlLine;
 use App\Models\User;
 use App\Pnl\PnlReport;
@@ -332,6 +334,16 @@ class PnlController extends Controller
         $from = $mode === 'month'
             ? $periodEnd->startOfMonth()
             : CarbonImmutable::create($month >= $fyStart ? $year : $year - 1, $fyStart, 1)->startOfDay();
+
+        if ($consolidated) {
+            // Liquidated entities are left out; dormant ones count only where
+            // they have entries (this period or the prior year it is compared with).
+            $booked = JournalEntry::query()->where('status', JournalStatus::Posted)
+                ->whereIn('entity_id', $entities->reject(fn (Entity $e) => $e->status === EntityStatus::Active)->pluck('id'))
+                ->whereDate('date', '>=', $from->subYear())->whereDate('date', '<=', $periodEnd)
+                ->distinct()->pluck('entity_id')->all();
+            $entities = $entities->filter(fn (Entity $e) => $e->status === EntityStatus::Active || in_array($e->id, $booked, true))->values();
+        }
 
         $canBudget = $consolidated ? $user->can(Permission::BudgetView->value) : $user->can(Permission::BudgetView->value, $entities->first());
         // A version the user chose, else each entity's fiscal-year budget.

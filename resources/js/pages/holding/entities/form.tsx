@@ -408,7 +408,7 @@ export default function EntityForm({
                                 variant="ghost"
                                 title={t('Delete this entity?')}
                                 description={t(
-                                    'Nothing is recorded in it, so it is removed for good, with its chart of accounts.',
+                                    'Nothing is booked in it, so it is removed for good, with its chart of accounts, accounts and wallets.',
                                 )}
                                 confirmLabel={t('Delete')}
                                 onConfirm={() =>

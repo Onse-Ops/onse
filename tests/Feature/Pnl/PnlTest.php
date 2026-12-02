@@ -279,4 +279,21 @@ class PnlTest extends LedgerTestCase
 
         $this->actingAs($this->userWithRole(SystemRole::Finance))->post(route('pnl.structure.store'), ['name' => 'X', 'kind' => 'line', 'type' => 'expense'])->assertForbidden();
     }
+
+    public function test_consolidated_views_leave_out_dormant_entities_without_entries(): void
+    {
+        $idle = $this->entity('IDLE');
+        $paused = $this->entity('PAUSED');
+        $idle->update(['status' => 'dormant']);
+        $paused->update(['status' => 'dormant']);
+        $this->book($paused, $this->money($paused), '4100', '50', '2026-03-10');
+
+        $columns = fn (int $year, int $month) => collect($this->get(route('pnl.matrix', ['year' => $year, 'month' => $month]))->assertOk()->inertiaProps('matrix')['columns'])
+            ->pluck('label')->filter(fn ($l) => in_array($l, ['ALPHA', 'IDLE', 'PAUSED'], true))->values()->all();
+
+        // A dormant entity shows while its entries are in view (this period or the prior year).
+        $this->assertSame(['ALPHA', 'PAUSED'], $columns(2026, 3));
+        $this->assertSame(['ALPHA', 'PAUSED'], $columns(2026, 11));
+        $this->assertSame(['ALPHA'], $columns(2027, 6));
+    }
 }

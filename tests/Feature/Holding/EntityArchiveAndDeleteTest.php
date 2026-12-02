@@ -43,10 +43,17 @@ class EntityArchiveAndDeleteTest extends LedgerTestCase
     public function test_only_an_empty_entity_can_be_deleted(): void
     {
         $empty = $this->entity('OOPS');
+        $this->moneyAccount($empty, 'EUR', name: 'Never used');
         $used = $this->entity('USED');
-        $this->moneyAccount($used, 'EUR');
+        $card = $this->moneyAccount($used, 'EUR');
         $this->assertGreaterThan(0, GlAccount::query()->where('entity_id', $empty->id)->count());
         $owner = $this->owner();
+
+        // A draft is enough to keep it.
+        $this->actingAs($owner)->post(route('finance.transactions.store', 'expense'), [
+            'entity_id' => $used->id, 'date' => '2026-01-15', 'money_account_id' => $card->id,
+            'category_id' => $this->account($used, '6400')->id, 'amount' => '10', 'description' => 'Netlify',
+        ])->assertSessionHasNoErrors();
 
         $this->actingAs($owner)->get(route('holding.entities.edit', $empty))->assertInertia(fn ($p) => $p->where('deletable', true));
         $this->actingAs($owner)->get(route('holding.entities.edit', $used))->assertInertia(fn ($p) => $p->where('deletable', false));
@@ -60,19 +67,19 @@ class EntityArchiveAndDeleteTest extends LedgerTestCase
         $this->actingAs($owner)->delete(route('holding.entities.destroy', $empty))->assertSessionHasNoErrors()->assertRedirect(route('holding.entities.index'));
         $this->assertNull(Entity::query()->find($empty->id));
         $this->assertSame(0, GlAccount::query()->where('entity_id', $empty->id)->count());
+        $this->assertDatabaseMissing('money_accounts', ['entity_id' => $empty->id]);
         $this->assertDatabaseHas('activity_log', ['subject_type' => (new Entity)->getMorphClass(), 'subject_id' => $empty->id, 'event' => 'deleted']);
     }
 
     public function test_every_reference_to_entities_is_classified(): void
     {
-        $known = collect(DeleteEntity::SETUP)->map(fn ($column, $table) => "{$table}.{$column}")->values()
-            ->merge(collect(DeleteEntity::BLOCKING)->map(fn ($pair) => implode('.', $pair)));
+        $known = collect([...DeleteEntity::REMOVED, ...DeleteEntity::BLOCKING])->map(fn ($pair) => implode('.', $pair));
 
         foreach (Schema::getTables() as $table) {
             foreach (Schema::getForeignKeys($table['name']) as $fk) {
                 if ($fk['foreign_table'] === 'entities') {
                     $ref = $table['name'].'.'.implode(',', $fk['columns']);
-                    $this->assertContains($ref, $known, "{$ref} references entities: add it to DeleteEntity::SETUP or ::BLOCKING.");
+                    $this->assertContains($ref, $known, "{$ref} references entities: add it to DeleteEntity::REMOVED or ::BLOCKING.");
                 }
             }
         }

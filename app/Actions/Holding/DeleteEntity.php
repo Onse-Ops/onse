@@ -9,37 +9,41 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Remove an entity created by mistake — only while nothing hangs off it.
+ * Remove an entity that never got anything into the books.
  *
- * Entities are otherwise never deleted (set their status instead). What an
- * empty entity still has is setup: its auto-installed chart, periods and
- * numbering, group membership, access grants and generated P&L alerts. Those
- * go with it; anything recorded (entries, accounts, wallets, people, shares,
- * officers, budgets, payroll, equity, agreements…) blocks the delete.
+ * Entities are otherwise never deleted (set their status instead). An entity
+ * with no journal entries (posted or draft) and no people, shares, officers,
+ * budgets, payroll, equity or agreements goes with everything it only had set
+ * up: the auto-installed chart, periods and numbering, group membership,
+ * access grants, P&L alerts, and its wallets (synced transfers included) and
+ * money accounts — as long as no bank import, recurring template or payroll
+ * payment uses those accounts.
  */
 final class DeleteEntity
 {
     /**
-     * Every column referencing entities, as table => column. Setup rows are
-     * removed with the entity; the rest must be empty. A test checks this
-     * covers every foreign key to entities, so new tables can't slip by.
+     * Every column referencing entities. REMOVED rows go with the entity, in
+     * this order; BLOCKING ones must be empty. A test checks this covers every
+     * foreign key to entities, so new tables can't slip by.
+     *
+     * @var list<array{string, string}>
      */
-    public const SETUP = [
-        'gl_accounts' => 'entity_id',
-        'accounting_periods' => 'entity_id',
-        'journal_sequences' => 'entity_id',
-        'entity_group_entity' => 'entity_id',
-        'role_assignments' => 'entity_id',
-        'sso_group_mappings' => 'entity_id',
-        'pnl_alerts' => 'entity_id',
+    public const REMOVED = [
+        ['wallet_rules', 'entity_id'],
+        ['wallets', 'entity_id'],          // tokens and synced transfers cascade
+        ['money_accounts', 'entity_id'],
+        ['gl_accounts', 'entity_id'],
+        ['accounting_periods', 'entity_id'],
+        ['journal_sequences', 'entity_id'],
+        ['entity_group_entity', 'entity_id'],
+        ['role_assignments', 'entity_id'],
+        ['sso_group_mappings', 'entity_id'],
+        ['pnl_alerts', 'entity_id'],
     ];
 
     /** @var list<array{string, string}> */
     public const BLOCKING = [
         ['journal_entries', 'entity_id'],
-        ['money_accounts', 'entity_id'],
-        ['wallets', 'entity_id'],
-        ['wallet_rules', 'entity_id'],
         ['recurring_templates', 'entity_id'],
         ['budget_amounts', 'entity_id'],
         ['entity_ownerships', 'entity_id'],
@@ -52,12 +56,22 @@ final class DeleteEntity
         ['gl_accounts', 'counterpart_entity_id'],
     ];
 
+    /** Tables whose rows would keep one of the entity's money accounts in use. */
+    private const ACCOUNT_USERS = ['bank_imports', 'bank_import_rows', 'recurring_templates', 'payroll_payments', 'payroll_refunds'];
+
     /** Why the entity can't be deleted, or null when it can. */
     public function blocker(Entity $entity): ?string
     {
         foreach (self::BLOCKING as [$table, $column]) {
             if (DB::table($table)->where($column, $entity->id)->exists()) {
-                return __('This entity already has records (entries, accounts, wallets, people, shareholdings, officers, budgets, payroll or agreements), so it can only be archived: set its status to Dormant or Liquidated.');
+                return __('This entity already has records (entries or drafts, people, shareholdings, officers, budgets, payroll or agreements), so it can only be archived: set its status to Dormant or Liquidated.');
+            }
+        }
+
+        $accounts = DB::table('money_accounts')->where('entity_id', $entity->id)->select('id');
+        foreach (self::ACCOUNT_USERS as $table) {
+            if (DB::table($table)->whereIn('money_account_id', $accounts)->exists()) {
+                return __('One of its accounts has a bank import, recurring template or payroll payment, so the entity can only be archived: set its status to Dormant or Liquidated.');
             }
         }
 
@@ -81,7 +95,7 @@ final class DeleteEntity
 
             // Children before parents: chart rows point at their parent account.
             DB::table('gl_accounts')->where('entity_id', $entity->id)->update(['parent_id' => null]);
-            foreach (self::SETUP as $table => $column) {
+            foreach (self::REMOVED as [$table, $column]) {
                 DB::table($table)->where($column, $entity->id)->delete();
             }
             $logo = $entity->logo_path;
