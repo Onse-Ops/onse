@@ -3,11 +3,13 @@ import { action as act } from '@/lib/action';
 import { Money } from '@/components/money';
 import {
     ArrowDownLeft,
+    Ban,
     ArrowUpRight,
     ExternalLink,
     RotateCcw,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
 import InputError from '@/components/input-error';
@@ -68,6 +70,7 @@ type Item = {
     feeCurrency: string | null;
     feeOnly: boolean;
     smallFee: boolean;
+    dust: boolean;
     status: string;
     entry: { id: number; number: string | null; status: string } | null;
     rule: string | null;
@@ -98,6 +101,7 @@ type Props = {
     currencies: string[];
     wallets: { id: number; label: string; chain: string }[];
     options: Options;
+    dustCount: number;
 };
 
 export default function WalletInbox({
@@ -106,6 +110,7 @@ export default function WalletInbox({
     currencies,
     wallets: walletList,
     options,
+    dustCount,
 }: Props) {
     const { t, locale } = useTrans();
     const [selected, setSelected] = useState<number[]>([]);
@@ -140,6 +145,39 @@ export default function WalletInbox({
                     description={t(
                         'Imported on-chain transfers. Categorise each one to put it in the books.',
                     )}
+                    actions={
+                        dustCount > 0 && (
+                            <ConfirmButton
+                                variant="outline"
+                                tone="positive"
+                                title={t('Ignore :n dust transfers?', {
+                                    n: String(dustCount),
+                                })}
+                                description={t(
+                                    'Incoming amounts worth only cents, usually sent to plant look-alike addresses in your history. They are marked as ignored, nothing is booked; you can reopen any of them later.',
+                                )}
+                                confirmLabel={t('Ignore')}
+                                onConfirm={() =>
+                                    act.post(
+                                        wallets.inbox.bulk.url(),
+                                        {
+                                            action: 'dust',
+                                            wallet: filters.wallet,
+                                        },
+                                        {
+                                            preserveScroll: true,
+                                            onSuccess: () => setSelected([]),
+                                        },
+                                    )
+                                }
+                            >
+                                <Ban />
+                                {t('Ignore all dust (:n)', {
+                                    n: String(dustCount),
+                                })}
+                            </ConfirmButton>
+                        )
+                    }
                 />
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -363,6 +401,31 @@ export default function WalletInbox({
                                         {item.status === 'pending' &&
                                             item.canResolve && (
                                                 <div className="flex items-center justify-end gap-2">
+                                                    {item.dust && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            title={t(
+                                                                'Dust: ignore it, nothing is booked',
+                                                            )}
+                                                            onClick={() =>
+                                                                act.post(
+                                                                    wallets.inbox.categorise.url(
+                                                                        item.id,
+                                                                    ),
+                                                                    {
+                                                                        action: 'ignore',
+                                                                    },
+                                                                    {
+                                                                        preserveScroll: true,
+                                                                    },
+                                                                )
+                                                            }
+                                                        >
+                                                            <Ban />
+                                                            {t('Spam')}
+                                                        </Button>
+                                                    )}
                                                     {item.smallFee && (
                                                         <Button
                                                             size="sm"

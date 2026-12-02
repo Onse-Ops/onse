@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Finance\Wallets;
 
 use App\Crypto\CategoriseTransaction;
+use App\Crypto\Dust;
 use App\Enums\AccountType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
@@ -16,6 +17,7 @@ use App\Models\Wallet;
 use App\Models\WalletTransaction;
 use App\Support\CurrentEntity;
 use Brick\Math\BigDecimal;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -30,24 +32,20 @@ class WalletInboxController extends Controller
 {
     private const SORTS = ['newest', 'oldest', 'largest', 'smallest'];
 
-    public function index(Request $request): Response
+    public function index(Request $request, Dust $dust): Response
     {
         /** @var User $user */
         $user = $request->user();
         abort_unless($user->access()->canAnywhere(Permission::WalletsView), 403);
 
         $visible = Entity::query()->accessibleBy($user, Permission::WalletsView)->pluck('id');
-        $current = CurrentEntity::get($request);
         $status = in_array($request->query('status'), ['pending', 'categorised', 'ignored'], true) ? $request->query('status') : 'pending';
         $walletId = $request->integer('wallet') ?: null;
         $sort = in_array($request->query('sort'), self::SORTS, true) ? $request->query('sort') : 'newest';
         $currency = is_string($request->query('currency')) && $request->query('currency') !== '' ? mb_strtoupper($request->query('currency')) : null;
 
-        $items = WalletTransaction::query()
+        $items = $this->inView($request, Permission::WalletsView)
             ->with(['wallet:id,label,chain,address,entity_id', 'wallet.entity:id,code', 'journalEntry:id,number,status', 'rule:id,name'])
-            ->whereHas('wallet', fn ($q) => $q->whereIn('entity_id', $visible)
-                ->when($current && $visible->contains($current->id), fn ($q2) => $q2->where('entity_id', $current->id)))
-            ->when($walletId, fn ($q, $id) => $q->where('wallet_id', $id))
             ->where('status', $status)
             ->when($currency, fn ($q, $c) => $q->where('currency_code', $c))
             ->tap(fn ($q) => match ($sort) {
@@ -73,6 +71,7 @@ class WalletInboxController extends Controller
                 'feeCurrency' => $tx->fee_currency,
                 'feeOnly' => BigDecimal::of($tx->amount)->isZero(),
                 'smallFee' => $tx->looksLikeFee(),
+                'dust' => $tx->status === WalletTransaction::PENDING && $dust->is($tx),
                 'status' => $tx->status,
                 'entry' => $tx->journalEntry ? ['id' => $tx->journalEntry->id, 'number' => $tx->journalEntry->number, 'status' => $tx->journalEntry->status->value] : null,
                 'rule' => $tx->rule?->name,
@@ -84,6 +83,8 @@ class WalletInboxController extends Controller
         return Inertia::render('finance/wallets/inbox', [
             'items' => $items,
             'filters' => ['status' => $status, 'wallet' => $walletId, 'sort' => $sort, 'currency' => $currency],
+            // Pending dust this user may ignore, in the current view (entity, wallet).
+            'dustCount' => $status === 'pending' ? $this->inView($request, Permission::WalletsManage, Permission::FinancePost)->pending()->tap(fn ($q) => $dust->scope($q))->count() : 0,
             'currencies' => WalletTransaction::query()->whereHas('wallet', fn ($q) => $q->whereIn('entity_id', $visible))
                 ->distinct()->orderBy('currency_code')->pluck('currency_code'),
             'wallets' => Wallet::query()->whereIn('entity_id', $visible)->orderBy('label')->get(['id', 'label', 'chain']),
@@ -146,24 +147,29 @@ class WalletInboxController extends Controller
     /**
      * Ignore several items, or book all selected fee-only items as fees.
      */
-    public function bulk(Request $request, CategoriseTransaction $categorise): RedirectResponse
+    public function bulk(Request $request, CategoriseTransaction $categorise, Dust $dust): RedirectResponse
     {
         $data = $request->validate([
-            'action' => ['required', Rule::in(['ignore', 'fee'])],
-            'ids' => ['required', 'array', 'max:200'],
+            'action' => ['required', Rule::in(['ignore', 'fee', 'dust'])],
+            'ids' => ['required_unless:action,dust', 'array', 'max:200'],
             'ids.*' => ['integer'],
         ]);
 
+        // "dust": every pending dust item in the current view (entity, wallet).
+        $items = $data['action'] === 'dust'
+            ? $this->inView($request, Permission::WalletsManage, Permission::FinancePost)->with('wallet')->pending()->tap(fn ($q) => $dust->scope($q))->get()
+            : WalletTransaction::query()->with('wallet')->whereIn('id', $data['ids'])->pending()->get();
+
         $done = 0;
         $failed = [];
-        foreach (WalletTransaction::query()->with('wallet')->whereIn('id', $data['ids'])->pending()->get() as $tx) {
+        foreach ($items as $tx) {
             $this->authorizeResolve($request->user(), $tx);
             // Fee-only items, and small outgoing stablecoin amounts paid as a fee.
             if ($data['action'] === 'fee' && ! BigDecimal::of($tx->amount)->isZero() && ! $tx->looksLikeFee()) {
                 continue;
             }
             try {
-                $categorise->handle($tx, $data['action'], [], $request->user(), post: true);
+                $categorise->handle($tx, $data['action'] === 'dust' ? 'ignore' : $data['action'], [], $request->user(), post: true);
                 $done++;
             } catch (LedgerException $e) {
                 $failed[] = $e->getMessage();
@@ -175,6 +181,28 @@ class WalletInboxController extends Controller
             : ['type' => 'warning', 'message' => __(':n items done; :m failed: :reason', ['n' => $done, 'm' => count($failed), 'reason' => $failed[0]])]);
 
         return back();
+    }
+
+    /**
+     * Items of wallets in entities where the user holds every one of
+     * $permissions, narrowed to the entity switcher and the ?wallet filter
+     * like the list.
+     *
+     * @return Builder<WalletTransaction>
+     */
+    private function inView(Request $request, Permission ...$permissions): Builder
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $entities = collect($permissions)
+            ->map(fn (Permission $p) => Entity::query()->accessibleBy($user, $p)->pluck('id'))
+            ->reduce(fn ($carry, $ids) => $carry === null ? $ids : $carry->intersect($ids));
+        $current = CurrentEntity::get($request);
+
+        return WalletTransaction::query()
+            ->whereHas('wallet', fn ($q) => $q->whereIn('entity_id', $entities)
+                ->when($current && $entities->contains($current->id), fn ($q2) => $q2->where('entity_id', $current->id)))
+            ->when($request->integer('wallet') ?: null, fn ($q, $id) => $q->where('wallet_id', $id));
     }
 
     private function authorizeResolve(User $user, WalletTransaction $tx): void

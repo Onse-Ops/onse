@@ -115,4 +115,8 @@ return [
     // Sync cadence (minutes) for the scheduler.
     'sync_every_minutes' => (int) env('WALLET_SYNC_MINUTES', 15),
 
+    // Incoming transfers worth less than this (EUR, at the latest known rate)
+    // are dust: address-poisoning spam, offered for one-click ignoring.
+    'dust_eur' => (string) env('WALLET_DUST_EUR', '0.10'),
+
 ];
