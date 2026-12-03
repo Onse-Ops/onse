@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Actions\SetArchived;
+use App\Enums\JournalStatus;
 use App\Enums\MoneyAccountType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
@@ -52,6 +53,15 @@ class MoneyAccountController extends Controller
 
         $sums = $balances->forAccounts($accounts, $today, $reporting);
 
+        // How much each account is used: posted entries touching it, and the last one.
+        $usage = DB::table('journal_lines')
+            ->join('journal_entries', 'journal_entries.id', '=', 'journal_lines.journal_entry_id')
+            ->where('journal_entries.status', JournalStatus::Posted->value)
+            ->whereIn('journal_lines.gl_account_id', $accounts->pluck('gl_account_id'))
+            ->groupBy('journal_lines.gl_account_id')
+            ->selectRaw('journal_lines.gl_account_id as gl, count(distinct journal_lines.journal_entry_id) as entries, max(journal_entries.date) as last_date')
+            ->get()->keyBy('gl');
+
         // Exact totals (cash vs owed to people) in the reporting currency.
         $assets = BigDecimal::zero();
         $owed = BigDecimal::zero();
@@ -82,6 +92,8 @@ class MoneyAccountController extends Controller
                 'archived' => $m->archived_at !== null,
                 'canManage' => $user->can(Permission::FinancePost->value, $m->entity_id),
                 'balance' => $sums[$m->id] ?? null,
+                'entries' => (int) ($usage[$m->gl_account_id]->entries ?? 0),
+                'lastUsed' => isset($usage[$m->gl_account_id]) ? substr((string) $usage[$m->gl_account_id]->last_date, 0, 10) : null,
             ])->values(),
             'reportingCurrency' => $reporting,
             'totals' => ['assets' => (string) $assets, 'owed' => (string) $owed, 'incomplete' => $incomplete],

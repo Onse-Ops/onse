@@ -79,4 +79,30 @@ class MoneyAccountCorrectionsTest extends LedgerTestCase
         // Saving with its own type is fine.
         $this->put(route('finance.money-accounts.update', $card), ['name' => 'Card 2', 'type' => 'bank'])->assertSessionHasNoErrors();
     }
+
+    public function test_the_list_counts_posted_transactions_and_keeps_archived_accounts_apart(): void
+    {
+        $hold = $this->entity();
+        $bank = $this->moneyAccount($hold, 'EUR', name: 'Bank');
+        $old = $this->moneyAccount($hold, 'EUR', name: 'Old card');
+        $this->actingAs($this->owner());
+        $spend = fn (string $date, bool $post) => $this->post(route('finance.transactions.store', 'expense'), [
+            'entity_id' => $hold->id, 'date' => $date, 'money_account_id' => $bank->id,
+            'category_id' => $this->account($hold, '6400')->id, 'amount' => '10', 'description' => 'Hosting', 'post' => $post,
+        ])->assertSessionHasNoErrors();
+        $spend('2026-01-15', true);
+        $spend('2026-02-10', true);
+        $spend('2026-03-01', false);   // a draft does not count
+
+        $rows = collect($this->get(route('finance.money-accounts.index'))->assertOk()->inertiaProps('accounts'))->keyBy('name');
+        $this->assertSame(2, $rows['Bank']['entries']);
+        $this->assertSame('2026-02-10', $rows['Bank']['lastUsed']);
+        $this->assertSame(0, $rows['Old card']['entries']);
+        $this->assertNull($rows['Old card']['lastUsed']);
+
+        // Archived: out of the main list, still listed under "Archived only".
+        $this->post(route('finance.money-accounts.archive', $old))->assertSessionHasNoErrors();
+        $this->assertSame(['Bank'], collect($this->get(route('finance.money-accounts.index'))->inertiaProps('accounts'))->pluck('name')->all());
+        $this->assertSame(['Old card'], collect($this->get(route('finance.money-accounts.index', ['archived' => 1]))->inertiaProps('accounts'))->pluck('name')->all());
+    }
 }
