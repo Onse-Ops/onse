@@ -182,10 +182,10 @@ class TransactionController extends Controller
                 ])->values(),
             ],
             'can' => [
-                'edit' => ! $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! in_array($entry->meta['source'] ?? null, ['wallet', 'bank_import'], true),
+                'edit' => ! $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! in_array($entry->meta['source'] ?? null, ['wallet', 'bank_import', 'invoice'], true),
                 'post' => ! $entry->isPosted() && $canPost && (! $needsApproval || $approvals->canApprove($held, $user)),
-                'delete' => ! $entry->isPosted() && $canPost && ($entry->meta['source'] ?? null) !== 'bank_import',
-                'reverse' => $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! $entry->reversedBy && ($entry->meta['source'] ?? null) !== 'payroll',
+                'delete' => ! $entry->isPosted() && $canPost && ! in_array($entry->meta['source'] ?? null, ['bank_import', 'invoice'], true),
+                'reverse' => $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! $entry->reversedBy && ! in_array($entry->meta['source'] ?? null, ['payroll', 'invoice'], true),
                 'attach' => $user->can(Permission::FinancePost->value, $entry->entity_id),
             ],
         ]);

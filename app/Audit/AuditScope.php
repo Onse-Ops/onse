@@ -24,6 +24,7 @@ use App\Models\EquityPlan;
 use App\Models\ExchangeRate;
 use App\Models\GlAccount;
 use App\Models\Integration;
+use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
 use App\Models\PayrollLine;
@@ -36,6 +37,7 @@ use App\Models\PnlLine;
 use App\Models\RecurringTemplate;
 use App\Models\Role;
 use App\Models\SsoGroupMapping;
+use App\Models\TaxRate;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletRule;
@@ -61,6 +63,7 @@ final class AuditScope
         AccountingPeriod::class => 'finance', Attachment::class => 'finance', BankImport::class => 'finance',
         BankImportRow::class => 'finance', Counterparty::class => 'finance', Currency::class => 'finance',
         ExchangeRate::class => 'finance', GlAccount::class => 'finance', JournalEntry::class => 'finance',
+        Invoice::class => 'finance', TaxRate::class => 'finance',
         MoneyAccount::class => 'finance', RecurringTemplate::class => 'finance', Wallet::class => 'finance',
         WalletRule::class => 'finance', WalletTransaction::class => 'finance',
         PayrollRun::class => 'payroll', PayrollLine::class => 'payroll', PayrollPayment::class => 'payroll', PayrollRefund::class => 'payroll',
@@ -112,7 +115,7 @@ final class AuditScope
         return match ($s::class) {
             Entity::class => [(int) $s->getKey(), [], []],
             AccountingPeriod::class, EquityPlan::class, GlAccount::class, RecurringTemplate::class,
-            Wallet::class, WalletRule::class, JournalEntry::class => [$a('entity_id'), [], []],
+            Wallet::class, WalletRule::class, JournalEntry::class, Invoice::class, TaxRate::class => [$a('entity_id'), [], []],
             MoneyAccount::class => [$a('entity_id'), [], [$a('person_id')]],
             Engagement::class, EntityOfficer::class, Agreement::class => [$a('entity_id'), [$a('person_id')], []],
             EntityOwnership::class => [$a('entity_id'), [$a('owner_person_id')], []],

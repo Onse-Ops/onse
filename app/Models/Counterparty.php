@@ -18,6 +18,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property CounterpartyKind $kind
  * @property string|null $tax_id
  * @property string|null $country
+ * @property string|null $address billing address, printed on invoices
  * @property string|null $email
  * @property string|null $website
  * @property string|null $login email or username used on their site (never a password)
@@ -29,7 +30,7 @@ class Counterparty extends Model
 {
     use LogsActivity;
 
-    protected $fillable = ['name', 'kind', 'tax_id', 'country', 'email', 'website', 'login', 'notes'];
+    protected $fillable = ['name', 'kind', 'tax_id', 'country', 'address', 'email', 'website', 'login', 'notes'];
 
     protected function casts(): array
     {

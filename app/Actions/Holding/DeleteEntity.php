@@ -39,6 +39,8 @@ final class DeleteEntity
         ['role_assignments', 'entity_id'],
         ['sso_group_mappings', 'entity_id'],
         ['pnl_alerts', 'entity_id'],
+        ['tax_rates', 'entity_id'],
+        ['invoice_counters', 'entity_id'],
     ];
 
     /** @var list<array{string, string}> */
@@ -54,6 +56,8 @@ final class DeleteEntity
         ['payroll_runs', 'entity_id'],
         ['equity_plans', 'entity_id'],
         ['gl_accounts', 'counterpart_entity_id'],
+        ['invoices', 'entity_id'],
+        ['invoices', 'partner_entity_id'],
     ];
 
     /** Tables whose rows would keep one of the entity's money accounts in use. */

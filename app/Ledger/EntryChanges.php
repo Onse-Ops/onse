@@ -49,6 +49,10 @@ final class EntryChanges
             if (($e->meta['source'] ?? null) === 'payroll') {
                 throw ValidationException::withMessages(['entry' => __('Payroll entries are changed from the payroll run.')]);
             }
+            // Invoice entries follow their document (cancel it, or its payment).
+            if (($e->meta['source'] ?? null) === 'invoice') {
+                throw ValidationException::withMessages(['entry' => __('Invoice entries are changed from the invoice.')]);
+            }
         }
     }
 

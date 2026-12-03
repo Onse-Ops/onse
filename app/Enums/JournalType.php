@@ -13,6 +13,9 @@ enum JournalType: string
     case Reversal = 'reversal';
     case PayrollAccrual = 'payroll_accrual';
     case PayrollPayment = 'payroll_payment';
+    case Invoice = 'invoice';
+    case Bill = 'bill';
+    case InvoicePayment = 'invoice_payment';
 
     public function label(): string
     {
@@ -26,6 +29,9 @@ enum JournalType: string
             self::Reversal => __('Reversal'),
             self::PayrollAccrual => __('Payroll accrual'),
             self::PayrollPayment => __('Payroll payment'),
+            self::Invoice => __('Sales invoice'),
+            self::Bill => __('Purchase bill'),
+            self::InvoicePayment => __('Invoice payment'),
         };
     }
 

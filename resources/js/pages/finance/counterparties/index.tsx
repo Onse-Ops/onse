@@ -18,6 +18,7 @@ import {
     DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import {
@@ -39,6 +40,7 @@ type Row = {
     kind: string;
     kindLabel: string;
     taxId: string | null;
+    address: string | null;
     country: string | null;
     email: string | null;
     website: string | null;
@@ -271,6 +273,7 @@ function CounterpartyDialog({
         name: counterparty?.name ?? '',
         kind: counterparty?.kind ?? 'vendor',
         tax_id: counterparty?.taxId ?? '',
+        address: counterparty?.address ?? '',
         country: counterparty?.country ?? '',
         email: counterparty?.email ?? '',
         website: counterparty?.website ?? '',
@@ -345,7 +348,7 @@ function CounterpartyDialog({
                             />
                         </div>
                         <div className="grid gap-2">
-                            <Label htmlFor="cp-tax">{t('Tax ID')}</Label>
+                            <Label htmlFor="cp-tax">{t('Tax or VAT ID')}</Label>
                             <Input
                                 id="cp-tax"
                                 value={form.data.tax_id}
@@ -353,6 +356,20 @@ function CounterpartyDialog({
                                     form.setData('tax_id', e.target.value)
                                 }
                             />
+                        </div>
+                        <div className="grid gap-2 sm:col-span-2">
+                            <Label htmlFor="cp-address">
+                                {t('Billing address')}
+                            </Label>
+                            <Textarea
+                                id="cp-address"
+                                rows={2}
+                                value={form.data.address}
+                                onChange={(e) =>
+                                    form.setData('address', e.target.value)
+                                }
+                            />
+                            <InputError message={form.errors.address} />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="cp-email">

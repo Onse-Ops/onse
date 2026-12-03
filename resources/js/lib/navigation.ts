@@ -10,6 +10,7 @@ import {
     Inbox,
     LayoutGrid,
     PieChart,
+    Receipt,
     Settings2,
     Target,
     UserRound,
@@ -30,6 +31,8 @@ import drafts from '@/routes/finance/drafts';
 import chart from '@/routes/finance/chart';
 import counterparties from '@/routes/finance/counterparties';
 import exchangeRates from '@/routes/finance/exchange-rates';
+import bills from '@/routes/finance/bills';
+import invoices from '@/routes/finance/invoices';
 import moneyAccounts from '@/routes/finance/money-accounts';
 import periods from '@/routes/finance/periods';
 import reversals from '@/routes/finance/reversals';
@@ -128,6 +131,25 @@ export function buildNavigation(
                 !!can['finance.view'] && {
                     title: t('Recurring'),
                     href: recurring.index(),
+                },
+            ),
+        ),
+        ...section(
+            'invoices',
+            t('Invoices'),
+            Receipt,
+            pages(
+                !!can['finance.view'] && {
+                    title: t('Sales invoices'),
+                    href: invoices.index(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Bills'),
+                    href: bills.index(),
+                },
+                !!can['finance.post'] && {
+                    title: t('Settings'),
+                    href: invoices.settings(),
                 },
             ),
         ),
