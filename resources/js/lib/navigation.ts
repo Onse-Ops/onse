@@ -33,6 +33,7 @@ import exchangeRates from '@/routes/finance/exchange-rates';
 import moneyAccounts from '@/routes/finance/money-accounts';
 import periods from '@/routes/finance/periods';
 import reversals from '@/routes/finance/reversals';
+import { forecast } from '@/routes/finance';
 import recurring from '@/routes/finance/recurring';
 import reports from '@/routes/finance/reports';
 import financeSettings from '@/routes/finance/settings';
@@ -189,6 +190,10 @@ export function buildNavigation(
                 !!can['budget.view'] && {
                     title: t('Budgets'),
                     href: budgets.index(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Forecast'),
+                    href: forecast(),
                 },
             ),
         ),

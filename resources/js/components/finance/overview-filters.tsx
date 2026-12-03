@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/react';
 import { Download } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Input } from '@/components/ui/input';
@@ -44,6 +45,8 @@ export function OverviewFilters({
     canConsolidate,
     presets = true,
     allTime = false,
+    dates = true,
+    children,
 }: OverviewEntityProps & {
     url: string;
     query: {
@@ -51,8 +54,13 @@ export function OverviewFilters({
         from?: string;
         to?: string;
         as_of?: string;
+        months?: number;
     };
     presets?: boolean;
+    /** Show the from/to pickers (off for a report with its own period control). */
+    dates?: boolean;
+    /** Extra controls before the download button. */
+    children?: ReactNode;
     /** Offer "All time" (the server's default start). */
     allTime?: boolean;
 }) {
@@ -115,7 +123,7 @@ export function OverviewFilters({
                         onChange={(e) => go({ as_of: e.target.value || null })}
                     />
                 </div>
-            ) : (
+            ) : dates ? (
                 <>
                     <div className="grid gap-1">
                         <Label htmlFor="ov-from" className="text-xs">
@@ -174,7 +182,8 @@ export function OverviewFilters({
                         </div>
                     )}
                 </>
-            )}
+            ) : null}
+            {children}
             <Button variant="outline" size="sm" className="ml-auto" asChild>
                 <a href={csvUrl(url, query)}>
                     <Download />

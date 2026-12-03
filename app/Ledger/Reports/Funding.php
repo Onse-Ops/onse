@@ -165,6 +165,17 @@ final class Funding
     }
 
     /**
+     * Cash, bank and crypto of the scope on a day (see cash()).
+     *
+     * @param  list<string>  $missing
+     * @return array{total: BigDecimal, accounts: list<array<string, mixed>>, complete: bool}
+     */
+    public function cashOn(ReportScope $scope, CarbonImmutable $day, array &$missing): array
+    {
+        return $this->cash($scope, $this->totals->accounts($scope->ids()), $day, $missing);
+    }
+
+    /**
      * Cash, bank and crypto (not personal accounts) on a day, valued at that
      * day's rate.
      *

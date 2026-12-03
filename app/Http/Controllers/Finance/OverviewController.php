@@ -6,6 +6,7 @@ use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Ledger\Reports\CategoryTree;
 use App\Ledger\Reports\Debts;
+use App\Ledger\Reports\Forecast;
 use App\Ledger\Reports\Funding;
 use App\Ledger\Reports\LedgerTotals;
 use App\Ledger\Reports\ReportScope;
@@ -115,6 +116,44 @@ class OverviewController extends Controller
             'report' => $data,
             'filters' => ['entity' => $scope->entityId ?? 'all', 'asOf' => $asOf->toDateString()],
         ]);
+    }
+
+    public function forecast(Request $request, Forecast $forecast): Response|StreamedResponse
+    {
+        $scope = ReportScope::from($request);
+        /** @var User $user */
+        $user = $request->user();
+        $months = (int) $request->query('months', '12');
+        $months = in_array($months, [3, 6, 12, 24], true) ? $months : 12;
+        $data = $forecast->build($scope, $user, $months);
+
+        if ($request->query('format') === 'csv') {
+            $labels = $this->forecastLabels();
+            $rows = [[__('Section'), __('Item'), __('Details'), __('Entity'), __('Amount'), __('Currency'), ...$data['months'], __('Total').' '.$data['currency']]];
+            foreach ($data['sections'] as $section) {
+                foreach ($section['items'] as $i) {
+                    $rows[] = [$labels[$section['key']], $i['label'], $i['detail'], $i['entity'], $i['amount'], $i['currency'], ...array_values($i['columns']), $i['total']];
+                }
+                $rows[] = [$labels[$section['key']], __('Total'), '', '', '', '', ...array_values($section['columns']), $section['total']];
+            }
+            $rows[] = [];
+            $rows[] = [__('Net'), '', '', '', '', '', ...array_values($data['net']), $data['totals']['net']];
+            $rows[] = [__('Cash at the end of the month'), '', '', '', '', '', ...array_values($data['cash'])];
+
+            return CsvDownload::stream("forecast-{$this->scopeCode($scope)}-{$data['asOf']}.csv", $rows);
+        }
+
+        return Inertia::render('finance/forecast', [
+            ...$this->props($request, $scope),
+            'report' => $data,
+            'filters' => ['entity' => $scope->entityId ?? 'all', 'months' => $months],
+        ]);
+    }
+
+    /** @return array<string, string> */
+    private function forecastLabels(): array
+    {
+        return ['income' => __('Recurring income'), 'payroll' => __('Payroll'), 'recurring' => __('Recurring payments')];
     }
 
     /** @return array<string, string> */

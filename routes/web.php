@@ -131,6 +131,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('reports/categories', [OverviewController::class, 'categories'])->name('reports.categories');
         Route::get('reports/funding', [OverviewController::class, 'funding'])->name('reports.funding');
         Route::get('reports/debts', [OverviewController::class, 'debts'])->name('reports.debts');
+        Route::get('forecast', [OverviewController::class, 'forecast'])->name('forecast');
 
         Route::get('periods', [PeriodController::class, 'index'])->name('periods.index');
         Route::post('periods/{entity}/lock', [PeriodController::class, 'lock'])->name('periods.lock');
