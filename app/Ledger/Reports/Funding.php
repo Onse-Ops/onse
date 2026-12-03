@@ -41,49 +41,9 @@ final class Funding
      */
     public function build(ReportScope $scope, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        $ids = $scope->ids();
-        $accounts = $this->totals->accounts($ids);
-        $currencies = $scope->entities->pluck('functional_currency', 'id');
+        $accounts = $this->totals->accounts($scope->ids());
         $missing = [];
-
-        $groups = ['owners' => [], 'loans' => [], 'people' => [], 'opening' => [], 'revenue' => [], 'costs' => [], 'fx' => []];
-        $series = [];
-
-        foreach ($this->totals->monthly($ids, $from, $to) as $sum) {
-            $account = $accounts->get($sum->account_id);
-            if ($account === null || ($scope->consolidated && $account->ic)) {
-                continue;
-            }
-            $group = $this->group($account, $accounts);
-            if ($group === null) {
-                continue;
-            }
-            $net = BigDecimal::of($sum->credit)->minus(BigDecimal::of($sum->debit));
-            $currency = (string) $currencies[$account->entityId];
-            $value = $this->report->convertForMonth($net, $currency, $scope->currency, $sum->month);
-            if ($value === null) {
-                $missing[] = "{$currency}/{$scope->currency} {$sum->month}";
-
-                continue;
-            }
-            // Money in reads positive; costs read positive as money out.
-            if (in_array($group, ['costs', 'fx'], true)) {
-                $value = $value->negated();
-            }
-
-            // Costs are broken down by their top category; sources by account (or person).
-            $by = match ($group) {
-                'costs' => $accounts[$account->path[min(1, count($account->path) - 1)]],
-                default => $account,
-            };
-            $label = $group === 'people' ? ($account->person ?: $account->moneyName ?: $account->name) : $by->name;
-            $k = $scope->consolidated ? $by->code.'|'.mb_strtolower($label) : (string) $by->id;
-            $groups[$group][$k] ??= ['code' => $group === 'people' ? '' : $by->code, 'name' => $label, 'amount' => BigDecimal::zero()];
-            $groups[$group][$k]['amount'] = $groups[$group][$k]['amount']->plus($value);
-
-            $bucket = in_array($group, ['owners', 'loans', 'people', 'opening'], true) ? 'funding' : $group;
-            $series[$sum->month][$bucket] = ($series[$sum->month][$bucket] ?? BigDecimal::zero())->plus($value);
-        }
+        [$groups, $series] = $this->flows($scope, $accounts, $from, $to, $missing);
 
         $out = [];
         $totals = [];
@@ -136,6 +96,103 @@ final class Funding
             'missingRates' => array_values(array_unique($missing)),
             'rates' => $this->report->ratesUsed(),
         ];
+    }
+
+    /**
+     * Money from owners, lenders and people who paid from their own pocket,
+     * and opening balances, over a period and the one it is compared with:
+     * financing that never shows in the P&L. Item by item, positive = money in.
+     *
+     * @return array{groups: list<array{key: string, actual: string, prior: string, items: list<array{code: string, name: string, actual: string, prior: string}>}>, actual: string, prior: string, missingRates: list<string>}
+     */
+    public function financing(ReportScope $scope, CarbonImmutable $from, CarbonImmutable $to, CarbonImmutable $priorFrom, CarbonImmutable $priorTo): array
+    {
+        $accounts = $this->totals->accounts($scope->ids());
+        $missing = [];
+        [$now] = $this->flows($scope, $accounts, $from, $to, $missing);
+        [$before] = $this->flows($scope, $accounts, $priorFrom, $priorTo, $missing);
+
+        $groups = [];
+        $actual = $prior = BigDecimal::zero();
+        foreach (['owners', 'loans', 'people', 'opening'] as $key) {
+            $items = [];
+            foreach ([0 => $now[$key], 1 => $before[$key]] as $side => $list) {
+                foreach ($list as $k => $i) {
+                    $items[$k] ??= ['code' => $i['code'], 'name' => $i['name'], 'actual' => BigDecimal::zero(), 'prior' => BigDecimal::zero()];
+                    $items[$k][$side === 0 ? 'actual' : 'prior'] = $i['amount'];
+                }
+            }
+            $items = array_filter($items, fn ($i) => ! $i['actual']->isZero() || ! $i['prior']->isZero());
+            if ($items === []) {
+                continue;
+            }
+            uasort($items, fn ($a, $b) => [$b['actual']->abs(), $b['prior']->abs()] <=> [$a['actual']->abs(), $a['prior']->abs()]);
+            $a = array_reduce($items, fn (BigDecimal $c, $i) => $c->plus($i['actual']), BigDecimal::zero());
+            $p = array_reduce($items, fn (BigDecimal $c, $i) => $c->plus($i['prior']), BigDecimal::zero());
+            $actual = $actual->plus($a);
+            $prior = $prior->plus($p);
+            $groups[] = [
+                'key' => $key,
+                'actual' => Money::str($a),
+                'prior' => Money::str($p),
+                'items' => array_values(array_map(fn ($i) => [...$i, 'actual' => Money::str($i['actual']), 'prior' => Money::str($i['prior'])], $items)),
+            ];
+        }
+
+        return ['groups' => $groups, 'actual' => Money::str($actual), 'prior' => Money::str($prior), 'missingRates' => array_values(array_unique($missing))];
+    }
+
+    /**
+     * Posted movements of a period sorted into sources and costs, by item,
+     * plus the per-month series.
+     *
+     * @param  Collection<int, ChartAccount>  $accounts
+     * @param  list<string>  $missing
+     * @return array{0: array<string, array<string, array{code: string, name: string, amount: BigDecimal}>>, 1: array<string, array<string, BigDecimal>>}
+     */
+    private function flows(ReportScope $scope, Collection $accounts, CarbonImmutable $from, CarbonImmutable $to, array &$missing): array
+    {
+        $currencies = $scope->entities->pluck('functional_currency', 'id');
+        $groups = ['owners' => [], 'loans' => [], 'people' => [], 'opening' => [], 'revenue' => [], 'costs' => [], 'fx' => []];
+        $series = [];
+
+        foreach ($this->totals->monthly($scope->ids(), $from, $to) as $sum) {
+            $account = $accounts->get($sum->account_id);
+            if ($account === null || ($scope->consolidated && $account->ic)) {
+                continue;
+            }
+            $group = $this->group($account, $accounts);
+            if ($group === null) {
+                continue;
+            }
+            $net = BigDecimal::of($sum->credit)->minus(BigDecimal::of($sum->debit));
+            $currency = (string) $currencies[$account->entityId];
+            $value = $this->report->convertForMonth($net, $currency, $scope->currency, $sum->month);
+            if ($value === null) {
+                $missing[] = "{$currency}/{$scope->currency} {$sum->month}";
+
+                continue;
+            }
+            // Money in reads positive; costs read positive as money out.
+            if (in_array($group, ['costs', 'fx'], true)) {
+                $value = $value->negated();
+            }
+
+            // Costs are broken down by their top category; sources by account (or person).
+            $by = match ($group) {
+                'costs' => $accounts[$account->path[min(1, count($account->path) - 1)]],
+                default => $account,
+            };
+            $label = $group === 'people' ? ($account->person ?: $account->moneyName ?: $account->name) : $by->name;
+            $k = $scope->consolidated ? $by->code.'|'.mb_strtolower($label) : 'a'.$by->id;
+            $groups[$group][$k] ??= ['code' => $group === 'people' ? '' : $by->code, 'name' => $label, 'amount' => BigDecimal::zero()];
+            $groups[$group][$k]['amount'] = $groups[$group][$k]['amount']->plus($value);
+
+            $bucket = in_array($group, ['owners', 'loans', 'people', 'opening'], true) ? 'funding' : $group;
+            $series[$sum->month][$bucket] = ($series[$sum->month][$bucket] ?? BigDecimal::zero())->plus($value);
+        }
+
+        return [$groups, $series];
     }
 
     /**

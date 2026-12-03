@@ -171,4 +171,28 @@ class OverviewReportsTest extends LedgerTestCase
         $this->assertSame(['BETA'], array_column($rows['6400']['links'], 'entity'));
         $this->assertCount(1, $rows[$this->netlify->code]['links']);
     }
+
+    public function test_the_pnl_shows_financing_next_to_the_result(): void
+    {
+        $f = $this->get(route('pnl.index', ['entity' => $this->hold->id, 'year' => 2026, 'month' => 3, 'mode' => 'ytd']))->assertOk()->inertiaProps('financing');
+
+        $groups = collect($f['groups'])->keyBy('key');
+        $this->assertSame(['owners', 'loans', 'people'], $groups->keys()->all());
+        $this->assertSame('1000', $groups['owners']['actual']);
+        $this->assertSame('3150', $groups['owners']['items'][0]['code']);
+        $this->assertSame('500', $groups['loans']['actual']);
+        $this->assertSame('Anna Koval', $groups['people']['items'][0]['name']);
+        $this->assertSame('90', $groups['people']['actual']);
+        $this->assertSame('1590', $f['actual']);
+        $this->assertSame('0', $f['prior']);
+
+        // Only March: the loan and the owners' money came earlier.
+        $march = $this->get(route('pnl.index', ['entity' => $this->hold->id, 'year' => 2026, 'month' => 3]))->assertOk()->inertiaProps('financing');
+        $this->assertSame(['people'], array_column($march['groups'], 'key'));
+
+        $csv = $this->get(route('pnl.export', ['entity' => $this->hold->id, 'year' => 2026, 'month' => 3, 'mode' => 'ytd', 'format' => 'csv']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('Financing (not in the P&L)', $csv);
+        $this->assertStringContainsString('Total financing', $csv);
+        $this->get(route('pnl.export', ['entity' => $this->hold->id, 'year' => 2026, 'month' => 3, 'mode' => 'ytd', 'format' => 'pdf']))->assertOk();
+    }
 }

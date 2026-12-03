@@ -19,7 +19,7 @@
     $drafts = $unbooked['drafts'];
     $hasUnbooked = $in['count'] + $paid['count'] + $drafts['count'] > 0;
     $hasBudget = ! $matrix && collect($data['rows'])->contains(fn ($r) => $r['budget'] !== null);
-    $missing = array_values(array_unique([...$data['missingRates'], ...$unbooked['missingRates']]));
+    $missing = array_values(array_unique([...$data['missingRates'], ...$unbooked['missingRates'], ...($financing['missingRates'] ?? [])]));
 @endphp
 <!doctype html>
 <html lang="{{ app()->getLocale() }}">
@@ -109,6 +109,23 @@
         @endif
     </table>
     <div class="note">{{ __('Costs are shown as positive numbers; subtotals are the result. Consolidated figures leave out intercompany revenue and costs.') }}</div>
+
+    @if (($financing['groups'] ?? []) !== [])
+        <h2>{{ __('Financing (not in the P&L)') }}</h2>
+        <div class="muted" style="margin-bottom:6px">{{ __('Money put in by owners, lenders and people paying from their own pocket. It funds the business but is not income, so the P&L above leaves it out. Negative: paid back or distributed.') }}</div>
+        <table>
+            <thead><tr><th></th><th class="num">{{ __('Actual') }}</th><th class="num">{{ __('Prior year') }}</th></tr></thead>
+            <tbody>
+                @foreach ($financing['groups'] as $g)
+                    <tr class="subtotal"><td>{{ $financingLabels[$g['key']] }}</td><td class="num">{{ $n($g['actual']) }}</td><td class="num">{{ $n($g['prior']) }}</td></tr>
+                    @foreach ($g['items'] as $i)
+                        <tr><td style="padding-left:14px">{{ trim($i['code'].' '.$i['name']) }}</td><td class="num">{{ $n($i['actual']) }}</td><td class="num">{{ $n($i['prior']) }}</td></tr>
+                    @endforeach
+                @endforeach
+                <tr class="total"><td>{{ __('Total financing') }}</td><td class="num">{{ $n($financing['actual']) }}</td><td class="num">{{ $n($financing['prior']) }}</td></tr>
+            </tbody>
+        </table>
+    @endif
 
     @if ($hasUnbooked)
         <h2>{{ __('Not in these figures yet') }}</h2>

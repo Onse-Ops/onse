@@ -52,6 +52,16 @@ final class ReportScope
         return new self(collect([$entity]), false, $entity->functional_currency, $entity->id);
     }
 
+    /**
+     * A scope chosen elsewhere (e.g. by the P&L filters).
+     *
+     * @param  Collection<int, Entity>  $entities
+     */
+    public static function of(Collection $entities, bool $consolidated, string $currency): self
+    {
+        return new self($entities, $consolidated, $currency, $consolidated ? null : $entities->first()?->id);
+    }
+
     /** @return list<int> */
     public function ids(): array
     {

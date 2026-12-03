@@ -2,6 +2,7 @@ import { Money } from '@/components/money';
 import { Head, Link } from '@inertiajs/react';
 import { RatesUsed, type RateUsed } from '@/components/pnl/rates-used';
 import { Unbooked, type UnbookedSummary } from '@/components/pnl/unbooked';
+import { Financing, type FinancingSummary } from '@/components/pnl/financing';
 import { AlertTriangle } from 'lucide-react';
 import { PageHeader } from '@/components/admin/page-header';
 import {
@@ -46,11 +47,13 @@ type Props = PnlFilterProps & {
         unmappedAccounts: number;
     };
     unbooked: UnbookedSummary;
+    financing: FinancingSummary;
 };
 
 export default function PnlIndex({
     statement,
     unbooked,
+    financing,
     ...filterProps
 }: Props) {
     const { t, locale } = useTrans();
@@ -230,6 +233,7 @@ export default function PnlIndex({
                         'Costs are shown as positive numbers; subtotals are the result. Consolidated figures leave out intercompany revenue and costs.',
                     )}
                 </p>
+                <Financing summary={financing} currency={statement.currency} />
                 <RatesUsed rates={statement.rates} />
                 <Unbooked summary={unbooked} currency={statement.currency} />
             </div>

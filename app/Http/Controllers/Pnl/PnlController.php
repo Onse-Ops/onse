@@ -8,6 +8,8 @@ use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Ledger\Money;
 use App\Ledger\Reports\CancelledPairs;
+use App\Ledger\Reports\Funding;
+use App\Ledger\Reports\ReportScope;
 use App\Ledger\Reports\Unbooked;
 use App\Models\BudgetVersion;
 use App\Models\Entity;
@@ -42,7 +44,21 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class PnlController extends Controller
 {
-    public function __construct(private readonly PnlReport $report, private readonly Unbooked $unbooked) {}
+    public function __construct(private readonly PnlReport $report, private readonly Unbooked $unbooked, private readonly Funding $funding) {}
+
+    /**
+     * Owners' money, loans and the like over the period and the prior year:
+     * money in that never shows in the P&L.
+     *
+     * @param  array<string, mixed>  $q
+     * @return array<string, mixed>
+     */
+    private function financing(array $q): array
+    {
+        [$priorFrom, $priorTo] = PnlReport::priorPeriod($q['from'], $q['to']);
+
+        return $this->funding->financing(ReportScope::of($q['entities']->toBase(), $q['consolidated'], $q['currency']), $q['from'], $q['to'], $priorFrom, $priorTo);
+    }
 
     public function index(Request $request): Response
     {
@@ -54,11 +70,14 @@ class PnlController extends Controller
         // Not in the figures yet: unmatched wallet/bank movements and drafts.
         $unbooked = $this->unbooked->summary($q['entities'], $user->access()->entityIdsWith(Permission::WalletsView), $q['from'], $q['to'], $q['currency'], $q['consolidated']);
         $statement['rates'] = self::mergeRates($statement['rates'], $unbooked['rates']);
+        $financing = $this->financing($q);
+        $statement['missingRates'] = array_values(array_unique([...$statement['missingRates'], ...$financing['missingRates']]));
 
         return Inertia::render('pnl/index', [
             ...$this->filters($request, $q),
             'statement' => $statement,
             'unbooked' => $unbooked,
+            'financing' => $financing,
         ]);
     }
 
@@ -160,12 +179,15 @@ class PnlController extends Controller
             : $this->report->statement($q['entities'], $q['from'], $q['to'], $q['currency'], $q['consolidated'], $q['budget']);
         $unbooked = $this->unbooked->summary($q['entities'], $user->access()->entityIdsWith(Permission::WalletsView), $q['from'], $q['to'], $q['currency'], $q['consolidated']);
         $data['rates'] = self::mergeRates($data['rates'], $unbooked['rates']);
+        $financing = $matrix ? null : $this->financing($q);
 
         if ($format === 'pdf') {
             $pdf = SafePdf::view('pnl.report', [
                 'matrix' => $matrix,
                 'data' => $data,
                 'unbooked' => $unbooked,
+                'financing' => $financing,
+                'financingLabels' => self::financingLabels(),
                 'consolidated' => $q['consolidated'],
                 'entities' => $q['entities'],
                 'from' => $q['from'],
@@ -176,7 +198,7 @@ class PnlController extends Controller
             return response($pdf, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff']);
         }
 
-        $rows = $this->exportRows($matrix, $data, $unbooked, $q);
+        $rows = $this->exportRows($matrix, $data, $unbooked, $q, $financing);
 
         return response()->streamDownload(function () use ($rows, $format) {
             $writer = $format === 'csv' ? new CsvWriter : new Writer;
@@ -194,9 +216,10 @@ class PnlController extends Controller
      * @param  array<string, mixed>  $data
      * @param  array<string, mixed>  $unbooked
      * @param  array<string, mixed>  $q
+     * @param  array<string, mixed>|null  $financing
      * @return list<list<string|BigDecimal|int|null>>
      */
-    private function exportRows(bool $matrix, array $data, array $unbooked, array $q): array
+    private function exportRows(bool $matrix, array $data, array $unbooked, array $q, ?array $financing = null): array
     {
         $dec = fn (mixed $v): ?BigDecimal => $v === null ? null : Money::of((string) $v);
         $out = [];
@@ -223,6 +246,19 @@ class PnlController extends Controller
         $out[] = [__('Currency'), (string) $q['currency'], __('Period'), $q['from']->toDateString().' – '.$q['to']->toDateString()];
         $out[] = [__('Costs are shown as positive numbers; subtotals are the result. Consolidated figures leave out intercompany revenue and costs.')];
 
+        if ($financing !== null && $financing['groups'] !== []) {
+            $labels = self::financingLabels();
+            $out[] = [];
+            $out[] = [__('Financing (not in the P&L)'), __('Actual'), null, null, null, __('Prior year')];
+            foreach ($financing['groups'] as $g) {
+                $out[] = [$labels[$g['key']], $dec($g['actual']), null, null, null, $dec($g['prior'])];
+                foreach ($g['items'] as $i) {
+                    $out[] = ['  '.trim($i['code'].' '.$i['name']), $dec($i['actual']), null, null, null, $dec($i['prior'])];
+                }
+            }
+            $out[] = [__('Total financing'), $dec($financing['actual']), null, null, null, $dec($financing['prior'])];
+        }
+
         $in = $unbooked['movements']['in'];
         $paid = $unbooked['movements']['out'];
         $drafts = $unbooked['drafts'];
@@ -237,7 +273,7 @@ class PnlController extends Controller
             $out[] = [__('Draft transactions').': '.__('Effect on the result'), null, $dec($drafts['result'])];
         }
 
-        $missing = array_values(array_unique([...$data['missingRates'], ...$unbooked['missingRates']]));
+        $missing = array_values(array_unique([...$data['missingRates'], ...$unbooked['missingRates'], ...($financing['missingRates'] ?? [])]));
         if ($missing !== []) {
             $out[] = [];
             $out[] = [__('Missing exchange rates (left out): :rates', ['rates' => implode(', ', $missing)])];
@@ -251,6 +287,17 @@ class PnlController extends Controller
         }
 
         return $out;
+    }
+
+    /** @return array<string, string> */
+    public static function financingLabels(): array
+    {
+        return [
+            'owners' => __("Owners' money"),
+            'loans' => __('Loans'),
+            'people' => __('Paid by people from their own money'),
+            'opening' => __('Opening balances'),
+        ];
     }
 
     /** Text stays text ("=…" never becomes a formula); figures are numbers, exact in CSV. */
