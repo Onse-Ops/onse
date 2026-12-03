@@ -10,7 +10,6 @@ import {
     Inbox,
     LayoutGrid,
     PieChart,
-    Receipt,
     Settings2,
     Target,
     UserRound,
@@ -132,13 +131,6 @@ export function buildNavigation(
                     title: t('Recurring'),
                     href: recurring.index(),
                 },
-            ),
-        ),
-        ...section(
-            'invoices',
-            t('Invoices'),
-            Receipt,
-            pages(
                 !!can['finance.view'] && {
                     title: t('Sales invoices'),
                     href: invoices.index(),
@@ -148,7 +140,7 @@ export function buildNavigation(
                     href: bills.index(),
                 },
                 !!can['finance.post'] && {
-                    title: t('Settings'),
+                    title: t('Invoice settings'),
                     href: invoices.settings(),
                 },
             ),

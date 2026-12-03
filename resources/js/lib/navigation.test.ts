@@ -20,6 +20,11 @@ describe('navigation', () => {
             ...nav.footer,
         ];
 
+        // Invoices are tabs of Transactions; bills have their own path.
+        expect(locate(sections, '/finance/bills')?.page.href).toBeDefined();
+        expect(
+            locate(sections, '/finance/invoices/settings')?.section.key,
+        ).toBe('transactions');
         expect(locate(sections, '/finance/wallets/inbox')?.section.key).toBe(
             'inbox',
         );
