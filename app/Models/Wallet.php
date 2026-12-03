@@ -22,6 +22,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property bool $is_active
  * @property CarbonImmutable|null $last_synced_at
  * @property string|null $last_sync_error
+ * @property CarbonImmutable|null $sync_requested_at
  * @property int|null $created_by
  * @property-read int|null $pending_count  withCount alias
  */
@@ -35,7 +36,7 @@ class Wallet extends Model
 
     protected function casts(): array
     {
-        return ['sync_from' => 'date', 'is_active' => 'boolean', 'last_synced_at' => 'datetime'];
+        return ['sync_from' => 'date', 'is_active' => 'boolean', 'last_synced_at' => 'datetime', 'sync_requested_at' => 'datetime'];
     }
 
     public function getActivitylogOptions(): LogOptions

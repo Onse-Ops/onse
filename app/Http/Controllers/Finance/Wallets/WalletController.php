@@ -6,10 +6,10 @@ use App\Audit\Audit;
 use App\Crypto\ChainClients;
 use App\Crypto\CreateWallet;
 use App\Crypto\MoveWallet;
-use App\Crypto\SyncWallet;
 use App\Enums\JournalType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Jobs\SyncWalletJob;
 use App\Ledger\LedgerException;
 use App\Ledger\Operations\RecordOpeningBalance;
 use App\Ledger\Reports\Balances;
@@ -70,6 +70,8 @@ class WalletController extends Controller
                 'syncFrom' => $w->sync_from->toDateString(),
                 'lastSyncedAt' => $w->last_synced_at?->toIso8601String(),
                 'lastSyncError' => $w->last_sync_error,
+                // A job that died without clearing the flag stops showing after a while.
+                'syncing' => $w->sync_requested_at !== null && $w->sync_requested_at->gt(now()->subMinutes(15)),
                 'pendingCount' => $w->pending_count,
                 'canManage' => $user->can(Permission::WalletsManage->value, $w->entity_id),
                 'tokens' => $w->tokens->map(function (WalletToken $t) use ($sums, $inbox) {
@@ -215,16 +217,20 @@ class WalletController extends Controller
         return to_route('finance.wallets.index');
     }
 
-    public function sync(Wallet $wallet, SyncWallet $sync): RedirectResponse
+    /**
+     * Queue a sync now. A chain provider can take a while (paging, rate
+     * limits), so the page doesn't wait: the wallet shows as syncing and
+     * the page refreshes itself until the job is done.
+     */
+    public function sync(Wallet $wallet): RedirectResponse
     {
         Gate::authorize(Permission::WalletsManage->value, $wallet->entity_id);
 
-        $result = $sync->handle($wallet);
-        Audit::log('wallet_synced', $wallet, ['imported' => $result['imported'], 'error' => $result['error']]);
+        $wallet->forceFill(['sync_requested_at' => now()])->save();
+        SyncWalletJob::dispatch($wallet);   // unique per wallet: joins a sync already queued
+        Audit::log('wallet_sync_requested', $wallet);
 
-        Inertia::flash('toast', $result['error'] === null
-            ? ['type' => 'success', 'message' => __(':n new transfers imported.', ['n' => $result['imported']])]
-            : ['type' => 'error', 'message' => __('Sync failed: :error', ['error' => mb_substr($result['error'], 0, 200)])]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Sync started. The wallet updates here when it is done.')]);
 
         return back();
     }

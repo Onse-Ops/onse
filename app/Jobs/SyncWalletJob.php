@@ -26,8 +26,23 @@ class SyncWalletJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(SyncWallet $sync): void
     {
-        if ($this->wallet->is_active) {
-            $sync->handle($this->wallet);
+        try {
+            if ($this->wallet->is_active) {
+                $sync->handle($this->wallet);
+            }
+        } finally {
+            $this->done();
         }
+    }
+
+    /** Killed (timeout) or out of tries: the wallet no longer shows as syncing. */
+    public function failed(): void
+    {
+        $this->done();
+    }
+
+    private function done(): void
+    {
+        Wallet::query()->whereKey($this->wallet->id)->update(['sync_requested_at' => null]);
     }
 }

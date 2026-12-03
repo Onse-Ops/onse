@@ -1,4 +1,5 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePoll } from '@inertiajs/react';
+import { useEffect } from 'react';
 import { action } from '@/lib/action';
 import { Money } from '@/components/money';
 import {
@@ -60,6 +61,8 @@ type WalletRow = {
     syncFrom: string;
     lastSyncedAt: string | null;
     lastSyncError: string | null;
+    /** A queued "Sync now" that hasn't finished yet. */
+    syncing: boolean;
     pendingCount: number;
     canManage: boolean;
     tokens: Token[];
@@ -79,6 +82,22 @@ export default function WalletsIndex({
     providers,
 }: Props) {
     const { t, locale } = useTrans();
+    // While a queued sync runs, refresh the wallets until it is done.
+    const syncing = rows.some((w) => w.syncing);
+    const { start, stop } = usePoll(
+        3000,
+        { only: ['wallets'] },
+        { autoStart: false },
+    );
+    useEffect(() => {
+        if (syncing) {
+            start();
+        } else {
+            stop();
+        }
+
+        return stop;
+    }, [syncing, start, stop]);
 
     return (
         <>
@@ -207,6 +226,7 @@ export default function WalletsIndex({
                                     <Button
                                         size="sm"
                                         variant="outline"
+                                        disabled={w.syncing}
                                         onClick={() =>
                                             action.post(
                                                 wallets.sync.url(w.id),
@@ -215,8 +235,16 @@ export default function WalletsIndex({
                                             )
                                         }
                                     >
-                                        <RefreshCw />
-                                        {t('Sync now')}
+                                        <RefreshCw
+                                            className={
+                                                w.syncing
+                                                    ? 'animate-spin'
+                                                    : undefined
+                                            }
+                                        />
+                                        {w.syncing
+                                            ? t('Syncing…')
+                                            : t('Sync now')}
                                     </Button>
                                     <Button
                                         size="sm"
