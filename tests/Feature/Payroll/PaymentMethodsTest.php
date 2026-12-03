@@ -6,6 +6,7 @@ use App\Enums\MoneyAccountType;
 use App\Enums\SystemRole;
 use App\Models\Engagement;
 use App\Models\Entity;
+use App\Models\MoneyAccount;
 use App\Models\PayrollRun;
 use App\Models\Person;
 use App\Models\User;
@@ -13,7 +14,7 @@ use App\Models\Wallet;
 use App\Models\WalletToken;
 use Tests\Feature\Finance\LedgerTestCase;
 
-/** A company pays with what it has: bank accounts by currency, wallets by network. */
+/** A company pays with the bank accounts (by currency) and wallets (by network) chosen for payroll. */
 class PaymentMethodsTest extends LedgerTestCase
 {
     private const TRON_ADDRESS = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
@@ -30,13 +31,13 @@ class PaymentMethodsTest extends LedgerTestCase
         $this->entity = $this->entity();
         $this->user = $this->userWithRole(SystemRole::Employee);
         $this->anna = Person::factory()->create(['legal_name' => 'Anna Koval', 'user_id' => $this->user->id]);
-        $this->moneyAccount($this->entity, 'EUR', MoneyAccountType::Bank, 'Main EUR');
+        $this->moneyAccount($this->entity, 'EUR', MoneyAccountType::Bank, 'Main EUR')->update(['pays_payroll' => true]);
     }
 
     private function tronWallet(Entity $entity): Wallet
     {
         $usdt = $this->moneyAccount($entity, 'USDT', MoneyAccountType::CryptoWallet, 'Treasury');
-        $wallet = Wallet::query()->create(['entity_id' => $entity->id, 'chain' => 'tron', 'address' => 'TTreasury00000000000000000000000', 'label' => 'T', 'custodian' => 'self', 'sync_from' => '2026-01-01']);
+        $wallet = Wallet::query()->create(['entity_id' => $entity->id, 'chain' => 'tron', 'address' => 'TTreasury00000000000000000000000', 'label' => 'T', 'custodian' => 'self', 'sync_from' => '2026-01-01', 'pays_payroll' => true]);
         WalletToken::query()->create(['wallet_id' => $wallet->id, 'token' => 'USDT', 'currency_code' => 'USDT', 'decimals' => 6, 'money_account_id' => $usdt->id]);
 
         return $wallet;
@@ -88,12 +89,55 @@ class PaymentMethodsTest extends LedgerTestCase
         $run = PayrollRun::query()->sole();
 
         $problem = fn () => $this->get(route('payroll.show', $run))->assertOk()->inertiaProps('run.lines.0.payoutProblem');
-        $this->assertSame('The company has no active TRON wallet to pay to this address.', $problem());
+        $this->assertSame('The company has no TRON wallet chosen for payroll to pay to this address.', $problem());
 
         $this->tronWallet($this->entity);
         $this->assertNull($problem());
 
         $this->anna->forceFill(['payout_details' => ['crypto_address' => self::TRON_ADDRESS, 'crypto_network' => null]])->save();
         $this->assertSame('The crypto address has no network.', $problem());
+    }
+
+    public function test_only_the_accounts_and_wallets_chosen_for_payroll_pay_people(): void
+    {
+        $wallet = $this->tronWallet($this->entity);
+        $old = $this->moneyAccount($this->entity, 'USD', MoneyAccountType::Bank, '[Old] Card');
+        $main = MoneyAccount::query()->where('name', 'Main EUR')->sole();
+        $this->engage();
+        $owner = $this->owner();
+
+        // Not ticked: listed to choose from, but not paying.
+        $this->actingAs($owner)->get(route('holding.entities.show', $this->entity))->assertInertia(fn ($p) => $p
+            ->where('paysWith.banks', [['name' => 'Main EUR', 'institution' => null, 'currency' => 'EUR']])
+            ->where('paysWithChoices.accounts', [
+                ['id' => $main->id, 'name' => 'Main EUR', 'institution' => null, 'currency' => 'EUR', 'selected' => true],
+                ['id' => $old->id, 'name' => '[Old] Card', 'institution' => null, 'currency' => 'USD', 'selected' => false],
+            ])
+            ->where('paysWithChoices.wallets', [['id' => $wallet->id, 'label' => 'T', 'network' => 'TRON', 'tokens' => ['USDT'], 'selected' => true]]));
+
+        // Untick the bank and the wallet, tick the USD account.
+        $this->actingAs($owner)->put(route('holding.entities.pays-with.update', $this->entity), ['accounts' => [$old->id], 'wallets' => []])->assertSessionHasNoErrors();
+        $this->assertFalse($main->fresh()->pays_payroll);
+        $this->assertTrue($old->fresh()->pays_payroll);
+        $this->assertFalse($wallet->fresh()->pays_payroll);
+        $this->actingAs($this->user)->get(route('portal'))->assertInertia(fn ($p) => $p->where('payoutOptions', ['networks' => [], 'bank' => true]));
+
+        // Nothing ticked: no payout options at all.
+        $this->actingAs($owner)->put(route('holding.entities.pays-with.update', $this->entity), ['accounts' => [], 'wallets' => []])->assertSessionHasNoErrors();
+        $this->actingAs($this->user)->get(route('portal'))->assertInertia(fn ($p) => $p->where('payoutOptions', ['networks' => [], 'bank' => false]));
+    }
+
+    public function test_choosing_is_limited_to_the_entitys_own_accounts_and_to_finance_posters(): void
+    {
+        $other = $this->entity('OTHR');
+        $foreign = $this->moneyAccount($other, 'EUR', MoneyAccountType::Bank, 'Elsewhere');
+
+        $this->actingAs($this->owner())->put(route('holding.entities.pays-with.update', $this->entity), ['accounts' => [$foreign->id], 'wallets' => []])
+            ->assertSessionHasErrors('accounts.0');
+        $this->assertFalse((bool) $foreign->fresh()->pays_payroll);
+
+        $viewer = $this->userWithRole(SystemRole::Auditor);
+        $this->actingAs($viewer)->put(route('holding.entities.pays-with.update', $this->entity), ['accounts' => [], 'wallets' => []])->assertForbidden();
+        $this->actingAs($viewer)->get(route('holding.entities.show', $this->entity))->assertInertia(fn ($p) => $p->where('paysWithChoices', null));
     }
 }

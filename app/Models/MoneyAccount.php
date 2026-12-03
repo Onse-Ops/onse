@@ -26,16 +26,17 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property int|null $person_id
  * @property string|null $notes
  * @property CarbonImmutable|null $archived_at
+ * @property bool $pays_payroll chosen to pay people (bank and provider accounts)
  */
 class MoneyAccount extends Model
 {
     use LogsActivity;
 
-    protected $fillable = ['entity_id', 'gl_account_id', 'name', 'type', 'currency_code', 'institution', 'identifier', 'person_id', 'notes'];
+    protected $fillable = ['entity_id', 'gl_account_id', 'name', 'type', 'currency_code', 'institution', 'identifier', 'person_id', 'notes', 'pays_payroll'];
 
     protected function casts(): array
     {
-        return ['type' => MoneyAccountType::class, 'archived_at' => 'datetime'];
+        return ['type' => MoneyAccountType::class, 'archived_at' => 'datetime', 'pays_payroll' => 'boolean'];
     }
 
     public function getActivitylogOptions(): LogOptions

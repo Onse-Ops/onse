@@ -149,7 +149,27 @@ class EntityController extends Controller
             'canViewPeople' => $user->can(Permission::PeopleView->value),
             // How it can pay people: from its accounts and wallets (finance readers only).
             'paysWith' => $user->can(Permission::FinanceView->value, $entity) ? $methods->forEntities([$entity->id])[$entity->id] : null,
+            // Choosing them is for those who manage its accounts.
+            'paysWithChoices' => $user->can(Permission::FinancePost->value, $entity) ? $methods->choices($entity->id) : null,
         ]);
+    }
+
+    /** Tick which bank accounts and wallets pay people. */
+    public function updatePaysWith(Request $request, Entity $entity, PaymentMethods $methods): RedirectResponse
+    {
+        Gate::authorize(Permission::FinancePost->value, $entity);
+
+        $data = $request->validate([
+            'accounts' => ['present', 'array'],
+            'accounts.*' => ['integer', Rule::exists('money_accounts', 'id')->where('entity_id', $entity->id)],
+            'wallets' => ['present', 'array'],
+            'wallets.*' => ['integer', Rule::exists('wallets', 'id')->where('entity_id', $entity->id)],
+        ]);
+        $methods->choose($entity->id, array_map('intval', $data['accounts']), array_map('intval', $data['wallets']));
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Payroll accounts saved.')]);
+
+        return back();
     }
 
     public function create(): Response

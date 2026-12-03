@@ -74,6 +74,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('logo', [EntityController::class, 'logo'])->name('logo');
         Route::post('logo', [EntityController::class, 'updateLogo'])->name('logo.update');
         Route::delete('logo', [EntityController::class, 'destroyLogo'])->name('logo.destroy');
+        Route::put('pays-with', [EntityController::class, 'updatePaysWith'])->name('pays-with.update');
         Route::post('ownerships', [OwnershipController::class, 'store'])->name('ownerships.store');
         Route::put('ownerships/{ownership}', [OwnershipController::class, 'update'])->name('ownerships.update');
         Route::delete('ownerships/{ownership}', [OwnershipController::class, 'destroy'])->name('ownerships.destroy');

@@ -8,11 +8,13 @@ use App\Models\MoneyAccount;
 use App\Models\Person;
 use App\Models\Wallet;
 use App\People\PayoutNetworks;
+use Illuminate\Support\Facades\DB;
 
 /**
- * How a company can pay people, read from what it already has: its active
- * bank and payment-provider accounts (by currency) and its active wallets
- * (by network, with their tokens). No separate configuration to keep in sync.
+ * How a company can pay people: the active bank and payment-provider accounts
+ * (by currency) and active wallets (by network, with their tokens) the finance
+ * team has ticked for payroll (`pays_payroll`). Old or internal accounts stay
+ * out of the people's payout options.
  */
 final class PaymentMethods
 {
@@ -26,14 +28,14 @@ final class PaymentMethods
     public function forEntities(array $entityIds): array
     {
         $banks = [];
-        MoneyAccount::query()->active()->whereIn('entity_id', $entityIds)->whereIn('type', self::BANK_TYPES)
+        MoneyAccount::query()->active()->where('pays_payroll', true)->whereIn('entity_id', $entityIds)->whereIn('type', self::BANK_TYPES)
             ->orderBy('currency_code')->orderBy('name')->get(['entity_id', 'name', 'institution', 'currency_code'])
             ->each(function (MoneyAccount $m) use (&$banks) {
                 $banks[$m->entity_id][] = ['name' => $m->name, 'institution' => $m->institution, 'currency' => $m->currency_code];
             });
 
         $networks = [];
-        $wallets = Wallet::query()->where('is_active', true)->whereIn('entity_id', $entityIds)->with('tokens:id,wallet_id,token,currency_code')->orderBy('chain')->get(['id', 'entity_id', 'chain']);
+        $wallets = Wallet::query()->where('is_active', true)->where('pays_payroll', true)->whereIn('entity_id', $entityIds)->with('tokens:id,wallet_id,token,currency_code')->orderBy('chain')->get(['id', 'entity_id', 'chain']);
         foreach ($wallets as $wallet) {
             $tokens = $networks[$wallet->entity_id][$wallet->chain]['tokens'] ?? [];
             foreach ($wallet->tokens as $token) {
@@ -51,6 +53,55 @@ final class PaymentMethods
         }
 
         return $out;
+    }
+
+    /**
+     * Everything the company could pay people from, ticked or not: for the
+     * finance team to choose.
+     *
+     * @return array{accounts: list<array{id: int, name: string, institution: string|null, currency: string, selected: bool}>, wallets: list<array{id: int, label: string, network: string, tokens: list<string>, selected: bool}>}
+     */
+    public function choices(int $entityId): array
+    {
+        $accounts = [];
+        $rows = MoneyAccount::query()->active()->where('entity_id', $entityId)->whereIn('type', self::BANK_TYPES)
+            ->orderBy('currency_code')->orderBy('name')->get(['id', 'name', 'institution', 'currency_code', 'pays_payroll']);
+        foreach ($rows as $m) {
+            $accounts[] = ['id' => (int) $m->id, 'name' => $m->name, 'institution' => $m->institution, 'currency' => $m->currency_code, 'selected' => (bool) $m->pays_payroll];
+        }
+
+        $wallets = [];
+        $rows = Wallet::query()->where('is_active', true)->where('entity_id', $entityId)->with('tokens:id,wallet_id,token,currency_code')
+            ->orderBy('chain')->orderBy('label')->get(['id', 'chain', 'label', 'pays_payroll']);
+        foreach ($rows as $w) {
+            $tokens = [];
+            foreach ($w->tokens as $token) {
+                if (! $token->isNative() && ! in_array($token->currency_code, $tokens, true)) {
+                    $tokens[] = $token->currency_code;
+                }
+            }
+            sort($tokens);
+            $wallets[] = ['id' => (int) $w->id, 'label' => $w->label, 'network' => (string) config("crypto.chains.{$w->chain}.name", $w->chain), 'tokens' => $tokens, 'selected' => (bool) $w->pays_payroll];
+        }
+
+        return ['accounts' => $accounts, 'wallets' => $wallets];
+    }
+
+    /**
+     * Tick exactly these accounts and wallets of the company for payroll.
+     *
+     * @param  array<int>  $accountIds
+     * @param  array<int>  $walletIds
+     */
+    public function choose(int $entityId, array $accountIds, array $walletIds): void
+    {
+        DB::transaction(function () use ($entityId, $accountIds, $walletIds) {
+            // One model at a time, so each change lands in the activity log.
+            MoneyAccount::query()->where('entity_id', $entityId)->whereIn('type', self::BANK_TYPES)->get()
+                ->each(fn (MoneyAccount $m) => $m->update(['pays_payroll' => in_array((int) $m->id, $accountIds, true) && $m->archived_at === null]));
+            Wallet::query()->where('entity_id', $entityId)->get()
+                ->each(fn (Wallet $w) => $w->update(['pays_payroll' => in_array((int) $w->id, $walletIds, true) && $w->is_active]));
+        });
     }
 
     /**
@@ -97,7 +148,7 @@ final class PaymentMethods
                 return __('The crypto address has no network.');
             }
             if (! in_array($network, array_column($methods['networks'], 'key'), true)) {
-                return __('The company has no active :network wallet to pay to this address.', ['network' => config("crypto.chains.{$network}.name", $network)]);
+                return __('The company has no :network wallet chosen for payroll to pay to this address.', ['network' => config("crypto.chains.{$network}.name", $network)]);
             }
 
             return null;
@@ -107,7 +158,7 @@ final class PaymentMethods
             return __('No approved IBAN.');
         }
         if (! in_array($currency, array_column($methods['banks'], 'currency'), true)) {
-            return __('The company has no bank account in :currency.', ['currency' => $currency]);
+            return __('The company has no bank account in :currency chosen for payroll.', ['currency' => $currency]);
         }
 
         return null;

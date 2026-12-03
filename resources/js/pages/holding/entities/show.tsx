@@ -1,7 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { action } from '@/lib/action';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
 import { HistoryButton } from '@/components/activity/activity-card';
@@ -17,6 +17,7 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Card,
     CardContent,
@@ -81,11 +82,29 @@ type Props = {
     canManage: boolean;
     canViewPeople: boolean;
     paysWith: PaysWith | null;
+    paysWithChoices: PaysWithChoices | null;
 };
 
 type PaysWith = {
     banks: { name: string; institution: string | null; currency: string }[];
     networks: { key: string; name: string; tokens: string[] }[];
+};
+
+type PaysWithChoices = {
+    accounts: {
+        id: number;
+        name: string;
+        institution: string | null;
+        currency: string;
+        selected: boolean;
+    }[];
+    wallets: {
+        id: number;
+        label: string;
+        network: string;
+        tokens: string[];
+        selected: boolean;
+    }[];
 };
 
 export default function EntityShow({
@@ -99,6 +118,7 @@ export default function EntityShow({
     canManage,
     canViewPeople,
     paysWith,
+    paysWithChoices,
 }: Props) {
     const { t, locale } = useTrans();
 
@@ -532,7 +552,13 @@ export default function EntityShow({
                     </CardContent>
                 </Card>
 
-                {paysWith && <PaysWithCard paysWith={paysWith} />}
+                {paysWith && (
+                    <PaysWithCard
+                        entityId={entity.id}
+                        paysWith={paysWith}
+                        choices={paysWithChoices}
+                    />
+                )}
 
                 {subsidiaries.length > 0 && (
                     <Card>
@@ -572,31 +598,65 @@ export default function EntityShow({
     );
 }
 
-/** How this company can pay people: its bank accounts and wallets. */
-function PaysWithCard({ paysWith }: { paysWith: PaysWith }) {
+/** How this company can pay people: the accounts and wallets ticked for payroll. */
+function PaysWithCard({
+    entityId,
+    paysWith,
+    choices,
+}: {
+    entityId: number;
+    paysWith: PaysWith;
+    choices: PaysWithChoices | null;
+}) {
     const { t } = useTrans();
+    const [editing, setEditing] = useState(false);
     const none = paysWith.banks.length === 0 && paysWith.networks.length === 0;
+    const canChoose =
+        choices !== null &&
+        (choices.accounts.length > 0 || choices.wallets.length > 0);
 
     return (
         <Card>
-            <CardHeader>
-                <CardTitle>{t('Pays with')}</CardTitle>
-                <CardDescription>
-                    {t(
-                        'From its active bank accounts and wallets. People see only these payout options.',
-                    )}
-                </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4 text-sm sm:grid-cols-2">
-                {none ? (
-                    <p className="text-muted-foreground sm:col-span-2">
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+                <div className="space-y-1.5">
+                    <CardTitle>{t('Pays with')}</CardTitle>
+                    <CardDescription className="text-pretty">
                         {t(
-                            'No active bank account or wallet yet: add one under Money accounts or Crypto wallets.',
+                            'The bank accounts and wallets chosen for payroll. People see only these payout options.',
                         )}
+                    </CardDescription>
+                </div>
+                {canChoose && !editing && (
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEditing(true)}
+                    >
+                        <Pencil />
+                        {t('Choose')}
+                    </Button>
+                )}
+            </CardHeader>
+            <CardContent className="text-sm">
+                {editing && choices ? (
+                    <PaysWithForm
+                        entityId={entityId}
+                        choices={choices}
+                        onDone={() => setEditing(false)}
+                    />
+                ) : none ? (
+                    <p className="text-pretty text-muted-foreground">
+                        {canChoose
+                            ? t(
+                                  'Nothing chosen yet: choose the accounts and wallets that pay people.',
+                              )
+                            : t(
+                                  'No active bank account or wallet yet: add one under Money accounts or Crypto wallets.',
+                              )}
                     </p>
                 ) : (
-                    <>
-                        <div className="grid gap-1">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid content-start gap-1">
                             <div className="text-xs text-muted-foreground">
                                 {t('Bank transfer')}
                             </div>
@@ -619,7 +679,7 @@ function PaysWithCard({ paysWith }: { paysWith: PaysWith }) {
                                 ))
                             )}
                         </div>
-                        <div className="grid gap-1">
+                        <div className="grid content-start gap-1">
                             <div className="text-xs text-muted-foreground">
                                 {t('Crypto')}
                             </div>
@@ -639,10 +699,125 @@ function PaysWithCard({ paysWith }: { paysWith: PaysWith }) {
                                 ))
                             )}
                         </div>
-                    </>
+                    </div>
                 )}
             </CardContent>
         </Card>
+    );
+}
+
+function PaysWithForm({
+    entityId,
+    choices,
+    onDone,
+}: {
+    entityId: number;
+    choices: PaysWithChoices;
+    onDone: () => void;
+}) {
+    const { t } = useTrans();
+    const [accounts, setAccounts] = useState(
+        choices.accounts.filter((a) => a.selected).map((a) => a.id),
+    );
+    const [wallets, setWallets] = useState(
+        choices.wallets.filter((w) => w.selected).map((w) => w.id),
+    );
+    const [saving, setSaving] = useState(false);
+    const toggle = (list: number[], id: number, on: boolean) =>
+        on ? [...list, id] : list.filter((x) => x !== id);
+
+    return (
+        <div className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+                <fieldset className="grid content-start gap-2">
+                    <legend className="mb-1 text-xs text-muted-foreground">
+                        {t('Bank transfer')}
+                    </legend>
+                    {choices.accounts.length === 0 && (
+                        <div className="text-muted-foreground">—</div>
+                    )}
+                    {choices.accounts.map((a) => (
+                        <label
+                            key={a.id}
+                            className="flex cursor-pointer items-center gap-2"
+                        >
+                            <Checkbox
+                                checked={accounts.includes(a.id)}
+                                onCheckedChange={(v) =>
+                                    setAccounts(
+                                        toggle(accounts, a.id, v === true),
+                                    )
+                                }
+                            />
+                            <span>
+                                <span className="font-mono">{a.currency}</span>{' '}
+                                · {a.name}
+                                {a.institution && (
+                                    <span className="text-muted-foreground">
+                                        {' '}
+                                        ({a.institution})
+                                    </span>
+                                )}
+                            </span>
+                        </label>
+                    ))}
+                </fieldset>
+                <fieldset className="grid content-start gap-2">
+                    <legend className="mb-1 text-xs text-muted-foreground">
+                        {t('Crypto')}
+                    </legend>
+                    {choices.wallets.length === 0 && (
+                        <div className="text-muted-foreground">—</div>
+                    )}
+                    {choices.wallets.map((w) => (
+                        <label
+                            key={w.id}
+                            className="flex cursor-pointer items-center gap-2"
+                        >
+                            <Checkbox
+                                checked={wallets.includes(w.id)}
+                                onCheckedChange={(v) =>
+                                    setWallets(
+                                        toggle(wallets, w.id, v === true),
+                                    )
+                                }
+                            />
+                            <span>
+                                {w.network} · {w.label}
+                                {w.tokens.length > 0 && (
+                                    <span className="text-muted-foreground">
+                                        {' '}
+                                        ({w.tokens.join(', ')})
+                                    </span>
+                                )}
+                            </span>
+                        </label>
+                    ))}
+                </fieldset>
+            </div>
+            <div className="flex gap-2">
+                <Button
+                    size="sm"
+                    disabled={saving}
+                    onClick={() =>
+                        action.put(
+                            entities.paysWith.update(entityId).url,
+                            { accounts, wallets },
+                            {
+                                onStart: () => setSaving(true),
+                                onFinish: () => setSaving(false),
+                                onSuccess: onDone,
+                            },
+                        )
+                    }
+                >
+                    {t('Save')}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={onDone}>
+                    {t('Cancel')}
+                </Button>
+            </div>
+        </div>
     );
 }
 
