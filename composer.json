@@ -2,12 +2,12 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "onse/ops",
     "type": "project",
-    "description": "Operations control panel for a holding group: finance, people, RBAC, P&L.",
+    "description": "Open-source back office for holding groups: entities, books, crypto wallets, invoicing, people and payroll.",
     "keywords": [
         "laravel",
         "framework"
     ],
-    "license": "MIT",
+    "license": "AGPL-3.0-or-later",
     "require": {
         "php": "^8.5",
         "barryvdh/laravel-dompdf": "^3.1",

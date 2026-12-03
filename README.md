@@ -1,28 +1,47 @@
-# onse-ops
+# Onse
 
-Operations control panel for a holding group: legal entities, finance and crypto wallets, people and agreements, payroll, and P&L planning. See [`product/PRD.md`](product/PRD.md).
+**Onse** is an open-source back office for holding groups: several legal entities, their books, crypto wallets, people and payroll, in one place.
 
-**Status:** Phase 0 (foundation) and Phase 1 (holding) done — authentication (local + Authentik SSO), RBAC scoped per entity, users/roles/SSO-mapping admin, audit log, en/uk; legal entities with full details, shareholdings and officers over time, ownership structure chart, entity groups, people directory, header entity switcher; Phase 2 (ledger) done — double-entry books per entity with a default chart of accounts, money accounts (bank, cash, crypto, personal), expense/income/transfer/intercompany/manual forms, drafts → posting → reversal, month close, attachments, multi-currency with daily ECB/NBU/CoinGecko rates, trial balance and account statements (CSV).
+- **Holding**: legal entities with their details, shareholdings and officers over time, an ownership structure chart, entity groups.
+- **Finance**: double-entry books per entity with a chart of accounts; bank, cash, crypto and personal accounts; expenses, income, transfers, intercompany and manual journals; drafts, posting and reversals; month close; multi-currency with daily ECB, NBU and CoinGecko rates.
+- **Crypto wallets**: wallet sync (Tron, EVM chains), an inbox to categorise transfers, rules that do it automatically.
+- **Bank statements**: CSV import into an inbox, matching to transactions and invoices.
+- **Invoicing**: sales invoices, credit notes and purchase bills with VAT/GST presets for the EU, the US and offshore jurisdictions; PDF and email; payments with FX differences; intercompany invoices that book both sides ([docs/invoicing.md](docs/invoicing.md)).
+- **People**: a people directory, engagements and pay, agreements from templates with e-signatures, ID documents (encrypted), an employee portal.
+- **Payroll**: monthly runs (draft → approved → paid) paid from bank accounts or crypto wallets.
+- **Planning**: P&L by entity and consolidated, budgets, forecasts, budget alerts, equity and vesting.
+- **Control**: roles per entity, SSO (Authentik), an append-only activity log, approval thresholds.
+- **AI and integrations**: an MCP server so assistants (Claude and others) can read the books and load documents; a REST API for external services ([docs/api.md](docs/api.md)).
+- **Languages**: English, Ukrainian, Russian, Portuguese.
 
 ## Stack
 
-Laravel 13 · PHP 8.5 · Inertia 3 · React 19 + TypeScript · Tailwind 4 / shadcn · PostgreSQL 17 · Redis · FrankenPHP · Sentry · S3-compatible storage
+Laravel 13 · PHP 8.5 · Inertia 3 · React 19 + TypeScript · Tailwind 4 / shadcn · PostgreSQL 17 · Redis · FrankenPHP
 
-## Local development
+## Self-hosting
 
-```bash
-composer setup                 # install, .env, key, migrate, npm install + build
-php artisan db:seed            # system roles (+ owner from ADMIN_EMAIL)
-composer dev                   # http://localhost:8000
-```
+Onse ships as one Docker image that runs three times: the web app, the queue worker and the scheduler. You need Docker, a domain, and an SMTP account for mail.
 
-Set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env` before seeding to get a first owner account; `SEED_DEMO_DATA=true` adds sample entities and one user per role.
-
-Full container stack (mirrors production — app, queue, scheduler, Postgres, Redis):
+### Quick try (local)
 
 ```bash
-docker compose up --build      # http://localhost:8180
+git clone https://github.com/Onse-Ops/onse.git && cd onse
+docker compose up --build          # http://localhost:8180
 ```
+
+This starts the app, queue, scheduler, Postgres and Redis with demo data. Sign in as `admin@example.com` / `password`, or set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before the first start. `docker compose --profile sso up` adds a local Authentik on :9000.
+
+### Production
+
+Use [`docker-compose.coolify.yml`](docker-compose.coolify.yml), or build `docker build --target production .` and run the image with `CONTAINER_MODE=app`, `queue` and `scheduler`.
+
+- **Coolify**: New resource → your fork of this repo → build pack _Docker Compose_ → `docker-compose.coolify.yml`. Give the `app` service your domain and fill the variables Coolify lists. Database and Redis passwords are generated for you. This file is set up for Authentik SSO. For password login instead, set `AUTH_LOCAL_ENABLED=true`, `AUTHENTIK_ENABLED=false` and `ADMIN_PASSWORD`, and put any placeholder in the three `AUTHENTIK_*` variables it requires.
+- **Required**: `APP_KEY` (`php artisan key:generate --show`), `APP_URL`, `ADMIN_EMAIL`, `DB_*`, `REDIS_*`.
+- **Recommended**: `MAIL_*`, `TRUSTED_PROXIES` behind a proxy, `DOCUMENTS_DISK=s3` + `AWS_*` for files, `SENTRY_LARAVEL_DSN`, and free API keys for `TRONGRID_API_KEY`, `ETHERSCAN_API_KEY`, `COINGECKO_API_KEY`.
+- **Backups**: back up the Postgres database and the `storage` volume (or your S3 bucket). Keep `APP_KEY` safe. ID documents and some personal fields are encrypted with it and can't be read without it.
+- **Updates**: pull the new version and redeploy; migrations run on start.
+
+Never set `SEED_DEMO_DATA=true` in production.
 
 ## Authentication
 
@@ -56,7 +75,7 @@ Also scheduled: `wallets:sync` (every few minutes), `payroll:draft` (20th of the
 
 ## AI assistants (MCP)
 
-The app is an MCP server at `/mcp`. Create a token in **Settings → API tokens** and configure your client with that URL and the header `Authorization: Bearer <token>`. Tools act as you, with your permissions: `balances`, `list-transactions`, `pnl-report`, `list-employees`, `payroll-status`, `pending-signatures`, `wallet-inbox`, and the write tools `record-expense`, `record-income`, `record-transfer`, `categorise-wallet-tx`, which create drafts unless called with `post: true`.
+The app is an MCP server at `/mcp`. Create a token in **Settings → AI assistant (MCP)** and configure your client with that URL and the header `Authorization: Bearer <token>`. Tools act as you, with your permissions: `balances`, `list-transactions`, `pnl-report`, `list-employees`, `payroll-status`, `pending-signatures`, `wallet-inbox`, and the write tools `record-expense`, `record-income`, `record-transfer`, `categorise-wallet-tx`, which create drafts unless called with `post: true`.
 
 ### Filling the system from documents
 
@@ -69,13 +88,25 @@ Give your assistant a spreadsheet, PDF, statement or contract and ask it to load
 
 Bulk tools take `items` (up to 200; budgets 2000) and report each item as ok or with the reason it failed. `dry_run: true` checks everything and saves nothing; `atomic: true` saves all or none. Entries stay drafts unless `post: true`, and every item is checked with the same permissions and rules as the web app.
 
-## Tests & checks
+## Development
+
+```bash
+composer setup                 # install, .env, key, migrate, npm install + build
+php artisan db:seed            # system roles (+ owner from ADMIN_EMAIL)
+composer dev                   # http://localhost:8000
+```
 
 ```bash
 composer test        # pint, phpstan, phpunit
-composer ci:check    # + frontend lint/format/types (what CI runs, on Postgres)
+composer ci:check    # + frontend lint, types and unit tests (what CI runs, on Postgres)
 ```
 
-## Deployment
+See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions and [CLAUDE.md](CLAUDE.md) for an architecture overview.
 
-Build `docker build --target production .` and run the same image three times with `CONTAINER_MODE=app|queue|scheduler`. Required: `APP_KEY`, `APP_URL`, `DB_*`, `REDIS_*`; recommended: `DOCUMENTS_DISK=s3` + `AWS_*`, `SENTRY_LARAVEL_DSN` (and `VITE_SENTRY_DSN` as a build arg), `TRUSTED_PROXIES`, `MAIL_*`. The app container runs migrations and the idempotent seeders on start.
+## Security
+
+Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
+
+## License
+
+Onse is free software under the [GNU Affero General Public License v3.0 or later](LICENSE). You may use, change and self-host it. If you run a modified version as a service for others, you must offer them its source code.
