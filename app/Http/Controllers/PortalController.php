@@ -11,6 +11,7 @@ use App\Models\EquityGrant;
 use App\Models\PayrollLine;
 use App\Models\Person;
 use App\Models\User;
+use App\Payroll\PaymentMethods;
 use App\People\PayoutNetworks;
 use App\People\PersonEngagementData;
 use App\People\ProfileCompleteness;
@@ -54,6 +55,7 @@ class PortalController extends Controller
             'profile' => $person ? ProfileCompleteness::for($person) : null,
             'activity' => ActivityController::recent($user, limit: 8, mine: true),
             'toSign' => $this->toSign($user),
+            'payoutOptions' => $person ? app(PaymentMethods::class)->forPerson($person) : null,
         ]);
     }
 
@@ -153,6 +155,7 @@ class PortalController extends Controller
                 'current' => $person->payout_details,
                 'pending' => $person->payout_pending,
             ],
+            'payoutOptions' => app(PaymentMethods::class)->forPerson($person),
             'documents' => PersonDocumentController::rows($user, $person),
             'documentTypes' => PersonDocumentType::options(),
             'countries' => IsoCodes::countries(),
@@ -221,7 +224,8 @@ class PortalController extends Controller
             'iban' => ['nullable', 'string', 'max:64', 'regex:/^[A-Z]{2}[0-9A-Z ]{10,40}$/i'],
             'bank_name' => ['nullable', 'string', 'max:120'],
             'crypto_address' => ['nullable', 'string', 'max:100'],
-            'crypto_network' => ['nullable', 'required_with:crypto_address', Rule::in(PayoutNetworks::KEYS)],
+            // Only networks a company they work for can pay on.
+            'crypto_network' => ['nullable', 'required_with:crypto_address', Rule::in(app(PaymentMethods::class)->forPerson($person)['networks'])],
         ]);
         if (filled($data['crypto_address'] ?? null)) {
             $address = PayoutNetworks::normalize((string) $data['crypto_network'], (string) $data['crypto_address']);
@@ -229,11 +233,16 @@ class PortalController extends Controller
                 throw ValidationException::withMessages(['crypto_address' => __('This is not a :network address.', ['network' => config("crypto.chains.{$data['crypto_network']}.name")])]);
             }
             $data['crypto_address'] = $address;
-        } else {
+        } elseif (array_key_exists('crypto_address', $data) || array_key_exists('crypto_network', $data)) {
             $data['crypto_network'] = null;
         }
 
-        $person->payout_pending = array_map(fn ($v) => is_string($v) ? trim($v) : $v, $data);
+        // The form sends only the ways a company can pay now; the rest of the
+        // details (e.g. an address for a network no longer used) stay.
+        $person->payout_pending = [
+            ...($person->payout_pending ?? $person->payout_details ?? []),
+            ...array_map(fn ($v) => is_string($v) ? trim($v) : $v, $data),
+        ];
         $person->payout_pending_at = now();
         $person->save();
 

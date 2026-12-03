@@ -21,4 +21,16 @@ final class PayoutNetworks
 
         return is_string($family) ? Address::normalize($family, $address) : null;
     }
+
+    /** A stored network as one of our keys; older free text ("TRC20", "ETH"…) maps too. */
+    public static function key(?string $value): ?string
+    {
+        $v = preg_replace('/[^a-z0-9]/', '', mb_strtolower((string) $value));
+
+        return match (true) {
+            in_array($v, ['tron', 'trx', 'trc20'], true) => 'tron',
+            in_array($v, ['ethereum', 'eth', 'erc20'], true) => 'ethereum',
+            default => null,
+        };
+    }
 }

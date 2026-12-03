@@ -20,7 +20,10 @@ import {
 } from '@/components/people/engagements-section';
 import { ActivityCard } from '@/components/activity/activity-card';
 import type { ActivityRow } from '@/components/activity/activity-list';
-import { PayoutForm } from '@/components/people/payout-form';
+import {
+    PayoutForm,
+    type PayoutOptions,
+} from '@/components/people/payout-form';
 import {
     ProfileProgress,
     type ProfileSummary,
@@ -52,6 +55,7 @@ type Props = {
     engagements?: Engagement[];
     agreements?: AgreementRow[];
     payout?: Payout;
+    payoutOptions: PayoutOptions | null;
     engagementOptions?: EngagementOptions;
     toSign: { id: number; title: string; entity: string; role: string }[];
     profile: ProfileSummary | null;
@@ -86,6 +90,7 @@ export default function Portal({
     engagements = [],
     agreements = [],
     payout = null,
+    payoutOptions,
     engagementOptions,
     toSign,
     profile,
@@ -170,7 +175,12 @@ export default function Portal({
                             </Card>
                         )}
                         <PayoutSection personId={person.id} payout={payout} />
-                        <PayoutForm current={payout?.current ?? null} />
+                        {payoutOptions && (
+                            <PayoutForm
+                                current={payout?.current ?? null}
+                                options={payoutOptions}
+                            />
+                        )}
                         <ActivityCard
                             rows={activity}
                             title={t('My activity')}

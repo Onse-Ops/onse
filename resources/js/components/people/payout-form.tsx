@@ -56,28 +56,55 @@ function detectNetwork(address: string): string {
     return '';
 }
 
-/** The person proposes payout details; HR approves them before use. */
+/** What the companies the person works for can pay with. */
+export type PayoutOptions = { networks: string[]; bank: boolean };
+
+/**
+ * The person proposes payout details; HR approves them before use. Only
+ * the ways their companies can pay are offered.
+ */
 export function PayoutForm({
     current,
+    options,
     onSaved,
     submitLabel,
 }: {
     current: Record<string, string | null> | null;
+    options: PayoutOptions;
     onSaved?: () => void;
     submitLabel?: string;
 }) {
     const { t } = useTrans();
+    const networks = PAYOUT_NETWORKS.filter((n) =>
+        options.networks.includes(n.value),
+    );
+    const allowed = (key: string) =>
+        networks.some((n) => n.value === key) ? key : '';
+    const crypto = networks.length > 0;
     const form = useForm({
         iban: current?.iban ?? '',
         bank_name: current?.bank_name ?? '',
         crypto_address: current?.crypto_address ?? '',
-        crypto_network:
+        crypto_network: allowed(
             networkKey(current?.crypto_network) ||
-            detectNetwork(current?.crypto_address ?? ''),
+                detectNetwork(current?.crypto_address ?? '') ||
+                (networks.length === 1 ? networks[0].value : ''),
+        ),
     });
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
+        // Only what is shown is sent: details for a way no company pays
+        // any more stay as they are.
+        form.transform((d) => ({
+            ...(options.bank ? { iban: d.iban, bank_name: d.bank_name } : {}),
+            ...(crypto
+                ? {
+                      crypto_address: d.crypto_address,
+                      crypto_network: d.crypto_network,
+                  }
+                : {}),
+        }));
         form.put(portalRoutes.payout.url(), {
             preserveScroll: true,
             onSuccess: () => onSaved?.(),
@@ -95,74 +122,113 @@ export function PayoutForm({
                 </CardDescription>
             </CardHeader>
             <CardContent>
-                <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-                    <div className="grid gap-2">
-                        <Label htmlFor="iban">IBAN</Label>
-                        <Input
-                            id="iban"
-                            className="font-mono"
-                            value={form.data.iban}
-                            onChange={(e) =>
-                                form.setData('iban', e.target.value)
-                            }
-                        />
-                        <InputError message={form.errors.iban} />
-                    </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor="bank_name">{t('Bank')}</Label>
-                        <Input
-                            id="bank_name"
-                            value={form.data.bank_name}
-                            onChange={(e) =>
-                                form.setData('bank_name', e.target.value)
-                            }
-                        />
-                    </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor="crypto_address">
-                            {t('Crypto address')}
-                        </Label>
-                        <Input
-                            id="crypto_address"
-                            className="font-mono"
-                            value={form.data.crypto_address}
-                            onChange={(e) => {
-                                const address = e.target.value;
-                                form.setData((d) => ({
-                                    ...d,
-                                    crypto_address: address,
-                                    crypto_network:
-                                        detectNetwork(address) ||
-                                        d.crypto_network,
-                                }));
-                            }}
-                        />
-                        <InputError message={form.errors.crypto_address} />
-                    </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor="crypto_network">{t('Network')}</Label>
-                        <NativeSelect
-                            id="crypto_network"
-                            value={form.data.crypto_network}
-                            onChange={(e) =>
-                                form.setData('crypto_network', e.target.value)
-                            }
-                        >
-                            <option value="">{t('Choose a network')}</option>
-                            {PAYOUT_NETWORKS.map((n) => (
-                                <option key={n.value} value={n.value}>
-                                    {n.label}
-                                </option>
-                            ))}
-                        </NativeSelect>
-                        <InputError message={form.errors.crypto_network} />
-                    </div>
-                    <div className="sm:col-span-2">
-                        <Button type="submit" disabled={form.processing}>
-                            {submitLabel ?? t('Send for approval')}
-                        </Button>
-                    </div>
-                </form>
+                {!options.bank && !crypto ? (
+                    <p className="text-sm text-muted-foreground">
+                        {t(
+                            'The companies you work for have no way to pay set up yet. The people team will let you know.',
+                        )}
+                    </p>
+                ) : (
+                    <form
+                        onSubmit={submit}
+                        className="grid gap-4 sm:grid-cols-2"
+                    >
+                        {options.bank && (
+                            <>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="iban">IBAN</Label>
+                                    <Input
+                                        id="iban"
+                                        className="font-mono"
+                                        value={form.data.iban}
+                                        onChange={(e) =>
+                                            form.setData('iban', e.target.value)
+                                        }
+                                    />
+                                    <InputError message={form.errors.iban} />
+                                </div>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="bank_name">
+                                        {t('Bank')}
+                                    </Label>
+                                    <Input
+                                        id="bank_name"
+                                        value={form.data.bank_name}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'bank_name',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </div>
+                            </>
+                        )}
+                        {crypto && (
+                            <>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="crypto_address">
+                                        {t('Crypto address')}
+                                    </Label>
+                                    <Input
+                                        id="crypto_address"
+                                        className="font-mono"
+                                        value={form.data.crypto_address}
+                                        onChange={(e) => {
+                                            const address = e.target.value;
+                                            form.setData((d) => ({
+                                                ...d,
+                                                crypto_address: address,
+                                                crypto_network:
+                                                    allowed(
+                                                        detectNetwork(address),
+                                                    ) || d.crypto_network,
+                                            }));
+                                        }}
+                                    />
+                                    <InputError
+                                        message={form.errors.crypto_address}
+                                    />
+                                </div>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="crypto_network">
+                                        {t('Network')}
+                                    </Label>
+                                    <NativeSelect
+                                        id="crypto_network"
+                                        value={form.data.crypto_network}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'crypto_network',
+                                                e.target.value,
+                                            )
+                                        }
+                                    >
+                                        <option value="">
+                                            {t('Choose a network')}
+                                        </option>
+                                        {networks.map((n) => (
+                                            <option
+                                                key={n.value}
+                                                value={n.value}
+                                            >
+                                                {n.label}
+                                            </option>
+                                        ))}
+                                    </NativeSelect>
+                                    <InputError
+                                        message={form.errors.crypto_network}
+                                    />
+                                </div>
+                            </>
+                        )}
+                        <div className="sm:col-span-2">
+                            <Button type="submit" disabled={form.processing}>
+                                {submitLabel ?? t('Send for approval')}
+                            </Button>
+                        </div>
+                    </form>
+                )}
             </CardContent>
         </Card>
     );

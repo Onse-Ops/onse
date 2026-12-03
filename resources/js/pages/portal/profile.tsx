@@ -9,7 +9,10 @@ import {
     type DocumentType,
     type PersonDocumentRow,
 } from '@/components/people/documents-card';
-import { PayoutForm } from '@/components/people/payout-form';
+import {
+    PayoutForm,
+    type PayoutOptions,
+} from '@/components/people/payout-form';
 import {
     ProfileProgress,
     type ProfileSummary,
@@ -53,6 +56,7 @@ type Props = {
         current: Record<string, string | null> | null;
         pending: Record<string, string | null> | null;
     };
+    payoutOptions: PayoutOptions;
     documents: PersonDocumentRow[];
     documentTypes: DocumentType[];
     countries: string[];
@@ -480,7 +484,7 @@ function DocumentsStep({
     );
 }
 
-function PayoutStep({ payout }: Props) {
+function PayoutStep({ payout, payoutOptions }: Props) {
     const { t } = useTrans();
     const shown = payout.pending ?? payout.current;
 
@@ -497,6 +501,7 @@ function PayoutStep({ payout }: Props) {
             )}
             <PayoutForm
                 current={shown}
+                options={payoutOptions}
                 onSaved={() => go('review')}
                 submitLabel={t('Send for approval')}
             />

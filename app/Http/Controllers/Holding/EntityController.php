@@ -13,6 +13,7 @@ use App\Models\EntityGroup;
 use App\Models\EntityOfficer;
 use App\Models\EntityOwnership;
 use App\Models\User;
+use App\Payroll\PaymentMethods;
 use App\Support\CurrentEntity;
 use App\Support\IsoCodes;
 use App\Support\Like;
@@ -86,7 +87,7 @@ class EntityController extends Controller
         ]);
     }
 
-    public function show(Request $request, Entity $entity): Response
+    public function show(Request $request, Entity $entity, PaymentMethods $methods): Response
     {
         Gate::authorize(Permission::EntitiesView->value, $entity);
 
@@ -146,6 +147,8 @@ class EntityController extends Controller
             'ownerEntities' => Entity::query()->accessibleBy($user, Permission::EntitiesView)->selectable($shareholders->pluck('owner_entity_id'))->whereKeyNot($entity->id)->orderBy('code')->get(['id', 'code', 'name']),
             'canManage' => $user->can(Permission::EntitiesManage->value, $entity),
             'canViewPeople' => $user->can(Permission::PeopleView->value),
+            // How it can pay people: from its accounts and wallets (finance readers only).
+            'paysWith' => $user->can(Permission::FinanceView->value, $entity) ? $methods->forEntities([$entity->id])[$entity->id] : null,
         ]);
     }
 

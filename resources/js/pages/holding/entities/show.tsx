@@ -80,6 +80,12 @@ type Props = {
     ownerEntities: { id: number; code: string; name: string }[];
     canManage: boolean;
     canViewPeople: boolean;
+    paysWith: PaysWith | null;
+};
+
+type PaysWith = {
+    banks: { name: string; institution: string | null; currency: string }[];
+    networks: { key: string; name: string; tokens: string[] }[];
 };
 
 export default function EntityShow({
@@ -92,6 +98,7 @@ export default function EntityShow({
     ownerEntities,
     canManage,
     canViewPeople,
+    paysWith,
 }: Props) {
     const { t, locale } = useTrans();
 
@@ -525,6 +532,8 @@ export default function EntityShow({
                     </CardContent>
                 </Card>
 
+                {paysWith && <PaysWithCard paysWith={paysWith} />}
+
                 {subsidiaries.length > 0 && (
                     <Card>
                         <CardHeader>
@@ -560,6 +569,80 @@ export default function EntityShow({
                 )}
             </div>
         </>
+    );
+}
+
+/** How this company can pay people: its bank accounts and wallets. */
+function PaysWithCard({ paysWith }: { paysWith: PaysWith }) {
+    const { t } = useTrans();
+    const none = paysWith.banks.length === 0 && paysWith.networks.length === 0;
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>{t('Pays with')}</CardTitle>
+                <CardDescription>
+                    {t(
+                        'From its active bank accounts and wallets. People see only these payout options.',
+                    )}
+                </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 text-sm sm:grid-cols-2">
+                {none ? (
+                    <p className="text-muted-foreground sm:col-span-2">
+                        {t(
+                            'No active bank account or wallet yet: add one under Money accounts or Crypto wallets.',
+                        )}
+                    </p>
+                ) : (
+                    <>
+                        <div className="grid gap-1">
+                            <div className="text-xs text-muted-foreground">
+                                {t('Bank transfer')}
+                            </div>
+                            {paysWith.banks.length === 0 ? (
+                                <div className="text-muted-foreground">—</div>
+                            ) : (
+                                paysWith.banks.map((b, i) => (
+                                    <div key={i}>
+                                        <span className="font-mono">
+                                            {b.currency}
+                                        </span>{' '}
+                                        · {b.name}
+                                        {b.institution && (
+                                            <span className="text-muted-foreground">
+                                                {' '}
+                                                ({b.institution})
+                                            </span>
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                        <div className="grid gap-1">
+                            <div className="text-xs text-muted-foreground">
+                                {t('Crypto')}
+                            </div>
+                            {paysWith.networks.length === 0 ? (
+                                <div className="text-muted-foreground">—</div>
+                            ) : (
+                                paysWith.networks.map((n) => (
+                                    <div key={n.key}>
+                                        {n.name}
+                                        {n.tokens.length > 0 && (
+                                            <span className="text-muted-foreground">
+                                                {' '}
+                                                · {n.tokens.join(', ')}
+                                            </span>
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </>
+                )}
+            </CardContent>
+        </Card>
     );
 }
 

@@ -20,6 +20,7 @@ use App\Models\PayrollRefund;
 use App\Models\PayrollRun;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Payroll\PaymentMethods;
 use App\Payroll\Payroll;
 use App\Payroll\PayrollCalculator;
 use App\People\PeopleAccess;
@@ -90,13 +91,14 @@ class PayrollController extends Controller
         return to_route('payroll.show', $run);
     }
 
-    public function show(Request $request, PayrollRun $run, PayrollCalculator $calculator): Response
+    public function show(Request $request, PayrollRun $run, PayrollCalculator $calculator, PaymentMethods $methods): Response
     {
         /** @var User $user */
         $user = $request->user();
         Gate::authorize(Permission::PayrollView->value, $run->entity_id);
         $run->load(['entity', 'lines.person', 'lines.engagement', 'lines.paymentItems.payment', 'payments.items.line.person', 'payments.moneyAccount', 'payments.overpaidPerson', 'payments.refunds.moneyAccount', 'payments.refunds.journalEntry:id,number', 'payments.journalEntry:id,number', 'accrualEntry:id,number', 'creator:id,name', 'approver:id,name']);
         $can = fn (Permission $p) => $user->can($p->value, $run->entity_id);
+        $paysWith = $methods->forEntities([$run->entity_id])[$run->entity_id];
 
         return Inertia::render('payroll/show', [
             'run' => [
@@ -114,7 +116,11 @@ class PayrollController extends Controller
                 'totals' => $this->totals($run->lines),
                 'combined' => $this->combined($run),
                 'lines' => $run->lines->sortBy(fn (PayrollLine $l) => $l->person->displayName())->map(fn (PayrollLine $l) => [
-                    ...$this->line($l, $can(Permission::PayrollPay) || PeopleAccess::can($user, $l->person, Permission::PeopleManage)),
+                    ...$line = $this->line($l, $withPayout = $can(Permission::PayrollPay) || PeopleAccess::can($user, $l->person, Permission::PeopleManage)),
+                    // Still to pay, but not in a way this company can: say so before payday.
+                    'payoutProblem' => $withPayout && ! $l->skipped && BigDecimal::of($line['remaining'])->isPositive()
+                        ? PaymentMethods::problem($l->payout_method, $l->currency_code, $paysWith, $l->person->payout_details)
+                        : null,
                     // Hourly / per-deliverable pay: an amount to enter, or "nothing this month".
                     'entryRequired' => $run->status->isEditable() && $l->engagement !== null && $l->compensation_id !== null
                         && $calculator->needsInput($l->engagement, $run->period, $l->currency_code),

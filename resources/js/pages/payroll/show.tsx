@@ -2,6 +2,7 @@ import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { action } from '@/lib/action';
 import { Money } from '@/components/money';
 import {
+    AlertTriangle,
     Banknote,
     CheckCircle2,
     Download,
@@ -87,6 +88,8 @@ type Line = {
     settled: string;
     remaining: string;
     payoutMethod: string;
+    /** Why the company can't pay this line the way it says (unpaid lines only). */
+    payoutProblem: string | null;
     note: string | null;
     calculation: string | null;
     hasInvoice: boolean;
@@ -505,6 +508,12 @@ export default function PayrollShow({
                                                 {l.note && (
                                                     <div className="text-xs italic">
                                                         {l.note}
+                                                    </div>
+                                                )}
+                                                {l.payoutProblem && (
+                                                    <div className="flex max-w-sm items-start gap-1 text-xs text-amber-600 dark:text-amber-400">
+                                                        <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+                                                        {l.payoutProblem}
                                                     </div>
                                                 )}
                                                 {l.skipped && (
