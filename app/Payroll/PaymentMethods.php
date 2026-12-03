@@ -64,7 +64,7 @@ final class PaymentMethods
     {
         $entityIds = array_values($person->engagements()
             ->whereIn('status', [EngagementStatus::Onboarding, EngagementStatus::Active, EngagementStatus::Notice])
-            ->distinct()->pluck('entity_id')->map(fn ($id) => (int) $id)->all());
+            ->pluck('entity_id')->map(fn ($id) => (int) $id)->unique()->all());
 
         if ($entityIds === []) {
             return ['networks' => PayoutNetworks::KEYS, 'bank' => true];
