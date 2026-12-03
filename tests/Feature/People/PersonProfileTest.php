@@ -125,7 +125,7 @@ class PersonProfileTest extends TestCase
         $upload('2020-01-01');
         $this->actingAs($user)->get(route('portal'))->assertInertia(fn ($p) => $p->where('profile.done', 6));
         $upload(now()->addYear()->toDateString());
-        $this->actingAs($user)->put(route('portal.payout'), ['crypto_address' => 'TXyz', 'crypto_network' => 'TRON']);
+        $this->actingAs($user)->put(route('portal.payout'), ['crypto_address' => 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', 'crypto_network' => 'tron'])->assertSessionHasNoErrors();
         $this->actingAs($user)->get(route('portal'))->assertInertia(fn ($p) => $p->where('profile.complete', true));
     }
 
@@ -154,5 +154,24 @@ class PersonProfileTest extends TestCase
         $this->assertStringStartsWith('passport No. FX123456 issued in Ukraine, valid until ', (string) $values['person.id_document']);
         $this->assertSame('Portugal', $values['person.tax_residency']);
         $this->assertSame('1990-05-01', $values['person.date_of_birth']);
+    }
+
+    public function test_a_payout_address_must_fit_the_chosen_network(): void
+    {
+        [$user, $person] = $this->employee();
+        $tron = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+        $eth = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+
+        $this->actingAs($user)->put(route('portal.payout'), ['crypto_address' => $tron])->assertSessionHasErrors('crypto_network');
+        $this->actingAs($user)->put(route('portal.payout'), ['crypto_address' => $tron, 'crypto_network' => 'bsc'])->assertSessionHasErrors('crypto_network');
+        $this->actingAs($user)->put(route('portal.payout'), ['crypto_address' => $tron, 'crypto_network' => 'ethereum'])->assertSessionHasErrors('crypto_address');
+        $this->actingAs($user)->put(route('portal.payout'), ['crypto_address' => 'TXyz', 'crypto_network' => 'tron'])->assertSessionHasErrors('crypto_address');
+
+        $this->actingAs($user)->put(route('portal.payout'), ['crypto_address' => " {$eth} ", 'crypto_network' => 'ethereum'])->assertSessionHasNoErrors();
+        $this->assertSame(['crypto_address' => strtolower($eth), 'crypto_network' => 'ethereum'], array_intersect_key($person->fresh()->payout_pending, ['crypto_address' => 1, 'crypto_network' => 1]));
+
+        // A bank-only payout needs no network.
+        $this->actingAs($user)->put(route('portal.payout'), ['iban' => 'PT50 0002 0123 1234 5678 9015 4', 'crypto_network' => 'tron'])->assertSessionHasNoErrors();
+        $this->assertNull($person->fresh()->payout_pending['crypto_network']);
     }
 }

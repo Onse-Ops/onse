@@ -35,6 +35,7 @@ import agreements from '@/routes/people/agreements';
 import personsRoutes from '@/routes/persons';
 import { Combobox } from '@/components/ui/combobox';
 import { CurrencyPicker } from '@/components/finance/pickers';
+import { payoutNetwork } from '@/components/people/payout-form';
 
 export type Compensation = {
     id: number;
@@ -883,7 +884,8 @@ export function PayoutSection({
                         <dt className="text-muted-foreground">{t('Wallet')}</dt>
                         <dd className="font-mono break-all">
                             {d.crypto_address}{' '}
-                            {d.crypto_network && `(${d.crypto_network})`}
+                            {d.crypto_network &&
+                                `(${payoutNetwork(d.crypto_network)})`}
                         </dd>
                     </>
                 )}

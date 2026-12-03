@@ -11,8 +11,50 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
 import { useTrans } from '@/hooks/use-trans';
 import portalRoutes from '@/routes/portal';
+
+/** Networks we pay on (PayoutNetworks::KEYS on the server). */
+export const PAYOUT_NETWORKS = [
+    { value: 'tron', label: 'TRON' },
+    { value: 'ethereum', label: 'Ethereum' },
+] as const;
+
+/** Stored key → name; older free-text entries ("TRC20", "ETH"…) map too. */
+export function payoutNetwork(value: string | null | undefined): string {
+    const key = networkKey(value);
+
+    return PAYOUT_NETWORKS.find((n) => n.value === key)?.label ?? value ?? '';
+}
+
+function networkKey(value: string | null | undefined): string {
+    const v = (value ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+    if (['tron', 'trx', 'trc20'].includes(v)) {
+        return 'tron';
+    }
+    if (['ethereum', 'eth', 'erc20'].includes(v)) {
+        return 'ethereum';
+    }
+
+    return '';
+}
+
+/** Guess the network from the address shape, while none is chosen. */
+function detectNetwork(address: string): string {
+    const a = address.trim();
+    if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a)) {
+        return 'tron';
+    }
+    if (/^0x[0-9a-fA-F]{40}$/.test(a)) {
+        return 'ethereum';
+    }
+
+    return '';
+}
 
 /** The person proposes payout details; HR approves them before use. */
 export function PayoutForm({
@@ -29,7 +71,9 @@ export function PayoutForm({
         iban: current?.iban ?? '',
         bank_name: current?.bank_name ?? '',
         crypto_address: current?.crypto_address ?? '',
-        crypto_network: current?.crypto_network ?? '',
+        crypto_network:
+            networkKey(current?.crypto_network) ||
+            detectNetwork(current?.crypto_address ?? ''),
     });
 
     const submit = (e: FormEvent) => {
@@ -82,21 +126,36 @@ export function PayoutForm({
                             id="crypto_address"
                             className="font-mono"
                             value={form.data.crypto_address}
-                            onChange={(e) =>
-                                form.setData('crypto_address', e.target.value)
-                            }
+                            onChange={(e) => {
+                                const address = e.target.value;
+                                form.setData((d) => ({
+                                    ...d,
+                                    crypto_address: address,
+                                    crypto_network:
+                                        detectNetwork(address) ||
+                                        d.crypto_network,
+                                }));
+                            }}
                         />
+                        <InputError message={form.errors.crypto_address} />
                     </div>
                     <div className="grid gap-2">
                         <Label htmlFor="crypto_network">{t('Network')}</Label>
-                        <Input
+                        <NativeSelect
                             id="crypto_network"
                             value={form.data.crypto_network}
                             onChange={(e) =>
                                 form.setData('crypto_network', e.target.value)
                             }
-                            placeholder="TRON, Ethereum…"
-                        />
+                        >
+                            <option value="">{t('Choose a network')}</option>
+                            {PAYOUT_NETWORKS.map((n) => (
+                                <option key={n.value} value={n.value}>
+                                    {n.label}
+                                </option>
+                            ))}
+                        </NativeSelect>
+                        <InputError message={form.errors.crypto_network} />
                     </div>
                     <div className="sm:col-span-2">
                         <Button type="submit" disabled={form.processing}>

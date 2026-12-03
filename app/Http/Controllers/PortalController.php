@@ -11,6 +11,7 @@ use App\Models\EquityGrant;
 use App\Models\PayrollLine;
 use App\Models\Person;
 use App\Models\User;
+use App\People\PayoutNetworks;
 use App\People\PersonEngagementData;
 use App\People\ProfileCompleteness;
 use App\People\Signing;
@@ -20,6 +21,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -219,8 +221,17 @@ class PortalController extends Controller
             'iban' => ['nullable', 'string', 'max:64', 'regex:/^[A-Z]{2}[0-9A-Z ]{10,40}$/i'],
             'bank_name' => ['nullable', 'string', 'max:120'],
             'crypto_address' => ['nullable', 'string', 'max:100'],
-            'crypto_network' => ['nullable', 'string', 'max:32'],
+            'crypto_network' => ['nullable', 'required_with:crypto_address', Rule::in(PayoutNetworks::KEYS)],
         ]);
+        if (filled($data['crypto_address'] ?? null)) {
+            $address = PayoutNetworks::normalize((string) $data['crypto_network'], (string) $data['crypto_address']);
+            if ($address === null) {
+                throw ValidationException::withMessages(['crypto_address' => __('This is not a :network address.', ['network' => config("crypto.chains.{$data['crypto_network']}.name")])]);
+            }
+            $data['crypto_address'] = $address;
+        } else {
+            $data['crypto_network'] = null;
+        }
 
         $person->payout_pending = array_map(fn ($v) => is_string($v) ? trim($v) : $v, $data);
         $person->payout_pending_at = now();
