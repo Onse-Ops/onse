@@ -33,6 +33,14 @@ class LocaleTest extends TestCase
 
         $this->get(route('login'), ['Accept-Language' => 'de-DE'])
             ->assertInertia(fn ($page) => $page->where('locale', 'en'));
+
+        // Russian and Portuguese (Portugal or Brazil) too.
+        $this->get(route('login'), ['Accept-Language' => 'ru-RU,ru;q=0.9'])
+            ->assertInertia(fn ($page) => $page->where('locale', 'ru'));
+        $this->get(route('login'), ['Accept-Language' => 'pt-PT'])
+            ->assertInertia(fn ($page) => $page->where('locale', 'pt'));
+        $this->get(route('login'), ['Accept-Language' => 'pt-BR,pt;q=0.8'])
+            ->assertInertia(fn ($page) => $page->where('locale', 'pt'));
     }
 
     public function test_user_can_switch_language(): void

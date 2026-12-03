@@ -2,24 +2,55 @@
 
 namespace Tests\Feature\I18n;
 
+use App\Support\Locales;
 use Illuminate\Support\Facades\File;
 use Symfony\Component\Finder\SplFileInfo;
 use Tests\TestCase;
 
 /**
- * Every literal UI string must have a Ukrainian translation, so a missing
- * key fails CI instead of silently showing English.
+ * Every literal UI string must be translated into every supported language
+ * (config/onse.php locales), so a missing key fails CI instead of silently
+ * showing English; translations must keep their :placeholders.
  */
 class TranslationCoverageTest extends TestCase
 {
-    /** @var array<string, string> */
-    private array $uk;
+    /** @var array<string, array<string, string>> translations by locale (English is the key) */
+    private array $catalogues = [];
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->uk = json_decode(File::get(lang_path('uk.json')), true, flags: JSON_THROW_ON_ERROR);
+        foreach (Locales::supported() as $locale) {
+            if ($locale !== 'en') {
+                $this->catalogues[$locale] = json_decode(File::get(lang_path("{$locale}.json")), true, flags: JSON_THROW_ON_ERROR);
+            }
+        }
+    }
+
+    public function test_every_language_has_a_catalogue(): void
+    {
+        $this->assertSame(['pt', 'ru', 'uk'], collect(array_keys($this->catalogues))->sort()->values()->all());
+    }
+
+    public function test_translations_keep_their_placeholders(): void
+    {
+        $broken = [];
+        foreach ($this->catalogues as $locale => $catalogue) {
+            foreach ($catalogue as $key => $value) {
+                preg_match_all('/:([a-z_]+)/i', (string) $key, $m);
+                foreach (array_unique($m[1]) as $placeholder) {
+                    if (! str_contains((string) $value, ':'.$placeholder)) {
+                        $broken[] = "{$locale}: \"{$key}\" lost :{$placeholder}";
+                    }
+                }
+                if (trim((string) $value) === '') {
+                    $broken[] = "{$locale}: \"{$key}\" is empty";
+                }
+            }
+        }
+
+        $this->assertSame([], $broken, implode("\n", $broken));
     }
 
     public function test_frontend_strings_are_translated(): void
@@ -62,10 +93,12 @@ class TranslationCoverageTest extends TestCase
     private function assertMissing(array $keys): void
     {
         $keys = array_unique(array_filter(array_map(fn (string $k) => stripslashes($k), $keys), fn (string $k) => $k !== ''));
-        $missing = array_values(array_filter($keys, fn (string $k) => ! array_key_exists($k, $this->uk)));
-
         $this->assertNotEmpty($keys, 'scanner found no strings');
-        $this->assertSame([], $missing, "Missing in lang/uk.json:\n".implode("\n", $missing));
+
+        foreach ($this->catalogues as $locale => $catalogue) {
+            $missing = array_values(array_filter($keys, fn (string $k) => ! array_key_exists($k, $catalogue)));
+            $this->assertSame([], $missing, "Missing in lang/{$locale}.json:\n".implode("\n", $missing));
+        }
     }
 
     private function isGenerated(SplFileInfo $file): bool

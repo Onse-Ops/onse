@@ -1,6 +1,18 @@
-/** Browser-provided display names, so no country/currency name tables ship. */
-const tag = (locale: string) => (locale === 'uk' ? 'uk-UA' : 'en-GB');
+/** Interface language → Intl locale (dates, numbers, country names). */
+const TAGS: Record<string, string> = {
+    en: 'en-GB',
+    uk: 'uk-UA',
+    ru: 'ru-RU',
+    pt: 'pt-PT',
+};
 
+export function localeTag(locale: string): string {
+    return TAGS[locale] ?? 'en-GB';
+}
+
+const tag = localeTag;
+
+/** Browser-provided display names, so no country/currency name tables ship. */
 const cache = new Map<string, Intl.DisplayNames>();
 
 function names(locale: string, type: 'region' | 'currency'): Intl.DisplayNames {

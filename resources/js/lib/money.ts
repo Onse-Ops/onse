@@ -1,4 +1,4 @@
-const tag = (locale: string) => (locale === 'uk' ? 'uk-UA' : 'en-GB');
+import { localeTag as tag } from '@/lib/intl';
 
 /**
  * Format a decimal string for display. Amounts arrive from the server as

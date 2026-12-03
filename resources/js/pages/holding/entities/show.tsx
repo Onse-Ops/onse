@@ -34,7 +34,13 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { useTrans } from '@/hooks/use-trans';
-import { countryName, formatDate, formatPercent, monthName } from '@/lib/intl';
+import {
+    countryName,
+    formatDate,
+    formatPercent,
+    localeTag,
+    monthName,
+} from '@/lib/intl';
 import { cn } from '@/lib/utils';
 import entities from '@/routes/holding/entities';
 import persons from '@/routes/persons';
@@ -265,7 +271,7 @@ export default function EntityShow({
                                     'Today :total% of the shares are recorded.',
                                     {
                                         total: new Intl.NumberFormat(
-                                            locale === 'uk' ? 'uk-UA' : 'en-GB',
+                                            localeTag(locale),
                                             { maximumFractionDigits: 4 },
                                         ).format(totalOwnedToday),
                                     },

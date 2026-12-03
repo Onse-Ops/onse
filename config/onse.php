@@ -59,6 +59,8 @@ return [
     'locales' => [
         'en' => 'English',
         'uk' => 'Українська',
+        'ru' => 'Русский',
+        'pt' => 'Português',
     ],
 
     // Seeded owner account (see AdminUserSeeder).
