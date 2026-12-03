@@ -31,11 +31,21 @@ type PersonRow = {
     activeRolesCount: number;
     activeShareholdingsCount: number;
     archived: boolean;
+    /** For people the viewer manages who work for us or can sign in. */
+    onboarding: Onboarding | null;
+};
+
+type Onboarding = {
+    profile: { done: number; total: number };
+    identity: 'missing' | 'unverified' | 'verified';
+    payout: 'missing' | 'pending' | 'approved';
+    toSign: number;
+    waitingOn: 'person' | 'hr' | null;
 };
 
 type Props = {
     persons: Paginated<PersonRow>;
-    filters: { search: string; archived: boolean };
+    filters: { search: string; archived: boolean; pending: boolean };
     currentEntity: { id: number; code: string } | null;
     canManage: boolean;
 };
@@ -49,12 +59,13 @@ export default function PersonsIndex({
     const { t, locale } = useTrans();
     const [search, setSearch] = useState(filters.search);
 
-    const apply = (next: { archived?: boolean }) =>
+    const apply = (next: { archived?: boolean; pending?: boolean }) =>
         router.get(
             persons.index().url,
             {
                 search: search || undefined,
                 archived: (next.archived ?? filters.archived) ? 1 : undefined,
+                pending: (next.pending ?? filters.pending) ? 1 : undefined,
             },
             { preserveState: true, replace: true },
         );
@@ -66,7 +77,7 @@ export default function PersonsIndex({
                 <PageHeader
                     title={t('Directory')}
                     description={t(
-                        'Shareholders, officers and — soon — employees and contractors.',
+                        'Shareholders, officers, employees and contractors.',
                     )}
                     actions={
                         canManage && (
@@ -117,6 +128,17 @@ export default function PersonsIndex({
                         />
                         {t('Archived only')}
                     </label>
+                    {canManage && (
+                        <label className="flex items-center gap-2 text-sm">
+                            <Checkbox
+                                checked={filters.pending}
+                                onCheckedChange={(v) =>
+                                    apply({ pending: v === true })
+                                }
+                            />
+                            {t('Onboarding not finished')}
+                        </label>
+                    )}
                 </form>
 
                 <div className="surface">
@@ -127,13 +149,16 @@ export default function PersonsIndex({
                                 <TableHead>{t('Citizenship')}</TableHead>
                                 <TableHead>{t('Current roles')}</TableHead>
                                 <TableHead>{t('Shareholdings')}</TableHead>
+                                {canManage && (
+                                    <TableHead>{t('Onboarding')}</TableHead>
+                                )}
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {page.data.length === 0 && (
                                 <TableRow>
                                     <TableCell
-                                        colSpan={4}
+                                        colSpan={canManage ? 5 : 4}
                                         className="py-8 text-center text-muted-foreground"
                                     >
                                         {t('No people found.')}
@@ -180,6 +205,19 @@ export default function PersonsIndex({
                                     <TableCell className="tabular-nums">
                                         {p.activeShareholdingsCount}
                                     </TableCell>
+                                    {canManage && (
+                                        <TableCell>
+                                            {p.onboarding ? (
+                                                <OnboardingStatus
+                                                    o={p.onboarding}
+                                                />
+                                            ) : (
+                                                <span className="text-muted-foreground">
+                                                    —
+                                                </span>
+                                            )}
+                                        </TableCell>
+                                    )}
                                 </TableRow>
                             ))}
                         </TableBody>
@@ -189,6 +227,77 @@ export default function PersonsIndex({
                 <Pagination page={page} />
             </div>
         </>
+    );
+}
+
+/** Whose move it is, and what is still open. */
+function OnboardingStatus({ o }: { o: Onboarding }) {
+    const { t } = useTrans();
+    const open: { text: string; hr: boolean }[] = [];
+    if (o.profile.done < o.profile.total) {
+        open.push({
+            text: t('Profile :done/:total', {
+                done: o.profile.done,
+                total: o.profile.total,
+            }),
+            hr: false,
+        });
+    }
+    if (o.identity === 'missing') {
+        open.push({ text: t('No ID document'), hr: false });
+    } else if (o.identity === 'unverified') {
+        open.push({ text: t('ID to verify'), hr: true });
+    }
+    if (o.payout === 'missing') {
+        open.push({ text: t('No payout details'), hr: false });
+    } else if (o.payout === 'pending') {
+        open.push({ text: t('Payout to approve'), hr: true });
+    }
+    if (o.toSign > 0) {
+        open.push({
+            text: t(':n to sign', { n: o.toSign }),
+            hr: false,
+        });
+    }
+
+    return (
+        <div className="flex flex-col items-start gap-1">
+            {o.waitingOn === null ? (
+                <Badge variant="outline" className="text-emerald-600">
+                    {t('Done')}
+                </Badge>
+            ) : (
+                <Badge
+                    variant="outline"
+                    className={
+                        o.waitingOn === 'hr'
+                            ? 'text-sky-600 dark:text-sky-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                    }
+                >
+                    {o.waitingOn === 'hr'
+                        ? t('Waiting on HR')
+                        : t('Waiting on them')}
+                </Badge>
+            )}
+            {open.length > 0 && (
+                <div className="text-xs text-muted-foreground">
+                    {open.map((i, n) => (
+                        <span
+                            key={n}
+                            className={
+                                i.hr
+                                    ? 'text-sky-600 dark:text-sky-400'
+                                    : undefined
+                            }
+                        >
+                            {n > 0 && ' · '}
+                            {i.text}
+                        </span>
+                    ))}
+                </div>
+            )}
+        </div>
     );
 }
 

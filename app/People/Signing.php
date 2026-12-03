@@ -61,7 +61,7 @@ final class Signing
 
                 // A contract with blanks is not sent: the rest must be filled first.
                 if (($missing = $this->renderer->unresolved($body)) !== []) {
-                    throw new LedgerException(__('Fill in these fields before sending: :fields. Choose the engagement and pay, or replace these placeholders with text.', ['fields' => implode(', ', $missing)]), 'agreement');
+                    throw new LedgerException(__('Fill in these fields before sending: :fields. Add the missing details (the person\'s profile, the engagement and pay), or replace these placeholders with text.', ['fields' => implode(', ', $missing)]), 'agreement');
                 }
             }
 

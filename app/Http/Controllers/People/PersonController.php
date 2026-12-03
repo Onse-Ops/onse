@@ -13,6 +13,7 @@ use App\Models\EntityOfficer;
 use App\Models\EntityOwnership;
 use App\Models\Person;
 use App\Models\User;
+use App\People\Onboarding;
 use App\People\PeopleAccess;
 use App\People\PersonDocuments;
 use App\People\PersonEngagementData;
@@ -24,6 +25,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -49,7 +52,10 @@ class PersonController extends Controller
         $archived = $request->boolean('archived');
         $current = CurrentEntity::get($request);
 
-        $persons = Person::query()
+        $pending = $request->boolean('pending');
+        $canManageAny = $user->access()->canAnywhere(Permission::PeopleManage);
+
+        $query = Person::query()
             ->visibleTo($user, Permission::PeopleView)
             ->withCount(['officerRoles as active_roles_count' => fn ($q) => $q->activeOn()])
             ->withCount(['engagements as active_engagements_count' => fn ($q) => $q->where('status', '!=', 'ended')])
@@ -61,10 +67,15 @@ class PersonController extends Controller
             }))
             ->when($archived, fn ($q) => $q->whereNotNull('archived_at'), fn ($q) => $q->active())
             ->when($current, fn ($q, Entity $e) => $q->relatedToEntity($e->id))
-            ->orderBy('legal_name')
-            ->paginate(25)
-            ->withQueryString()
-            ->through(fn (Person $p) => [
+            ->orderBy('legal_name');
+
+        // Onboarding status is HR's view: only for people the viewer manages.
+        $row = function (Person $p) use ($user, $canManageAny) {
+            $onboarding = $canManageAny && PeopleAccess::can($user, $p, Permission::PeopleManage)
+                ? Onboarding::for($p, $p->active_engagements_count > 0)
+                : null;
+
+            return [
                 'id' => $p->id,
                 'name' => $p->displayName(),
                 'legalName' => $p->legal_name,
@@ -75,11 +86,23 @@ class PersonController extends Controller
                 'activeShareholdingsCount' => $p->active_shareholdings_count,
                 'activeEngagementsCount' => $p->active_engagements_count,
                 'archived' => $p->archived_at !== null,
-            ]);
+                'onboarding' => $onboarding,
+            ];
+        };
+
+        if ($pending && $canManageAny) {
+            // "Still to finish" depends on documents, payout and signatures:
+            // worked out per person, so filter the (small) directory in PHP.
+            $rows = $query->get()->map($row)->filter(fn (array $r) => ($r['onboarding']['waitingOn'] ?? null) !== null)->values();
+            $page = Paginator::resolveCurrentPage();
+            $persons = (new LengthAwarePaginator($rows->forPage($page, 25)->values(), $rows->count(), 25, $page, ['path' => $request->url()]))->withQueryString();
+        } else {
+            $persons = $query->paginate(25)->withQueryString()->through($row);
+        }
 
         return Inertia::render('people/persons/index', [
             'persons' => $persons,
-            'filters' => ['search' => $search, 'archived' => $archived],
+            'filters' => ['search' => $search, 'archived' => $archived, 'pending' => $pending],
             'currentEntity' => $current ? ['id' => $current->id, 'code' => $current->code] : null,
             'canManage' => $user->access()->canAnywhere(Permission::PeopleManage),
         ]);

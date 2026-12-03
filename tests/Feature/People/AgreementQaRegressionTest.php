@@ -99,9 +99,26 @@ class AgreementQaRegressionTest extends LedgerTestCase
         $this->assertStringContainsString('Jane', (string) $agreement->body_html);
 
         $this->post(route('people.agreements.send', $agreement))
-            ->assertSessionHasErrors(['agreement' => __('Fill in these fields before sending: :fields. Choose the engagement and pay, or replace these placeholders with text.', ['fields' => 'compensation.amount, compensation.currency'])]);
+            ->assertSessionHasErrors(['agreement' => __('Fill in these fields before sending: :fields. Add the missing details (the person\'s profile, the engagement and pay), or replace these placeholders with text.', ['fields' => 'compensation.amount, compensation.currency'])]);
         $this->assertSame('draft', $agreement->fresh()->status->value);
         Notification::assertNothingSent();
+    }
+
+    public function test_a_field_with_no_value_yet_stays_a_placeholder_until_it_is_filled(): void
+    {
+        $p = Person::factory()->create(['legal_name' => 'Jane', 'email' => 'jane@example.com', 'citizenship' => 'UA', 'tax_id' => null]);
+        $e = $this->engagement($p);
+
+        // Not "registered in Ukraine under number ,": the gap stays visible.
+        $agreement = $this->store($this->owner(), $p, $e, null, '<p>{{person.legal_name}}, registered in {{person.citizenship}} under number {{person.tax_id}}</p>');
+        $this->assertStringContainsString('under number {{person.tax_id}}', (string) $agreement->body_html);
+        $this->post(route('people.agreements.send', $agreement))->assertSessionHasErrors('agreement');
+        $this->assertSame('draft', $agreement->fresh()->status->value);
+
+        // Filled on the profile later: sending fills it in.
+        $p->update(['tax_id' => '1234567890']);
+        $this->post(route('people.agreements.send', $agreement))->assertSessionHasNoErrors();
+        $this->assertStringContainsString('under number 1234567890', (string) $agreement->fresh()->body_html);
     }
 
     public function test_crypto_pay_is_rendered_at_its_precision(): void

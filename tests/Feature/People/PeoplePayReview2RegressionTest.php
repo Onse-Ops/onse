@@ -175,7 +175,7 @@ class PeoplePayReview2RegressionTest extends LedgerTestCase
         $agreement->signers()->create(['position' => 1, 'role' => 'employee', 'person_id' => $p->id, 'name' => 'Jane', 'email' => 'jane@example.com']);
 
         $this->actingAs($this->owner())->post(route('people.agreements.send', $agreement))
-            ->assertSessionHasErrors(['agreement' => __('Fill in these fields before sending: :fields. Choose the engagement and pay, or replace these placeholders with text.', ['fields' => 'compensation.amount'])]);
+            ->assertSessionHasErrors(['agreement' => __('Fill in these fields before sending: :fields. Add the missing details (the person\'s profile, the engagement and pay), or replace these placeholders with text.', ['fields' => 'compensation.amount'])]);
         $agreement->refresh();
         $this->assertSame('draft', $agreement->status->value);
         $this->assertStringContainsString('{{person.legal_name}}', (string) $agreement->body_html, 'a failed send changes nothing');

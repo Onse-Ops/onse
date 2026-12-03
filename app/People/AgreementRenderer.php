@@ -74,8 +74,11 @@ final class AgreementRenderer
             $values = array_diff_key($values, array_flip(self::PAY));
         }
 
+        // A field with no value yet (no tax ID on the profile, an ID without
+        // its number…) stays as {{field}}: a contract must not quietly read
+        // "under number ,". Sending refuses until it is filled or rewritten.
         return (string) preg_replace_callback(self::PATTERN, function (array $m) use ($values) {
-            return array_key_exists($m[1], $values) ? e((string) $values[$m[1]]) : $m[0];
+            return array_key_exists($m[1], $values) && filled($values[$m[1]]) ? e((string) $values[$m[1]]) : $m[0];
         }, $template);
     }
 
