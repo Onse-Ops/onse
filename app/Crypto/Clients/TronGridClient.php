@@ -10,7 +10,9 @@ use App\Models\Wallet;
 use App\Models\WalletToken;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 
 /**
  * TRON via TronGrid. Cursor = block timestamp in milliseconds.
@@ -24,6 +26,13 @@ final class TronGridClient implements ChainClient
     private const LIMIT = 200;
 
     private const MAX_PAGES = 10;
+
+    private const MIN_INTERVAL_MS = 250;
+
+    private const RATE_LIMIT_ATTEMPTS = 4;
+
+    /** Shared by every instance in the process (a scheduled run syncs wallet after wallet). */
+    private static float $lastRequestAt = 0.0;
 
     /** @var array<string, array<string, mixed>> address => account, one lookup per sync for all its assets */
     private array $accounts = [];
@@ -139,17 +148,44 @@ final class TronGridClient implements ChainClient
     }
 
     /**
+     * One GET, paced and patient: TronGrid allows a few requests a second
+     * (fewer without an API key) and, when exceeded, answers 429 and
+     * suspends the caller for some seconds. Wait that out and try again
+     * instead of failing the whole sync.
+     *
      * @param  array<string, mixed>  $query
      * @return array<string, mixed>
      */
     private function get(string $path, array $query = []): array
     {
-        return (array) $this->http()->get(rtrim((string) config('crypto.providers.trongrid.url'), '/').$path, $query)->throw()->json();
+        $url = rtrim((string) config('crypto.providers.trongrid.url'), '/').$path;
+
+        for ($attempt = 1; ; $attempt++) {
+            $this->pace();
+            $response = $this->http()->get($url, $query);
+
+            if ($response->status() !== 429 || $attempt >= self::RATE_LIMIT_ATTEMPTS) {
+                return (array) $response->throw()->json();
+            }
+
+            preg_match('/suspended for (\d+)\s*s/i', $response->body(), $m);
+            Sleep::for(min(30, (int) ($m[1] ?? 5) + 1))->seconds();
+        }
+    }
+
+    /** Space requests out: at most a few per second from this process. */
+    private function pace(): void
+    {
+        $wait = self::$lastRequestAt + self::MIN_INTERVAL_MS / 1000 - microtime(true);
+        if ($wait > 0) {
+            Sleep::for((int) ceil($wait * 1000))->milliseconds();
+        }
+        self::$lastRequestAt = microtime(true);
     }
 
     private function http(): PendingRequest
     {
-        return Http::timeout(20)->retry(2, 1000, throw: false)->acceptJson()
+        return Http::timeout(20)->retry(2, 1000, fn ($e) => ! ($e instanceof RequestException && $e->response->status() === 429), throw: false)->acceptJson()
             ->withHeaders(array_filter(['TRON-PRO-API-KEY' => config('crypto.providers.trongrid.key')]));
     }
 }

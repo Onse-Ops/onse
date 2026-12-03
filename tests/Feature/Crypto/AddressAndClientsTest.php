@@ -8,7 +8,9 @@ use App\Crypto\Clients\TronGridClient;
 use App\Crypto\CreateWallet;
 use App\Crypto\Units;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterval as Duration;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Tests\Feature\Finance\LedgerTestCase;
 
 class AddressAndClientsTest extends LedgerTestCase
@@ -146,5 +148,24 @@ class AddressAndClientsTest extends LedgerTestCase
 
         $this->assertSame('5', $client->balance($wallet, $wallet->tokens()->where('token', 'native')->first()));
         $this->assertSame('42', $client->balance($wallet, $wallet->tokens()->where('token', 'USDT')->first()));
+    }
+
+    public function test_trongrid_waits_out_its_rate_limit_instead_of_failing(): void
+    {
+        Sleep::fake();
+        $address = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+        $wallet = app(CreateWallet::class)->handle($this->entity(), 'tron', $address, 'T', 'self', CarbonImmutable::parse('2026-01-01'), ['USDT'], null);
+        Http::fake([
+            'api.trongrid.io/v1/accounts/*/transactions/trc20*' => Http::sequence()
+                ->push(['Error' => 'The user exceeds the frequency limit(500), and the query server is suspended for 8 s'], 429)
+                ->push(['data' => [
+                    ['transaction_id' => 'h1', 'type' => 'Transfer', 'block_timestamp' => 1768000000000, 'from' => $address, 'to' => 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf', 'value' => '1000000', 'token_info' => ['decimals' => 6]],
+                ], 'meta' => []]),
+        ]);
+
+        $usdt = app(TronGridClient::class)->transfers($wallet, $wallet->tokens()->where('token', 'USDT')->first());
+
+        $this->assertSame('1', $usdt[0]->amount);
+        Sleep::assertSlept(fn (Duration $d) => $d->totalSeconds === 9.0, 1);
     }
 }
