@@ -1,5 +1,5 @@
-import { Form, Head } from '@inertiajs/react';
-import { KeyRound } from 'lucide-react';
+import { Form, Head, router } from '@inertiajs/react';
+import { KeyRound, LogIn } from 'lucide-react';
 import { useState } from 'react';
 import InputError from '@/components/input-error';
 import PasskeyVerify from '@/components/passkey-verify';
@@ -22,6 +22,8 @@ type Props = {
     /** enabled: normal form; break_glass: hidden behind ?local=1; disabled: no form */
     localLogin: 'enabled' | 'break_glass' | 'disabled';
     sso: { label: string; url: string } | null;
+    /** Public demo instance: its shared accounts, one per role. */
+    demoAccounts: { email: string; password: string; role: string }[] | null;
 };
 
 export default function Login({
@@ -30,6 +32,7 @@ export default function Login({
     canResetPassword,
     localLogin,
     sso,
+    demoAccounts,
 }: Props) {
     const { t } = useTrans();
     const [showBreakGlass] = useState(
@@ -55,6 +58,10 @@ export default function Login({
                     <Alert variant="destructive">
                         <AlertDescription>{error}</AlertDescription>
                     </Alert>
+                )}
+
+                {demoAccounts && demoAccounts.length > 0 && (
+                    <DemoAccounts accounts={demoAccounts} />
                 )}
 
                 {sso && (
@@ -177,6 +184,67 @@ export default function Login({
                 )}
             </div>
         </>
+    );
+}
+
+function DemoAccounts({
+    accounts,
+}: {
+    accounts: NonNullable<Props['demoAccounts']>;
+}) {
+    const { t } = useTrans();
+    const [busy, setBusy] = useState<string | null>(null);
+
+    return (
+        <section aria-labelledby="demo-accounts" className="grid gap-3">
+            <div className="grid gap-1">
+                <h2 id="demo-accounts" className="text-sm font-medium">
+                    {t('Try the demo')}
+                </h2>
+                <p className="text-sm text-pretty text-muted-foreground">
+                    {t(
+                        'Sign in as any role to see what it can do. Data resets every night.',
+                    )}
+                </p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+                {accounts.map((account) => (
+                    <Button
+                        key={account.email}
+                        type="button"
+                        variant="outline"
+                        className="h-auto justify-start py-2 text-left"
+                        disabled={busy !== null}
+                        onClick={() =>
+                            router.post(
+                                store.url(),
+                                {
+                                    email: account.email,
+                                    password: account.password,
+                                },
+                                {
+                                    onStart: () => setBusy(account.email),
+                                    onFinish: () => setBusy(null),
+                                },
+                            )
+                        }
+                    >
+                        {busy === account.email ? (
+                            <Spinner />
+                        ) : (
+                            <LogIn aria-hidden />
+                        )}
+                        <span className="grid min-w-0">
+                            <span className="font-medium">{account.role}</span>
+                            <span className="truncate text-xs font-normal text-muted-foreground">
+                                {account.email}
+                            </span>
+                        </span>
+                    </Button>
+                ))}
+            </div>
+            <Divider label={t('or sign in with email')} />
+        </section>
     );
 }
 

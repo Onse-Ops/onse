@@ -13,7 +13,8 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([RoleSeeder::class, CurrencySeeder::class, AdminUserSeeder::class]);
 
-        if (config('onse.seed_demo_data') && ! app()->isProduction()) {
+        // Demo data never lands in production, except on a public demo instance.
+        if (config('onse.seed_demo_data') && (! app()->isProduction() || config('onse.demo'))) {
             $this->call(DemoSeeder::class);
         }
     }

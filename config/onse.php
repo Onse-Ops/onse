@@ -72,4 +72,10 @@ return [
 
     'seed_demo_data' => (bool) env('SEED_DEMO_DATA', false),
 
+    // Public demo instance (docs/demo.md): seeds demo data even in production,
+    // resets every night, lists the demo accounts on the login page and refuses
+    // changes that would lock others out or store files (App\Http\Middleware\DemoGuard).
+    // Never turn it on for real books.
+    'demo' => (bool) env('DEMO_MODE', false),
+
 ];
