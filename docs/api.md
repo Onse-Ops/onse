@@ -168,3 +168,4 @@ curl -s https://ops.example.com/api/v1/bank-lines \
   -H "Content-Type: application/json" \
   -d '{"entity":"HOLD","account":"Revolut EUR","lines":[{"external_id":"tx_1","date":"2026-11-05","amount":"-40.00","description":"Taxi"}]}'
 ```
+
