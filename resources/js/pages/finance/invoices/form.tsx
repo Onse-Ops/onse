@@ -25,6 +25,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useTrans } from '@/hooks/use-trans';
+import { invoiceTotals, lineNet, unscaled } from '@/lib/invoice-math';
 import bills from '@/routes/finance/bills';
 import invoices from '@/routes/finance/invoices';
 
@@ -123,38 +124,6 @@ type InvoiceForm = {
     lines: Line[];
     issue: boolean;
 };
-
-/** Decimal strings → scaled integers, so totals never go through floats. */
-const SCALE = 6n;
-function scaled(value: string): bigint | null {
-    const text = value.trim().replace(',', '.');
-    if (!/^-?\d+(\.\d+)?$/.test(text)) {
-        return null;
-    }
-    const negative = text.startsWith('-');
-    const [int, frac = ''] = text.replace('-', '').split('.');
-    const digits = BigInt(int + frac.padEnd(Number(SCALE), '0').slice(0, 6));
-
-    return negative ? -digits : digits;
-}
-function unscaled(value: bigint, decimals = 2): string {
-    const unit = 10n ** SCALE;
-    const step = 10n ** (SCALE - BigInt(decimals));
-    // Half away from zero at the currency's precision.
-    const abs = value < 0n ? -value : value;
-    const rounded = ((abs + step / 2n) / step) * step;
-    const int = rounded / unit;
-    const frac = (rounded % unit).toString().padStart(Number(SCALE), '0');
-    const text = `${int}.${frac.slice(0, decimals)}`;
-
-    return value < 0n && rounded !== 0n ? `-${text}` : text;
-}
-function lineNet(l: Line): bigint | null {
-    const q = scaled(l.quantity || '1');
-    const p = scaled(l.unit_price);
-
-    return q === null || p === null ? null : (q * p) / 10n ** SCALE;
-}
 
 /**
  * What tax the line most likely needs, from where seller and buyer are:
@@ -354,28 +323,10 @@ export default function InvoiceFormPage(props: Props) {
             d.lines.map((l, n) => (n === i ? { ...l, ...patch } : l)),
         );
 
-    const totals = useMemo(() => {
-        let net = 0n;
-        let tax = 0n;
-        for (const l of d.lines) {
-            const n = lineNet(l);
-            if (n === null) {
-                continue;
-            }
-            net += n;
-            const rate = rates.find((r) => String(r.id) === l.tax_rate_id);
-            if (rate && (rate.kind === 'standard' || rate.kind === 'reduced')) {
-                const r = scaled(rate.rate) ?? 0n;
-                tax += (n * r) / (100n * 10n ** SCALE);
-            }
-        }
-
-        return {
-            net: unscaled(net),
-            tax: unscaled(tax),
-            total: unscaled(net + tax),
-        };
-    }, [d.lines, rates]);
+    const totals = useMemo(
+        () => invoiceTotals(d.lines, rates),
+        [d.lines, rates],
+    );
 
     const payAccounts = props.moneyAccounts.filter(
         (m) => String(m.entityId) === d.entity_id && m.type !== 'personal',
