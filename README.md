@@ -43,6 +43,10 @@ Use [`docker-compose.coolify.yml`](docker-compose.coolify.yml), or build `docker
 
 Never set `SEED_DEMO_DATA=true` in production.
 
+### Public demo
+
+[`docker-compose.demo.yml`](docker-compose.demo.yml) runs a public "try it" instance: demo data, one-click sign-in for every role, a nightly reset, and password, token and upload changes blocked. See [docs/demo.md](docs/demo.md).
+
 ## Authentication
 
 | Setting                                                                                           | Effect                                                                         |

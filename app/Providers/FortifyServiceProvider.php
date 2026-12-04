@@ -4,8 +4,10 @@ namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
 use App\Auth\AuthSettings;
+use App\Enums\SystemRole;
 use App\Http\Responses\LogoutResponse;
 use App\Models\User;
+use Database\Seeders\DemoSeeder;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -81,18 +83,39 @@ class FortifyServiceProvider extends ServiceProvider
     }
 
     /**
+     * A demo instance lists its shared accounts so visitors sign in with one click.
+     *
+     * @return list<array{email: string, password: string, role: string}>
+     */
+    private static function demoAccounts(): array
+    {
+        $accounts = [];
+        $owner = (string) config('onse.admin.email');
+        $ownerPassword = (string) config('onse.admin.password');
+        if ($owner !== '' && $ownerPassword !== '') {
+            $accounts[] = ['email' => $owner, 'password' => $ownerPassword, 'role' => __(SystemRole::Owner->label())];
+        }
+        foreach (DemoSeeder::USERS as [$email, , $role]) {
+            $accounts[] = ['email' => $email, 'password' => DemoSeeder::PASSWORD, 'role' => __($role->label())];
+        }
+
+        return $accounts;
+    }
+
+    /**
      * Configure Fortify views.
      */
     private function configureViews(): void
     {
         Fortify::loginView(fn (Request $request) => Inertia::render('auth/login', [
-            'canResetPassword' => Features::enabled(Features::resetPasswords()),
+            'canResetPassword' => Features::enabled(Features::resetPasswords()) && ! config('onse.demo'),
             'status' => $request->session()->get('status'),
             'error' => $request->session()->get('error'),
             // Password form: shown normally, or behind ?local=1 for break-glass.
             'localLogin' => AuthSettings::localEnabled()
                 ? 'enabled'
                 : (AuthSettings::localOffered() ? 'break_glass' : 'disabled'),
+            'demoAccounts' => config('onse.demo') ? self::demoAccounts() : null,
             'sso' => AuthSettings::ssoEnabled() ? [
                 'label' => config('onse.authentik.label'),
                 'url' => route('auth.authentik.redirect'),

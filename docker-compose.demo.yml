@@ -1,0 +1,121 @@
+# Public demo instance of onse-ops (see docs/demo.md). Same image as production,
+# with DEMO_MODE on: demo data seeded on start, reset every night at 04:00
+# (Europe/Berlin), demo accounts on the login page, email only to the log, and
+# no password/2FA/token changes or file uploads.
+#
+# In Coolify: New resource → this repo → Build pack "Docker Compose", compose
+# file `docker-compose.demo.yml`; give `app` your demo domain and set APP_URL
+# and APP_KEY. NEVER put real data in it: everyone can sign in.
+
+x-app: &app
+    build:
+        context: .
+        dockerfile: Dockerfile
+        target: production
+    restart: unless-stopped
+    environment: &app-env
+        APP_NAME: '${APP_NAME:-Onse demo}'
+        APP_ENV: production
+        APP_DEBUG: 'false'
+        APP_URL: '${APP_URL:?set APP_URL, e.g. https://demo.example.com}'
+        APP_KEY: '${APP_KEY:?generate with php artisan key:generate --show}'
+        APP_LOCALE: '${APP_LOCALE:-en}'
+        TRUSTED_PROXIES: '*'
+        LOG_CHANNEL: stderr
+        LOG_LEVEL: '${LOG_LEVEL:-warning}'
+        DB_CONNECTION: pgsql
+        DB_HOST: postgres
+        DB_PORT: 5432
+        DB_DATABASE: onse_ops
+        DB_USERNAME: '${SERVICE_USER_POSTGRES}'
+        DB_PASSWORD: '${SERVICE_PASSWORD_POSTGRES}'
+        REDIS_CLIENT: predis
+        REDIS_HOST: redis
+        REDIS_PORT: 6379
+        REDIS_PASSWORD: '${SERVICE_PASSWORD_REDIS}'
+        CACHE_STORE: redis
+        QUEUE_CONNECTION: redis
+        SESSION_DRIVER: redis
+        SESSION_SECURE_COOKIE: 'true'
+        # Mail never leaves the server.
+        MAIL_MAILER: log
+        MAIL_FROM_ADDRESS: demo@example.com
+        MAIL_FROM_NAME: 'Onse demo'
+        # Optional: wallet sync and crypto prices work without keys, slowly.
+        TRONGRID_API_KEY: '${TRONGRID_API_KEY:-}'
+        ETHERSCAN_API_KEY: '${ETHERSCAN_API_KEY:-}'
+        COINGECKO_API_KEY: '${COINGECKO_API_KEY:-}'
+        WALLET_SYNC_MINUTES: '60'
+        SENTRY_LARAVEL_DSN: '${SENTRY_LARAVEL_DSN:-}'
+        # Demo: public accounts, listed on the login page.
+        DEMO_MODE: 'true'
+        SEED_DEMO_DATA: 'true'
+        ADMIN_EMAIL: admin@example.com
+        ADMIN_NAME: 'Olivia Owner'
+        ADMIN_PASSWORD: password
+        AUTH_LOCAL_ENABLED: 'true'
+        AUTHENTIK_ENABLED: 'false'
+    volumes:
+        - storage:/app/storage
+    depends_on:
+        postgres:
+            condition: service_healthy
+        redis:
+            condition: service_healthy
+
+services:
+    app:
+        <<: *app
+        environment:
+            <<: *app-env
+            CONTAINER_MODE: app
+        expose:
+            - '80'
+
+    queue:
+        <<: *app
+        environment:
+            <<: *app-env
+            CONTAINER_MODE: queue
+
+    # Runs the nightly demo:reset, plus the usual FX, payroll and recurring jobs.
+    scheduler:
+        <<: *app
+        environment:
+            <<: *app-env
+            CONTAINER_MODE: scheduler
+
+    postgres:
+        image: postgres:17-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: onse_ops
+            POSTGRES_USER: '${SERVICE_USER_POSTGRES}'
+            POSTGRES_PASSWORD: '${SERVICE_PASSWORD_POSTGRES}'
+        volumes:
+            - pgdata:/var/lib/postgresql/data
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d onse_ops']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    redis:
+        image: redis:7-alpine
+        restart: unless-stopped
+        command: ['redis-server', '--requirepass', '${SERVICE_PASSWORD_REDIS}']
+        healthcheck:
+            test:
+                [
+                    'CMD-SHELL',
+                    'redis-cli -a "$$REDIS_PASSWORD" ping | grep PONG',
+                ]
+            interval: 5s
+            timeout: 5s
+            retries: 10
+        environment:
+            REDIS_PASSWORD: '${SERVICE_PASSWORD_REDIS}'
+
+volumes:
+    storage:
+    pgdata:

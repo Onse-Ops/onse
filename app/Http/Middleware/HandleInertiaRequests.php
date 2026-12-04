@@ -76,6 +76,8 @@ class HandleInertiaRequests extends Middleware
             'locale' => $locale,
             'locales' => config('onse.locales'),
             'translations' => Inertia::once(fn () => Translations::forLocale($locale))->as('translations-'.$locale),
+            // Public demo instance: shows the "resets nightly" banner.
+            'demo' => (bool) config('onse.demo'),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

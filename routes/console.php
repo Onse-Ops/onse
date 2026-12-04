@@ -23,3 +23,8 @@ Schedule::command('pnl:alerts')->dailyAt('08:00')->timezone('Europe/Berlin')->wi
 Schedule::command('recurring:run')->dailyAt('06:30')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
 
 Schedule::command('agreements:reminders')->dailyAt('09:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
+
+// Public demo instance: start again from fresh demo data every night.
+if (config('onse.demo')) {
+    Schedule::command('demo:reset')->dailyAt('04:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
+}

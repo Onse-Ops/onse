@@ -37,6 +37,22 @@ use Illuminate\Database\Seeder;
  */
 class DemoSeeder extends Seeder
 {
+    /** Password of every demo account (also shown on a demo instance's login page). */
+    public const PASSWORD = 'password';
+
+    /**
+     * One account per role: email, name, role, entity code (null = all entities).
+     *
+     * @var list<array{string, string, SystemRole, ?string}>
+     */
+    public const USERS = [
+        ['finance@example.com', 'Fiona Finance', SystemRole::Finance, null],
+        ['hr@example.com', 'Harry HR', SystemRole::Hr, null],
+        ['manager@example.com', 'Mira Manager', SystemRole::Manager, 'OPS-UA'],
+        ['auditor@example.com', 'Adam Auditor', SystemRole::Auditor, 'HOLD'],
+        ['employee@example.com', 'Eve Employee', SystemRole::Employee, null],
+    ];
+
     public function run(): void
     {
         $holding = Entity::query()->firstOrCreate(['code' => 'HOLD'], [
@@ -52,19 +68,12 @@ class DemoSeeder extends Seeder
         $this->seedStructure($holding, $ops, $tech);
         $this->seedFinance($holding, $ops);
 
-        $demo = [
-            ['finance@example.com', 'Fiona Finance', SystemRole::Finance, null],
-            ['hr@example.com', 'Harry HR', SystemRole::Hr, null],
-            ['manager@example.com', 'Mira Manager', SystemRole::Manager, $ops],
-            ['auditor@example.com', 'Adam Auditor', SystemRole::Auditor, $holding],
-            ['employee@example.com', 'Eve Employee', SystemRole::Employee, null],
-        ];
-
-        foreach ($demo as [$email, $name, $role, $entity]) {
+        $entities = ['HOLD' => $holding, 'OPS-UA' => $ops];
+        foreach (self::USERS as [$email, $name, $role, $entityCode]) {
             $user = User::query()->firstOrCreate(['email' => $email], [
-                'name' => $name, 'password' => 'password', 'is_active' => true,
+                'name' => $name, 'password' => self::PASSWORD, 'is_active' => true,
             ]);
-            $user->assignRole($role, $entity);
+            $user->assignRole($role, $entityCode === null ? null : $entities[$entityCode]);
         }
 
         $this->seedPeopleAndPlanning($holding, $ops, $tech);

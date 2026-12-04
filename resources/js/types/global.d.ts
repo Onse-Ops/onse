@@ -15,6 +15,7 @@ declare module '@inertiajs/core' {
             locales: Record<string, string>;
             translations: Record<string, string>;
             sidebarOpen: boolean;
+            demo: boolean;
             [key: string]: unknown;
         };
     }
