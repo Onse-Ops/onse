@@ -10,12 +10,16 @@ import { cn } from '@/lib/utils';
  */
 export function SectionTabs() {
     const { t } = useTrans();
-    const { auth, inboxCount } = usePage<{ inboxCount?: number }>().props;
+    const { auth, inboxCount, navTab } = usePage<{
+        inboxCount?: number;
+        navTab?: string;
+    }>().props;
     const { currentUrl } = useCurrentUrl();
     const nav = buildNavigation(t, auth.can, inboxCount ?? 0);
     const current = locate(
         [...nav.main.flatMap((g) => g.sections), ...nav.footer],
         currentUrl,
+        navTab,
     );
 
     if (current === null || current.section.pages.length < 2) {

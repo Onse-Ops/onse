@@ -121,6 +121,7 @@ class InvoiceController extends Controller
         return Inertia::render('finance/invoices/form', [
             'invoice' => null,
             'kind' => $kind->value,
+            'navTab' => self::navTab($kind),
             'defaults' => ['entityId' => CurrentEntity::id($request), 'date' => CarbonImmutable::today()->toDateString()],
             ...$this->formOptions($user),
         ]);
@@ -162,6 +163,7 @@ class InvoiceController extends Controller
         $sellerSide = $invoice->kind === InvoiceKind::Sales;
 
         return Inertia::render('finance/invoices/show', [
+            'navTab' => self::navTab($invoice->kind),
             'invoice' => [
                 'id' => $invoice->id,
                 'kind' => $invoice->kind->value,
@@ -237,6 +239,7 @@ class InvoiceController extends Controller
                 ])->values(),
             ],
             'kind' => $invoice->kind->value,
+            'navTab' => self::navTab($invoice->kind),
             'defaults' => ['entityId' => $invoice->entity_id, 'date' => $invoice->issue_date->toDateString()],
             ...$this->formOptions($user, $invoice->entity_id),
         ]);
@@ -581,5 +584,11 @@ class InvoiceController extends Controller
             'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->pluck('code'),
             'euCountries' => TaxPresets::euCountries(),
         ];
+    }
+
+    /** Which menu tab an invoice page belongs to (bills open under /finance/invoices/…). */
+    private static function navTab(InvoiceKind $kind): string
+    {
+        return $kind === InvoiceKind::Purchase ? 'bills' : 'sales';
     }
 }

@@ -9,7 +9,7 @@ import {
     FileSpreadsheet,
     Inbox,
     LayoutGrid,
-    PieChart,
+    Receipt,
     Settings2,
     Target,
     UserRound,
@@ -55,7 +55,16 @@ import { toUrl } from '@/lib/utils';
 type Href = NonNullable<InertiaLinkProps['href']>;
 
 /** One screen; shown as a tab inside its section. */
-export type NavPage = { title: string; href: Href; group?: string };
+export type NavPage = {
+    title: string;
+    href: Href;
+    group?: string;
+    /**
+     * Names the tab for pages whose URL can't (a bill opens under
+     * /finance/invoices/…); the page sends it as the `navTab` prop.
+     */
+    tab?: string;
+};
 
 /** One sidebar entry: a job to be done, with its related screens as tabs. */
 export type NavSection = {
@@ -120,7 +129,7 @@ export function buildNavigation(
             ArrowLeftRight,
             pages(
                 !!can['finance.view'] && {
-                    title: t('Transactions'),
+                    title: t('All'),
                     href: transactions.index(),
                 },
                 !!can['finance.view'] && {
@@ -131,16 +140,25 @@ export function buildNavigation(
                     title: t('Recurring'),
                     href: recurring.index(),
                 },
+            ),
+        ),
+        ...section(
+            'invoices',
+            t('Invoices'),
+            Receipt,
+            pages(
                 !!can['finance.view'] && {
                     title: t('Sales invoices'),
                     href: invoices.index(),
+                    tab: 'sales',
                 },
                 !!can['finance.view'] && {
                     title: t('Bills'),
                     href: bills.index(),
+                    tab: 'bills',
                 },
                 !!can['finance.post'] && {
-                    title: t('Invoice settings'),
+                    title: t('Settings'),
                     href: invoices.settings(),
                 },
             ),
@@ -164,6 +182,9 @@ export function buildNavigation(
                 },
             ),
         ),
+    ];
+
+    const finance: NavSection[] = [
         ...section(
             'reports',
             t('Reports'),
@@ -251,17 +272,6 @@ export function buildNavigation(
                 },
             ),
         ),
-        ...section(
-            'equity',
-            t('Equity'),
-            PieChart,
-            pages(
-                !!can['equity.view'] && {
-                    title: t('Equity'),
-                    href: equity.index(),
-                },
-            ),
-        ),
     ];
 
     const company: NavSection[] = [
@@ -277,6 +287,10 @@ export function buildNavigation(
                 !!can['entities.view'] && {
                     title: t('Structure'),
                     href: structure(),
+                },
+                !!can['equity.view'] && {
+                    title: t('Equity'),
+                    href: equity.index(),
                 },
                 !!can['entities.manage:global'] && {
                     title: t('Entity groups'),
@@ -352,7 +366,8 @@ export function buildNavigation(
         ),
     );
 
-    const staff = [...work, ...money, ...people, ...company].length > 0;
+    const staff =
+        [...work, ...money, ...finance, ...people, ...company].length > 0;
     const home: NavSection[] = [
         {
             key: 'dashboard',
@@ -392,6 +407,7 @@ export function buildNavigation(
         main: [
             { label: null, sections: home },
             { label: t('Money'), sections: money },
+            { label: t('Finance'), sections: finance },
             { label: t('People'), sections: people },
             { label: t('Company'), sections: company },
         ].filter((g) => g.sections.length > 0),
@@ -407,11 +423,13 @@ function pathOf(href: Href): string {
 
 /**
  * The section and page the current path belongs to: the longest page path
- * that prefixes it (so /finance/wallets/inbox is the inbox, not wallets).
+ * that prefixes it (so /finance/wallets/inbox is the inbox, not wallets),
+ * or the section's page named by `tab` when the page sends one.
  */
 export function locate(
     sections: NavSection[],
     currentPath: string,
+    tab?: string | null,
 ): { section: NavSection; page: NavPage } | null {
     let best: { section: NavSection; page: NavPage; length: number } | null =
         null;
@@ -427,5 +445,11 @@ export function locate(
         }
     }
 
-    return best ? { section: best.section, page: best.page } : null;
+    if (best === null) {
+        return null;
+    }
+    // A page that knows its tab (a bill under /finance/invoices/12) picks it.
+    const named = tab ? best.section.pages.find((p) => p.tab === tab) : null;
+
+    return { section: best.section, page: named ?? best.page };
 }

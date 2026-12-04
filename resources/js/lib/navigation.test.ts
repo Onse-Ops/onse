@@ -10,6 +10,15 @@ describe('navigation', () => {
         const entries = nav.main.flatMap((g) => g.sections);
         expect(entries.length).toBeLessThanOrEqual(12);
         expect(nav.footer.map((s) => s.key)).toEqual(['settings']);
+        expect(
+            nav.main.map((g) => [g.label, g.sections.map((s) => s.key)]),
+        ).toEqual([
+            [null, ['dashboard', 'inbox', 'activity']],
+            ['Money', ['transactions', 'invoices', 'accounts']],
+            ['Finance', ['reports', 'budgets']],
+            ['People', ['people', 'agreements', 'payroll']],
+            ['Company', ['entities']],
+        ]);
         expect(entries.find((s) => s.key === 'inbox')?.badge).toBe(3);
     });
 
@@ -20,11 +29,25 @@ describe('navigation', () => {
             ...nav.footer,
         ];
 
-        // Invoices are tabs of Transactions; bills have their own path.
-        expect(locate(sections, '/finance/bills')?.page.href).toBeDefined();
+        expect(locate(sections, '/finance/bills')?.page.tab).toBe('bills');
         expect(
             locate(sections, '/finance/invoices/settings')?.section.key,
-        ).toBe('transactions');
+        ).toBe('invoices');
+        // A bill opens under /finance/invoices/…; the page names its tab.
+        expect(locate(sections, '/finance/invoices/12')?.page.tab).toBe(
+            'sales',
+        );
+        expect(
+            locate(sections, '/finance/invoices/12', 'bills')?.page.tab,
+        ).toBe('bills');
+        expect(
+            locate(sections, '/finance/invoices/create', 'bills')?.section.key,
+        ).toBe('invoices');
+        // An unknown tab never moves the page out of its section.
+        expect(
+            locate(sections, '/finance/transactions/12', 'bills')?.page.title,
+        ).toBe('All');
+        expect(locate(sections, '/equity')?.section.key).toBe('entities');
         expect(locate(sections, '/finance/wallets/inbox')?.section.key).toBe(
             'inbox',
         );

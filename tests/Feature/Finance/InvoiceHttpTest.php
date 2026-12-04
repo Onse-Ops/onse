@@ -72,9 +72,11 @@ class InvoiceHttpTest extends LedgerTestCase
         $this->post(route('finance.invoices.store'), $this->payload(['payment_options' => ['accounts' => [$bank->id], 'wallets' => []]]))->assertSessionHasNoErrors();
         $invoice = Invoice::query()->sole();
         $this->assertTrue($invoice->isDraft());
+        $this->get(route('finance.invoices.create', ['kind' => 'purchase']))->assertOk()->assertInertia(fn ($p) => $p->where('navTab', 'bills'));
+        $this->get(route('finance.invoices.edit', $invoice))->assertOk()->assertInertia(fn ($p) => $p->where('navTab', 'sales'));
 
         $this->get(route('finance.invoices.show', $invoice))->assertOk()->assertInertia(fn ($p) => $p
-            ->where('document.draft', true)->where('document.total', '2 500.00')
+            ->where('navTab', 'sales')->where('document.draft', true)->where('document.total', '2 500.00')
             ->where('document.accounts.0.identifier', 'CY17 0020 0128 0000 0012 0052 7600')
             ->where('can.issue', true)->where('can.send', false));
 
