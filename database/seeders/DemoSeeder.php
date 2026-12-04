@@ -94,7 +94,7 @@ class DemoSeeder extends Seeder
             return $person;
         };
         $eve = $hire('Eve Employee', 'employee@example.com', $holding, 'employment', 'Operations manager', '4200', 'EUR', $today->subYear()->toDateString());
-        $hire('Taras Developer', 'dev@example.com', $ops, 'contractor', 'Backend developer', '3500', 'USDT', $today->subMonths(8)->toDateString());
+        $hire('Alex Developer', 'dev@example.com', $ops, 'contractor', 'Backend developer', '3500', 'USDT', $today->subMonths(8)->toDateString());
         $hire('Oksana Designer', 'designer@example.com', $ops, 'employment', 'Product designer', '95000', 'UAH', $month->addDays(9)->toDateString());
         $hire('Rui Engineer', 'rui@example.com', $tech, 'employment', 'Engineer', '3800', 'EUR', $today->subMonths(3)->toDateString());
         if ($user = User::query()->where('email', 'employee@example.com')->first()) {

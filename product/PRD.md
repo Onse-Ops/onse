@@ -1,7 +1,7 @@
 # onse-ops — Product Requirements Document
 
 **Status:** v1.4 · 2026-11-27 · Phases 0–7 implemented (v1 scope)
-**Owner:** Taras D
+**Owner:** Onse maintainers
 **Type:** Internal, self-hosted operations control panel for a single holding group
 
 ---
