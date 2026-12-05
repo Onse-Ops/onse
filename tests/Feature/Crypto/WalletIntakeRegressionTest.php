@@ -116,6 +116,8 @@ class WalletIntakeRegressionTest extends CryptoTestCase
         [$a] = $this->twoPayments();
         $entity = $a->wallet->entity;
         $person = Person::factory()->create();
+        // The transfer goes to their approved address.
+        $person->forceFill(['payout_details' => ['crypto_address' => $a->to_address, 'crypto_network' => 'ethereum']])->save();
         $engagement = Engagement::query()->create(['person_id' => $person->id, 'entity_id' => $entity->id, 'type' => 'contractor', 'title' => 'Dev', 'start_date' => '2026-01-01']);
         $engagement->compensations()->create(['amount' => '90', 'currency_code' => 'EUR', 'effective_from' => '2026-01-01']);
         $this->post(route('payroll.store'), ['entity_id' => $entity->id, 'month' => '2026-01'])->assertSessionHasNoErrors();

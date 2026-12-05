@@ -17,6 +17,10 @@ $csv = fn (mixed $value): array => is_string($value) ? array_values(array_filter
 
 return [
 
+    // Key for the payout-details seal (App\People\PayoutSeal). Empty: derived
+    // from APP_KEY. Changing it invalidates every seal (re-approve details).
+    'payout_seal_key' => env('PAYOUT_SEAL_KEY'),
+
     'auth' => [
         // Email + password (and passkeys). When false, only SSO can log in,
         // except for the break-glass emails below.

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\Permission;
+use App\People\PayoutSeal;
 use Carbon\CarbonImmutable;
 use Database\Factories\PersonFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,6 +35,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property array<string, string|null>|null $payout_details encrypted
  * @property array<string, string|null>|null $payout_pending encrypted
  * @property CarbonImmutable|null $payout_pending_at
+ * @property string|null $payout_seal
+ * @property string|null $payout_pending_seal
  * @property-read int|null $active_roles_count  withCount alias
  * @property-read int|null $active_shareholdings_count  withCount alias
  * @property-read int|null $active_engagements_count  withCount alias
@@ -70,6 +73,21 @@ class Person extends Model
 
     protected static function booted(): void
     {
+        // The app is the only writer of payout details: seal whatever it saves,
+        // so a value changed or moved outside it shows (PayoutSeal).
+        static::saved(function (Person $person) {
+            $seals = [];
+            if ($person->wasChanged('payout_details') || ($person->wasRecentlyCreated && $person->payout_details !== null)) {
+                $seals['payout_seal'] = PayoutSeal::sign($person->id, $person->payout_details);
+            }
+            if ($person->wasChanged('payout_pending') || ($person->wasRecentlyCreated && $person->payout_pending !== null)) {
+                $seals['payout_pending_seal'] = PayoutSeal::sign($person->id, $person->payout_pending);
+            }
+            if ($seals !== []) {
+                $person->forceFill($seals)->saveQuietly();
+            }
+        });
+
         // Sensitive fields are left out of the normal change log (their values
         // must not be copied in clear), so record *that* they changed.
         static::updated(function (Person $person) {
@@ -81,6 +99,29 @@ class Person extends Model
                     ->log('sensitive_updated');
             }
         });
+    }
+
+    /**
+     * Seal the payout details as they are now. For the places that write them
+     * (submit, approve): saving the same value again isn't a change, so the
+     * saved() hook alone would leave an outdated seal in place.
+     */
+    public function sealPayout(): void
+    {
+        $this->payout_seal = PayoutSeal::sign($this->id, $this->payout_details);
+        $this->payout_pending_seal = PayoutSeal::sign($this->id, $this->payout_pending);
+    }
+
+    /** Approved payout details are as the app saved them for this person. */
+    public function payoutIntact(): bool
+    {
+        return PayoutSeal::valid($this->id, $this->payout_details, $this->payout_seal);
+    }
+
+    /** The requested change is as the person submitted it. */
+    public function payoutPendingIntact(): bool
+    {
+        return PayoutSeal::valid($this->id, $this->payout_pending, $this->payout_pending_seal);
     }
 
     public function getActivitylogOptions(): LogOptions

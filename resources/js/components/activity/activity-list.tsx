@@ -99,6 +99,9 @@ export function useActivityLabels() {
         line_corrected: t('Line corrected'),
         recalculated: t('Recalculated'),
         paid: t('Payment recorded'),
+        paid_to_other_address: t(
+            'Paid to an address other than the approved one',
+        ),
         payment_reversed: t('Payment reversed'),
         refunded: t('Refund recorded'),
         refund_reversed: t('Refund reversed'),

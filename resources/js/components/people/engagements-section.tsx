@@ -1,6 +1,6 @@
-import { Link, useForm, router } from '@inertiajs/react';
+import { Link, useForm, router, usePage } from '@inertiajs/react';
 import { Money } from '@/components/money';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import InputError from '@/components/input-error';
@@ -97,6 +97,9 @@ export type Payout = {
     pending: Record<string, string | null> | null;
     pendingAt: string | null;
     canApprove: boolean;
+    /** False: changed outside the app (only sent to HR). */
+    currentIntact?: boolean;
+    pendingIntact?: boolean;
 } | null;
 
 export function EngagementsSection({
@@ -860,9 +863,21 @@ export function PayoutSection({
     payout: Payout;
 }) {
     const { t } = useTrans();
+    const { errors } = usePage().props;
     if (!payout) {
         return null;
     }
+
+    const tampered = (message: string) => (
+        <p className="flex items-start gap-1.5 text-sm text-destructive">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            {message}
+        </p>
+    );
+    const ends = (value: string) => {
+        const v = value.replace(/\s/g, '');
+        return v.length <= 12 ? v : `${v.slice(0, 6)}…${v.slice(-4)}`;
+    };
 
     const show = (d: Record<string, string | null> | null) =>
         d && Object.values(d).some(Boolean) ? (
@@ -901,16 +916,49 @@ export function PayoutSection({
             </CardHeader>
             <CardContent className="space-y-4">
                 {show(payout.current)}
+                {payout.currentIntact === false &&
+                    tampered(
+                        t(
+                            'These details failed the integrity check: they were changed outside the app. Payroll will not pay to them. Ask the person to submit their details again.',
+                        ),
+                    )}
                 {payout.pending && (
                     <div className="space-y-2 rounded-md border border-warning/40 p-3">
                         <div className="text-sm font-medium">
                             {t('Requested change')}
                         </div>
                         {show(payout.pending)}
+                        {payout.pendingIntact === false &&
+                            tampered(
+                                t(
+                                    'This request failed the integrity check: it was changed outside the app. Reject it and ask the person to submit their details again.',
+                                ),
+                            )}
+                        {payout.canApprove &&
+                            payout.pendingIntact !== false &&
+                            (payout.pending.crypto_address ||
+                                payout.pending.iban) && (
+                                <p className="text-xs text-muted-foreground">
+                                    {t(
+                                        'Before approving, confirm with them by a call or chat (not email) that it is theirs: :value.',
+                                        {
+                                            value: [
+                                                payout.pending.iban,
+                                                payout.pending.crypto_address,
+                                            ]
+                                                .filter((v): v is string => !!v)
+                                                .map(ends)
+                                                .join(', '),
+                                        },
+                                    )}
+                                </p>
+                            )}
+                        <InputError message={errors.payout} />
                         {payout.canApprove && (
                             <div className="flex gap-2">
                                 <Button
                                     size="sm"
+                                    disabled={payout.pendingIntact === false}
                                     onClick={() =>
                                         router.post(
                                             personsRoutes.payout.url(personId),

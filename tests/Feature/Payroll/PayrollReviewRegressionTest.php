@@ -117,7 +117,8 @@ class PayrollReviewRegressionTest extends LedgerTestCase
         $wallet = Wallet::query()->create(['entity_id' => $this->entity->id, 'chain' => 'tron', 'address' => 'TTreasury00000000000000000000000', 'label' => 'T', 'custodian' => 'self', 'sync_from' => '2026-01-01']);
         $token = WalletToken::query()->create(['wallet_id' => $wallet->id, 'token' => 'USDT', 'currency_code' => 'USDT', 'decimals' => 6, 'money_account_id' => $usdt->id]);
         $tx = WalletTransaction::query()->create(['wallet_id' => $wallet->id, 'wallet_token_id' => $token->id, 'tx_hash' => 'h', 'log_index' => 0, 'occurred_at' => '2026-12-01 10:00:00', 'direction' => 'out', 'from_address' => $wallet->address, 'to_address' => 'TX', 'amount' => '5', 'currency_code' => 'USDT']);
-        $base = ['money_account_id' => $usdt->id, 'date' => '2026-12-01', 'rate' => '0.9', 'wallet_transaction_id' => $tx->id];
+        // No approved address here: paid elsewhere on purpose.
+        $base = ['money_account_id' => $usdt->id, 'date' => '2026-12-01', 'rate' => '0.9', 'wallet_transaction_id' => $tx->id, 'other_address' => true];
         $line = $run->lines()->sole();
 
         $this->post(route('payroll.pay', $run), [...$base, 'items' => [['line_id' => $line->id, 'paid' => '1100', 'settled' => '1000']]])->assertSessionHasErrors('wallet_transaction_id');

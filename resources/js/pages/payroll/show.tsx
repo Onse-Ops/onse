@@ -1109,6 +1109,16 @@ function InvoiceButton({
     );
 }
 
+/** Same address? (case-insensitive for EVM, exact for TRON — as the server.) */
+function sameAddress(a: string | null, b: string): boolean {
+    if (!a) {
+        return false;
+    }
+    return a.startsWith('0x') || b.startsWith('0x')
+        ? a.toLowerCase() === b.toLowerCase()
+        : a === b;
+}
+
 type Candidate = {
     id: number;
     date: string;
@@ -1142,6 +1152,7 @@ function PayDialog({
         reference: '',
         wallet_transaction_id: '',
         owed_back: true,
+        other_address: false,
     });
     const account = accounts.find(
         (a) => String(a.id) === form.data.money_account_id,
@@ -1206,6 +1217,15 @@ function PayDialog({
           ])
         : '0';
     const overpaid = !!tx && items.length > 0 && signOf(excess) > 0;
+    // People ticked whose approved address isn't where the transfer went.
+    const elsewhere = tx
+        ? items
+              .map((i) => open_lines.find((l) => l.id === i.line_id))
+              .filter(
+                  (l): l is Line =>
+                      !!l && !sameAddress(l.person.cryptoAddress, tx.to),
+              )
+        : [];
     const overpaidPerson =
         items.length === 1
             ? open_lines.find((l) => l.id === items[0].line_id)?.person.name
@@ -1218,6 +1238,7 @@ function PayDialog({
             rate: d.rate || null,
             wallet_transaction_id: d.wallet_transaction_id || null,
             owed_back: overpaid && d.owed_back,
+            other_address: elsewhere.length > 0 && d.other_address,
             items,
         }));
         form.post(payroll.pay.url(run.id), {
@@ -1519,6 +1540,43 @@ function PayDialog({
                                 ))}
                             </NativeSelect>
                         </Field>
+                    )}
+                    {tx && elsewhere.length > 0 && (
+                        <div className="space-y-1">
+                            <label className="flex items-start gap-2 rounded-md border border-warning/50 p-3 text-sm">
+                                <Checkbox
+                                    checked={form.data.other_address}
+                                    onCheckedChange={(v) =>
+                                        form.setData(
+                                            'other_address',
+                                            v === true,
+                                        )
+                                    }
+                                />
+                                <span>
+                                    <span className="flex items-center gap-1.5 font-medium">
+                                        <AlertTriangle className="size-4 shrink-0 text-warning" />
+                                        {t(
+                                            'This transfer did not go to the approved address of :names',
+                                            {
+                                                names: elsewhere
+                                                    .map((l) => l.person.name)
+                                                    .join(', '),
+                                            },
+                                        )}
+                                    </span>
+                                    <span className="block font-mono text-xs break-all text-muted-foreground">
+                                        {`→ ${tx.to}`}
+                                    </span>
+                                    <span className="block text-xs text-muted-foreground">
+                                        {t(
+                                            'Tick to confirm you paid this address on purpose. It is recorded in the activity log.',
+                                        )}
+                                    </span>
+                                </span>
+                            </label>
+                            <InputError message={errors.other_address} />
+                        </div>
                     )}
                     {overpaid &&
                         tx &&
