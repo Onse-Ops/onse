@@ -34,6 +34,8 @@ class PayrollOverpaymentTest extends LedgerTestCase
         parent::setUp();
         $this->entity = $this->entity();
         $this->jane = Person::factory()->create();
+        // Transfers below go to her approved address.
+        $this->jane->forceFill(['payout_details' => ['crypto_address' => 'TJane', 'crypto_network' => 'tron']])->save();
         $this->actingAs($this->owner());
         $this->rate('USDT', '0.9', '2026-11-27');
         $this->usdt = $this->moneyAccount($this->entity, 'USDT', MoneyAccountType::CryptoWallet, 'Treasury');

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Ledger\Money;
+use App\People\PayoutSeal;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -37,6 +38,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $invoice_path
  * @property string|null $invoice_name
  * @property string|null $accrual_rate
+ * @property int|null $pay_from_account_id planned paying account (payout plan)
+ * @property array{details: array<string, string|null>|null, seal: string|null}|null $payout_snapshot the person's approved payout details when the run was approved
  */
 class PayrollLine extends Model
 {
@@ -63,6 +66,7 @@ class PayrollLine extends Model
             'deduction' => 'decimal:18',
             'employer_tax' => 'decimal:18',
             'accrual_rate' => 'decimal:18',
+            'payout_snapshot' => 'encrypted:array',
         ];
     }
 
@@ -71,6 +75,32 @@ class PayrollLine extends Model
         return LogOptions::defaults()->useLogName('payroll')
             ->logOnly(['base', 'bonus', 'allowance', 'deduction', 'employer_tax', 'skipped', 'note', 'invoice_name', 'invoice_path'])
             ->logOnlyDirty()->dontLogEmptyChanges();
+    }
+
+    /** Keep the person's approved payout details as they are now (on approval). */
+    public function snapshotPayout(): void
+    {
+        $person = $this->person;
+        $this->payout_snapshot = ['details' => $person->payout_details, 'seal' => $person->payout_seal];
+    }
+
+    /**
+     * Where this line is paid: the details approved with the run, or (runs
+     * approved before snapshots) the person's current approved ones.
+     *
+     * @return array<string, string|null>|null
+     */
+    public function payoutDetails(): ?array
+    {
+        return $this->payout_snapshot !== null ? $this->payout_snapshot['details'] : $this->person->payout_details;
+    }
+
+    /** Those details are as the app saved them for this person (PayoutSeal). */
+    public function payoutIntact(): bool
+    {
+        return $this->payout_snapshot !== null
+            ? PayoutSeal::valid($this->person_id, $this->payout_snapshot['details'], $this->payout_snapshot['seal'])
+            : $this->person->payoutIntact();
     }
 
     public function gross(): BigDecimal

@@ -2,6 +2,7 @@
 
 namespace App\Payroll;
 
+use App\Crypto\Address;
 use App\Crypto\CategoriseTransaction;
 use App\Enums\JournalType;
 use App\Enums\PayrollStatus;
@@ -231,6 +232,7 @@ final class Payroll
             foreach ($run->lines()->with('person')->orderBy('id')->get() as $line) {
                 $rate = $this->support->rate($line->currency_code, $entity, $rateDate, null, 'run');
                 $line->accrual_rate = Money::str($rate);
+                $this->snapshotPayout($line);
                 $line->save();
                 array_push($lines, ...$this->accrualLines($run, $line, $rate));
             }
@@ -402,6 +404,7 @@ final class Payroll
                         $line->refresh()->load('person');
                         $rate = $this->support->rate($line->currency_code, $entity, $rateDate, null, 'run');
                         $line->accrual_rate = Money::str($rate);
+                        $this->snapshotPayout($line);
                         $line->save();
                         array_push($entries, ...$this->accrualLines($run, $line, $rate));
                         $added++;
@@ -431,6 +434,15 @@ final class Payroll
                     $line->save();
                     array_push($entries, ...$this->flipped($old), ...$this->accrualLines($run, $line, $rate));
                     $changed++;
+                }
+            }
+
+            // Lines still owed pay to the details approved now.
+            foreach ($run->lines()->with('person')->get() as $line) {
+                if ($line->net()->minus($line->settled())->isPositive() && $line->payout_snapshot !== null
+                    && $line->payout_snapshot['seal'] !== $line->person->payout_seal) {
+                    $this->snapshotPayout($line);
+                    $line->save();
                 }
             }
 
@@ -504,9 +516,9 @@ final class Payroll
      *
      * @param  list<array{line_id: int, paid: mixed, settled?: mixed}>  $items
      */
-    public function pay(PayrollRun $run, MoneyAccount $account, CarbonImmutable $date, array $items, User $user, ?string $reference = null, mixed $rate = null, ?int $walletTransactionId = null, bool $owedBack = false): PayrollPayment
+    public function pay(PayrollRun $run, MoneyAccount $account, CarbonImmutable $date, array $items, User $user, ?string $reference = null, mixed $rate = null, ?int $walletTransactionId = null, bool $owedBack = false, bool $otherAddress = false): PayrollPayment
     {
-        return DB::transaction(function () use ($run, $account, $date, $items, $user, $reference, $rate, $walletTransactionId, $owedBack) {
+        return DB::transaction(function () use ($run, $account, $date, $items, $user, $reference, $rate, $walletTransactionId, $owedBack, $otherAddress) {
             $run = $this->lockRun($run);
             $this->assertStatus($run, PayrollStatus::Approved);
             $entity = $run->entity;
@@ -523,6 +535,7 @@ final class Payroll
             $cleared = BigDecimal::zero();
 
             $seen = [];
+            $paidLines = [];
             foreach ($items as $i => $item) {
                 if (isset($seen[(int) $item['line_id']])) {
                     throw new LedgerException(__('Each person once per payment.'), "items.{$i}.line_id");
@@ -560,6 +573,7 @@ final class Payroll
                     $lines[] = new LineInput($payable, true, $line->currency_code, $settled, $accrualRate, null, "Payroll {$run->label()} — {$line->person->displayName()}", $functional, $line->person_id);
                 }
                 $paidLine = $line;
+                $paidLines[] = $line;
                 $rows[] = ['payroll_line_id' => $line->id, 'paid' => Money::str($paid), 'settled' => Money::str($settled), 'functional' => Money::str($functional)];
                 $totalPaid = $totalPaid->plus($paid);
                 $cleared = $cleared->plus($functional);
@@ -583,6 +597,7 @@ final class Payroll
                     throw new LedgerException(__('The transfer was :amount :currency; the payment is :paid.', ['amount' => (string) $sent->strippedOfTrailingZeros(), 'currency' => $tx->currency_code, 'paid' => (string) $totalPaid->strippedOfTrailingZeros()]), 'wallet_transaction_id');
                 }
             }
+            $mismatch = $tx !== null ? $this->assertPaidToApproved($tx, $paidLines, $otherAddress) : [];
 
             $payRate = $this->support->rate($currency, $entity, $date, $rate);
             // Never below one minor unit (a cent of USD is still a posting in EUR);
@@ -627,6 +642,11 @@ final class Payroll
 
             $this->refreshPaidStatus($run);
             activity('payroll')->causedBy($user)->performedOn($run)->withProperties(['payment_id' => $payment->id, 'entry' => $entry->number])->event('paid')->log('paid');
+            if ($tx !== null && $mismatch !== []) {
+                activity('payroll')->causedBy($user)->performedOn($run)
+                    ->withProperties(['payment_id' => $payment->id, 'to' => $tx->to_address, 'person_ids' => $mismatch])
+                    ->event('paid_to_other_address')->log('paid_to_other_address');
+            }
 
             return $payment;
         });
@@ -795,6 +815,47 @@ final class Payroll
             ->latest('occurred_at')
             ->limit(50)
             ->get();
+    }
+
+    /**
+     * Keep the person's approved payout details on the line, refusing details
+     * changed or moved outside the app (PayoutSeal).
+     */
+    private function snapshotPayout(PayrollLine $line): void
+    {
+        if (! $line->person->payoutIntact()) {
+            throw new LedgerException(__('The payout details of :name failed the integrity check: they were changed outside the app. Ask them to submit their details again and approve them before running payroll.', ['name' => $line->person->displayName()]), 'run');
+        }
+        $line->snapshotPayout();
+    }
+
+    /**
+     * A matched transfer went to the address approved for each person paid.
+     * Paying elsewhere needs `$otherAddress` (said on purpose); details that
+     * fail the integrity check are never used.
+     *
+     * @param  list<PayrollLine>  $lines
+     * @return list<int> people paid somewhere else than approved
+     */
+    private function assertPaidToApproved(WalletTransaction $tx, array $lines, bool $otherAddress): array
+    {
+        $mismatch = [];
+        foreach ($lines as $line) {
+            if (! $line->payoutIntact()) {
+                throw new LedgerException(__('The payout details of :name failed the integrity check: they were changed outside the app. Ask them to submit their details again and approve them.', ['name' => $line->person->displayName()]), 'wallet_transaction_id');
+            }
+            $address = $line->payoutDetails()['crypto_address'] ?? null;
+            if (blank($address) || ! Address::equals((string) $tx->to_address, (string) $address)) {
+                if (! $otherAddress) {
+                    throw new LedgerException(blank($address)
+                        ? __(':name has no approved crypto address, and this transfer went to :to. Confirm that you paid this address on purpose.', ['name' => $line->person->displayName(), 'to' => $tx->to_address])
+                        : __('This transfer went to :to, not to the address approved for :name (:address). Confirm that you paid this address on purpose.', ['to' => $tx->to_address, 'name' => $line->person->displayName(), 'address' => $address]), 'other_address');
+                }
+                $mismatch[] = $line->person_id;
+            }
+        }
+
+        return $mismatch;
     }
 
     /** The day a transfer happened, in the books' time zone. */

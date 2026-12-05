@@ -97,6 +97,9 @@ final class PersonEngagementData
                 'current' => $person->payout_details,
                 'pending' => $person->payout_pending,
                 'pendingAt' => $person->payout_pending_at?->toIso8601String(),
+                // False: changed outside the app (PayoutSeal).
+                'currentIntact' => $person->payoutIntact(),
+                'pendingIntact' => $person->payoutPendingIntact(),
                 // Nobody approves their own bank details.
                 'canApprove' => $canManagePayout && ! $self,
             ] : null,

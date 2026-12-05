@@ -11,6 +11,7 @@ use App\Models\Compensation;
 use App\Models\Engagement;
 use App\Models\Person;
 use App\Models\User;
+use App\Notifications\PayoutDetailsChanged;
 use App\Payroll\CompensationUsage;
 use App\People\PeopleAccess;
 use App\People\SaveCompensation;
@@ -129,15 +130,21 @@ class EngagementController extends Controller
         if ($person->payout_pending === null || $person->payout_pending_at?->toIso8601String() !== $data['pending_at']) {
             throw ValidationException::withMessages(['payout' => __('The request changed meanwhile. Review it again.')]);
         }
+        // Approve only what the person submitted, as they submitted it.
+        if ($approve && ! $person->payoutPendingIntact()) {
+            throw ValidationException::withMessages(['payout' => __('This request failed the integrity check: it was changed outside the app. Reject it and ask the person to submit their details again.')]);
+        }
 
         if ($approve) {
             $person->payout_details = $person->payout_pending;
         }
         $person->payout_pending = null;
         $person->payout_pending_at = null;
+        $person->sealPayout();
         $person->save();
 
         activity('people')->causedBy($request->user())->performedOn($person)->event($approve ? 'payout_approved' : 'payout_rejected')->log($approve ? 'payout_approved' : 'payout_rejected');
+        PayoutDetailsChanged::send($person, $approve ? 'approved' : 'rejected', $person->payout_details);
         Inertia::flash('toast', ['type' => 'success', 'message' => $approve ? __('Payout details approved.') : __('Payout change rejected.')]);
 
         return back();

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Payroll;
 
+use App\Crypto\Address;
 use App\Enums\PayrollStatus;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
@@ -21,6 +22,7 @@ use App\Models\PayrollRun;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Payroll\PaymentMethods;
+use App\Payroll\PayoutPlan;
 use App\Payroll\Payroll;
 use App\Payroll\PayrollCalculator;
 use App\People\PeopleAccess;
@@ -35,6 +37,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -91,7 +94,7 @@ class PayrollController extends Controller
         return to_route('payroll.show', $run);
     }
 
-    public function show(Request $request, PayrollRun $run, PayrollCalculator $calculator, PaymentMethods $methods): Response
+    public function show(Request $request, PayrollRun $run, PayrollCalculator $calculator, PaymentMethods $methods, PayoutPlan $plan): Response
     {
         /** @var User $user */
         $user = $request->user();
@@ -99,6 +102,9 @@ class PayrollController extends Controller
         $run->load(['entity', 'lines.person', 'lines.engagement', 'lines.paymentItems.payment', 'payments.items.line.person', 'payments.moneyAccount', 'payments.overpaidPerson', 'payments.refunds.moneyAccount', 'payments.refunds.journalEntry:id,number', 'payments.journalEntry:id,number', 'accrualEntry:id,number', 'creator:id,name', 'approver:id,name']);
         $can = fn (Permission $p) => $user->can($p->value, $run->entity_id);
         $paysWith = $methods->forEntities([$run->entity_id])[$run->entity_id];
+        // Paying: the accounts to pay from, each line's planned one, today's rates.
+        $paying = ($run->status === PayrollStatus::Approved || $run->payments->contains(fn (PayrollPayment $p) => $p->owedBack()->isPositive())) && $can(Permission::PayrollPay);
+        $accounts = $paying ? $plan->accounts($run) : collect();
 
         return Inertia::render('payroll/show', [
             'run' => [
@@ -119,8 +125,14 @@ class PayrollController extends Controller
                     ...$line = $this->line($l, $withPayout = $can(Permission::PayrollPay) || PeopleAccess::can($user, $l->person, Permission::PeopleManage)),
                     // Still to pay, but not in a way this company can: say so before payday.
                     'payoutProblem' => $withPayout && ! $l->skipped && BigDecimal::of($line['remaining'])->isPositive()
-                        ? PaymentMethods::problem($l->payout_method, $l->currency_code, $paysWith, $l->person->payout_details)
+                        ? (! $l->payoutIntact()
+                            ? __('The payout details failed the integrity check: they were changed outside the app. Ask the person to submit them again.')
+                            : PaymentMethods::problem($l->payout_method, $l->currency_code, $paysWith, $l->payoutDetails())
+                                ?? ($l->payout_snapshot !== null && $l->payout_snapshot['seal'] !== $l->person->payout_seal
+                                    ? __('Their payout details changed after this run was approved; it still pays the earlier ones. Recalculate to pay to the new details.')
+                                    : null))
                         : null,
+                    'payFromAccountId' => $paying ? $plan->accountFor($l, $accounts) : null,
                     // Hourly / per-deliverable pay: an amount to enter, or "nothing this month".
                     'entryRequired' => $run->status->isEditable() && $l->engagement !== null && $l->compensation_id !== null
                         && $calculator->needsInput($l->engagement, $run->period, $l->currency_code),
@@ -155,10 +167,9 @@ class PayrollController extends Controller
                 ])->values(),
             ],
             // Also after the run is paid, while an overpayment is still owed back.
-            'moneyAccounts' => ($run->status === PayrollStatus::Approved || $run->payments->contains(fn (PayrollPayment $p) => $p->owedBack()->isPositive())) && $can(Permission::PayrollPay)
-                ? MoneyAccount::query()->where('entity_id', $run->entity_id)->whereNull('archived_at')->orderBy('name')
-                    ->get(['id', 'name', 'currency_code', 'type'])->map(fn (MoneyAccount $m) => ['id' => $m->id, 'name' => $m->name, 'currency' => $m->currency_code, 'crypto' => $m->type->value === 'crypto_wallet'])
-                : [],
+            'moneyAccounts' => $accounts,
+            'lineDecimals' => Currency::query()->whereIn('code', $run->lines->pluck('currency_code')->unique())->pluck('decimals', 'code'),
+            'payQuotes' => $paying ? $plan->quotes(array_values($run->lines->map(fn (PayrollLine $l) => $l->currency_code)->all()), $plan->currencies($accounts)) : [],
             'engagements' => $run->status->isEditable() && $can(Permission::PayrollPrepare)
                 ? Engagement::query()->with('person')->where('entity_id', $run->entity_id)->orderBy('start_date')->get()
                     ->map(fn (Engagement $e) => ['id' => $e->id, 'label' => $e->person->displayName().' — '.$e->title])
@@ -314,6 +325,7 @@ class PayrollController extends Controller
             'reference' => ['nullable', 'string', 'max:255'],
             'wallet_transaction_id' => ['nullable', 'integer'],
             'owed_back' => ['sometimes', 'boolean'],
+            'other_address' => ['sometimes', 'boolean'],
             'items' => ['required', 'array', 'min:1', 'max:500'],
             'items.*.line_id' => ['required', 'integer', 'distinct'],
             'items.*.paid' => ['required'],
@@ -329,7 +341,7 @@ class PayrollController extends Controller
         $this->call(fn () => $this->payroll->pay(
             $run, $account, CarbonImmutable::parse($data['date']), $items, $request->user(),
             $data['reference'] ?? null, $data['rate'] ?? null, isset($data['wallet_transaction_id']) ? (int) $data['wallet_transaction_id'] : null,
-            $request->boolean('owed_back'),
+            $request->boolean('owed_back'), $request->boolean('other_address'),
         ));
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Payment recorded.')]);
 
@@ -370,6 +382,21 @@ class PayrollController extends Controller
         return back();
     }
 
+    /** The account a line is planned to be paid from (payout plan). */
+    public function planPayFrom(Request $request, PayrollLine $line): RedirectResponse
+    {
+        Gate::authorize(Permission::PayrollPay->value, $line->run->entity_id);
+        $data = $request->validate(['money_account_id' => ['nullable', 'integer']]);
+        $id = $data['money_account_id'] ?? null;
+        if ($id !== null && ! MoneyAccount::query()->whereKey($id)->where('entity_id', $line->run->entity_id)->whereNull('archived_at')->exists()) {
+            throw ValidationException::withMessages(['money_account_id' => __('Choose an account of :entity.', ['entity' => $line->run->entity->code])]);
+        }
+        $line->pay_from_account_id = $id;
+        $line->save();
+
+        return back();
+    }
+
     public function reversePayment(Request $request, PayrollPayment $payment): RedirectResponse
     {
         Gate::authorize(Permission::PayrollPay->value, $payment->run->entity_id);
@@ -385,8 +412,8 @@ class PayrollController extends Controller
         Gate::authorize(Permission::PayrollPay->value, $run->entity_id);
         $account = MoneyAccount::query()->whereKey($request->integer('money_account_id'))->where('entity_id', $run->entity_id)->firstOrFail();
         $addresses = $run->lines()->with('person')->get()
-            ->map(fn (PayrollLine $l) => mb_strtolower((string) ($l->person->payout_details['crypto_address'] ?? '')))
-            ->filter()->all();
+            ->map(fn (PayrollLine $l) => (string) ($l->payoutDetails()['crypto_address'] ?? ''))
+            ->filter()->values()->all();
 
         $direction = $request->query('direction') === 'in' ? 'in' : 'out';
 
@@ -400,7 +427,7 @@ class PayrollController extends Controller
             'to' => $tx->to_address,
             'from' => $tx->from_address,
             'txHash' => $tx->tx_hash,
-            'knownPayee' => in_array(mb_strtolower($direction === 'in' ? $tx->from_address : $tx->to_address), $addresses, true),
+            'knownPayee' => collect($addresses)->contains(fn (string $a) => Address::equals($direction === 'in' ? $tx->from_address : $tx->to_address, $a)),
         ])->values());
     }
 
@@ -523,7 +550,8 @@ class PayrollController extends Controller
 
         return [
             'id' => $l->id,
-            'person' => ['id' => $l->person->id, 'name' => $l->person->displayName(), 'cryptoAddress' => $withPayout ? ($l->person->payout_details['crypto_address'] ?? null) : null, 'iban' => $withPayout ? ($l->person->payout_details['iban'] ?? null) : null],
+            // The details approved with the run (PayrollLine::payoutDetails).
+            'person' => ['id' => $l->person->id, 'name' => $l->person->displayName(), 'cryptoAddress' => $withPayout ? ($l->payoutDetails()['crypto_address'] ?? null) : null, 'iban' => $withPayout ? ($l->payoutDetails()['iban'] ?? null) : null],
             'engagement' => $l->engagement?->title,
             'kind' => $l->kind,
             'currency' => $l->currency_code,

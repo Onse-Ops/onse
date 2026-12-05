@@ -62,6 +62,12 @@ import transactions from '@/routes/finance/transactions';
 import payroll from '@/routes/payroll';
 import { Combobox } from '@/components/ui/combobox';
 import { CurrencyPicker } from '@/components/finance/pickers';
+import {
+    PayoutPlan,
+    quote,
+    type PlanAccount,
+} from '@/components/payroll/payout-plan';
+import { convert, settles } from '@/lib/payout-math';
 
 type Line = {
     id: number;
@@ -90,6 +96,8 @@ type Line = {
     payoutMethod: string;
     /** Why the company can't pay this line the way it says (unpaid lines only). */
     payoutProblem: string | null;
+    /** Planned (or suggested) paying account, while paying. */
+    payFromAccountId: number | null;
     note: string | null;
     calculation: string | null;
     hasInvoice: boolean;
@@ -125,12 +133,10 @@ type Payment = {
     }[];
 };
 
-type MoneyAccountOption = {
-    id: number;
-    name: string;
-    currency: string;
-    crypto: boolean;
-};
+type MoneyAccountOption = PlanAccount;
+
+/** Opens the payment form filled in for one account and these lines. */
+type PayRequest = { accountId: number; lineIds: number[]; key: number };
 
 type Props = {
     run: {
@@ -156,6 +162,9 @@ type Props = {
         payments: Payment[];
     };
     moneyAccounts: MoneyAccountOption[];
+    /** Units of an account currency per unit of a line currency today, "EUR>USDT". */
+    payQuotes: Record<string, string | null>;
+    lineDecimals: Record<string, number>;
     engagements: { id: number; label: string }[];
     currencies: string[];
     can: { prepare: boolean; approve: boolean; pay: boolean };
@@ -164,11 +173,14 @@ type Props = {
 export default function PayrollShow({
     run,
     moneyAccounts,
+    payQuotes,
+    lineDecimals,
     engagements,
     currencies,
     can,
 }: Props) {
     const { t, locale } = useTrans();
+    const [payRequest, setPayRequest] = useState<PayRequest | null>(null);
     const errors = usePage().props.errors as Record<string, string>;
     const draft = run.status === 'draft';
     const post = (url: string) =>
@@ -274,6 +286,9 @@ export default function PayrollShow({
                                     <PayDialog
                                         run={run}
                                         accounts={moneyAccounts}
+                                        quotes={payQuotes}
+                                        lineDecimals={lineDecimals}
+                                        request={payRequest}
                                     />
                                 )}
                             {(run.status === 'approved' ||
@@ -635,6 +650,23 @@ export default function PayrollShow({
                         </Table>
                     </CardContent>
                 </Card>
+
+                {run.status === 'approved' &&
+                    can.pay &&
+                    moneyAccounts.length > 0 && (
+                        <PayoutPlan
+                            lines={run.lines}
+                            accounts={moneyAccounts}
+                            quotes={payQuotes}
+                            onPay={(accountId, lineIds) =>
+                                setPayRequest({
+                                    accountId,
+                                    lineIds,
+                                    key: Date.now(),
+                                })
+                            }
+                        />
+                    )}
 
                 {run.payments.length > 0 && (
                     <Card>
@@ -1109,6 +1141,16 @@ function InvoiceButton({
     );
 }
 
+/** Same address? (case-insensitive for EVM, exact for TRON — as the server.) */
+function sameAddress(a: string | null, b: string): boolean {
+    if (!a) {
+        return false;
+    }
+    return a.startsWith('0x') || b.startsWith('0x')
+        ? a.toLowerCase() === b.toLowerCase()
+        : a === b;
+}
+
 type Candidate = {
     id: number;
     date: string;
@@ -1125,9 +1167,15 @@ type Candidate = {
 function PayDialog({
     run,
     accounts,
+    quotes,
+    lineDecimals,
+    request,
 }: {
     run: Props['run'];
     accounts: MoneyAccountOption[];
+    quotes: Record<string, string | null>;
+    lineDecimals: Record<string, number>;
+    request: PayRequest | null;
 }) {
     const { t, locale } = useTrans();
     const [open, setOpen] = useState(false);
@@ -1142,6 +1190,7 @@ function PayDialog({
         reference: '',
         wallet_transaction_id: '',
         owed_back: true,
+        other_address: false,
     });
     const account = accounts.find(
         (a) => String(a.id) === form.data.money_account_id,
@@ -1165,19 +1214,61 @@ function PayDialog({
             .catch(() => setCandidates([]));
     }, [open, account?.id, account?.crypto, run.id]);
 
+    // Owed in the line's currency, paid in the account's: today's rate
+    // suggests the amount, and what was paid decides how much it settles.
+    const rateFor = (l: Line, a = account) =>
+        a ? quote(quotes, l.currency, a.currency) : null;
+    const suggested = (l: Line, a = account) =>
+        a
+            ? a.currency === l.currency
+                ? l.remaining
+                : (convert(l.remaining, rateFor(l, a), a.sendDecimals) ?? '')
+            : '';
+    const settledFor = (l: Line, paid: string, fallback: string) =>
+        account && account.currency !== l.currency
+            ? (settles(
+                  paid,
+                  l.remaining,
+                  rateFor(l),
+                  account.sendDecimals,
+                  lineDecimals[l.currency] ?? 2,
+              ) ?? fallback)
+            : paid;
+
     const toggle = (l: Line, on: boolean) =>
         setSelected((s) => ({
             ...s,
             [l.id]: on
-                ? {
-                      paid:
-                          account && account.currency === l.currency
-                              ? l.remaining
-                              : '',
-                      settled: l.remaining,
-                  }
+                ? { paid: suggested(l), settled: l.remaining }
                 : undefined,
         }));
+
+    // From the payout plan: this account, these people, amounts filled in.
+    useEffect(() => {
+        if (!request) {
+            return;
+        }
+        const a = accounts.find((x) => x.id === request.accountId);
+        form.setData((d) => ({
+            ...d,
+            money_account_id: String(request.accountId),
+            wallet_transaction_id: '',
+            other_address: false,
+        }));
+        setSelected(
+            Object.fromEntries(
+                open_lines
+                    .filter((l) => request.lineIds.includes(l.id))
+                    .map((l) => [
+                        l.id,
+                        { paid: suggested(l, a), settled: l.remaining },
+                    ]),
+            ),
+        );
+        setOpen(true);
+        // Only when a new request comes in.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [request?.key]);
 
     const items = useMemo(
         () =>
@@ -1206,6 +1297,15 @@ function PayDialog({
           ])
         : '0';
     const overpaid = !!tx && items.length > 0 && signOf(excess) > 0;
+    // People ticked whose approved address isn't where the transfer went.
+    const elsewhere = tx
+        ? items
+              .map((i) => open_lines.find((l) => l.id === i.line_id))
+              .filter(
+                  (l): l is Line =>
+                      !!l && !sameAddress(l.person.cryptoAddress, tx.to),
+              )
+        : [];
     const overpaidPerson =
         items.length === 1
             ? open_lines.find((l) => l.id === items[0].line_id)?.person.name
@@ -1218,6 +1318,7 @@ function PayDialog({
             rate: d.rate || null,
             wallet_transaction_id: d.wallet_transaction_id || null,
             owed_back: overpaid && d.owed_back,
+            other_address: elsewhere.length > 0 && d.other_address,
             items,
         }));
         form.post(payroll.pay.url(run.id), {
@@ -1350,6 +1451,27 @@ function PayDialog({
                                                     ),
                                                 })}
                                             </span>
+                                            {account &&
+                                                !sameCurrency &&
+                                                rateFor(l) && (
+                                                    <span className="block text-xs text-muted-foreground">
+                                                        {t(
+                                                            '1 :from = :rate :to today',
+                                                            {
+                                                                from: l.currency,
+                                                                rate: formatAmount(
+                                                                    rateFor(l),
+                                                                    null,
+                                                                    locale,
+                                                                    {
+                                                                        maxDecimals: 6,
+                                                                    },
+                                                                ),
+                                                                to: account.currency,
+                                                            },
+                                                        )}
+                                                    </span>
+                                                )}
                                         </span>
                                     </label>
                                     {s && (
@@ -1373,11 +1495,12 @@ function PayDialog({
                                                                 paid: e.target
                                                                     .value,
                                                                 settled:
-                                                                    sameCurrency
-                                                                        ? e
-                                                                              .target
-                                                                              .value
-                                                                        : s.settled,
+                                                                    settledFor(
+                                                                        l,
+                                                                        e.target
+                                                                            .value,
+                                                                        s.settled,
+                                                                    ),
                                                             },
                                                         }))
                                                     }
@@ -1502,8 +1625,13 @@ function PayDialog({
                                             ...x,
                                             [id]: {
                                                 paid,
-                                                settled: same
-                                                    ? paid
+                                                // Another currency: settles what the transfer is worth.
+                                                settled: line
+                                                    ? settledFor(
+                                                          line,
+                                                          paid,
+                                                          v!.settled,
+                                                      )
                                                     : v!.settled,
                                             },
                                         }));
@@ -1519,6 +1647,43 @@ function PayDialog({
                                 ))}
                             </NativeSelect>
                         </Field>
+                    )}
+                    {tx && elsewhere.length > 0 && (
+                        <div className="space-y-1">
+                            <label className="flex items-start gap-2 rounded-md border border-warning/50 p-3 text-sm">
+                                <Checkbox
+                                    checked={form.data.other_address}
+                                    onCheckedChange={(v) =>
+                                        form.setData(
+                                            'other_address',
+                                            v === true,
+                                        )
+                                    }
+                                />
+                                <span>
+                                    <span className="flex items-center gap-1.5 font-medium">
+                                        <AlertTriangle className="size-4 shrink-0 text-warning" />
+                                        {t(
+                                            'This transfer did not go to the approved address of :names',
+                                            {
+                                                names: elsewhere
+                                                    .map((l) => l.person.name)
+                                                    .join(', '),
+                                            },
+                                        )}
+                                    </span>
+                                    <span className="block font-mono text-xs break-all text-muted-foreground">
+                                        {`→ ${tx.to}`}
+                                    </span>
+                                    <span className="block text-xs text-muted-foreground">
+                                        {t(
+                                            'Tick to confirm you paid this address on purpose. It is recorded in the activity log.',
+                                        )}
+                                    </span>
+                                </span>
+                            </label>
+                            <InputError message={errors.other_address} />
+                        </div>
                     )}
                     {overpaid &&
                         tx &&

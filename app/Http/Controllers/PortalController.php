@@ -11,6 +11,7 @@ use App\Models\EquityGrant;
 use App\Models\PayrollLine;
 use App\Models\Person;
 use App\Models\User;
+use App\Notifications\PayoutDetailsChanged;
 use App\Payroll\PaymentMethods;
 use App\People\PayoutNetworks;
 use App\People\PersonEngagementData;
@@ -244,9 +245,11 @@ class PortalController extends Controller
             ...array_map(fn ($v) => is_string($v) ? trim($v) : $v, $data),
         ];
         $person->payout_pending_at = now();
+        $person->sealPayout();
         $person->save();
 
         activity('people')->causedBy($request->user())->performedOn($person)->event('payout_requested')->log('payout_requested');
+        PayoutDetailsChanged::send($person, 'requested', $person->payout_pending);
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Sent for approval. HR will confirm the change.')]);
 
         return back();
