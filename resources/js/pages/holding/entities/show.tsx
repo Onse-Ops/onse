@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { action } from '@/lib/action';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -14,6 +14,7 @@ import {
     OwnershipDialog,
     type Shareholding,
 } from '@/components/holding/ownership-dialog';
+import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -92,8 +93,18 @@ type Props = {
 };
 
 type PaysWith = {
-    banks: { name: string; institution: string | null; currency: string }[];
-    networks: { key: string; name: string; tokens: string[] }[];
+    banks: {
+        name: string;
+        institution: string | null;
+        currency: string;
+        default: boolean;
+    }[];
+    networks: {
+        key: string;
+        name: string;
+        tokens: string[];
+        defaultWallet: string | null;
+    }[];
 };
 
 type PaysWithChoices = {
@@ -103,13 +114,16 @@ type PaysWithChoices = {
         institution: string | null;
         currency: string;
         selected: boolean;
+        default: boolean;
     }[];
     wallets: {
         id: number;
         label: string;
+        chain: string;
         network: string;
         tokens: string[];
         selected: boolean;
+        default: boolean;
     }[];
 };
 
@@ -681,6 +695,14 @@ function PaysWithCard({
                                                 ({b.institution})
                                             </span>
                                         )}
+                                        {b.default && (
+                                            <Badge
+                                                variant="secondary"
+                                                className="ml-2"
+                                            >
+                                                {t('Default')}
+                                            </Badge>
+                                        )}
                                     </div>
                                 ))
                             )}
@@ -699,6 +721,13 @@ function PaysWithCard({
                                             <span className="text-muted-foreground">
                                                 {' '}
                                                 · {n.tokens.join(', ')}
+                                            </span>
+                                        )}
+                                        {n.defaultWallet && (
+                                            <span className="block text-xs text-muted-foreground">
+                                                {t('Default: :wallet', {
+                                                    wallet: n.defaultWallet,
+                                                })}
                                             </span>
                                         )}
                                     </div>
@@ -728,13 +757,45 @@ function PaysWithForm({
     const [wallets, setWallets] = useState(
         choices.wallets.filter((w) => w.selected).map((w) => w.id),
     );
+    const errors = usePage().props.errors as Record<string, string | undefined>;
+    // One default per currency (bank) and per network (wallets).
+    const [defaultAccounts, setDefaultAccounts] = useState(
+        choices.accounts.filter((a) => a.default).map((a) => a.id),
+    );
+    const [defaultWallets, setDefaultWallets] = useState(
+        choices.wallets.filter((w) => w.default).map((w) => w.id),
+    );
     const [saving, setSaving] = useState(false);
     const toggle = (list: number[], id: number, on: boolean) =>
         on ? [...list, id] : list.filter((x) => x !== id);
+    const makeDefault = (
+        list: number[],
+        id: number,
+        sameGroup: (other: number) => boolean,
+    ) =>
+        list.includes(id)
+            ? list.filter((x) => x !== id)
+            : [...list.filter((x) => !sameGroup(x)), id];
+    const defaultButton = (isDefault: boolean, onClick: () => void) => (
+        <Button
+            type="button"
+            size="sm"
+            variant={isDefault ? 'secondary' : 'ghost'}
+            className="ml-auto h-6 px-2 text-xs"
+            onClick={onClick}
+        >
+            {isDefault ? t('Default') : t('Make default')}
+        </Button>
+    );
 
     return (
         <div className="flex flex-col gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
+                <p className="text-xs text-pretty text-muted-foreground sm:col-span-2">
+                    {t(
+                        'Payroll suggests the default first: one bank account per currency, one wallet per network.',
+                    )}
+                </p>
                 <fieldset className="grid content-start gap-2">
                     <legend className="mb-1 text-xs text-muted-foreground">
                         {t('Bank transfer')}
@@ -749,11 +810,16 @@ function PaysWithForm({
                         >
                             <Checkbox
                                 checked={accounts.includes(a.id)}
-                                onCheckedChange={(v) =>
+                                onCheckedChange={(v) => {
                                     setAccounts(
                                         toggle(accounts, a.id, v === true),
-                                    )
-                                }
+                                    );
+                                    if (v !== true) {
+                                        setDefaultAccounts((d) =>
+                                            d.filter((x) => x !== a.id),
+                                        );
+                                    }
+                                }}
                             />
                             <span>
                                 <span className="font-mono">{a.currency}</span>{' '}
@@ -765,6 +831,21 @@ function PaysWithForm({
                                     </span>
                                 )}
                             </span>
+                            {accounts.includes(a.id) &&
+                                defaultButton(
+                                    defaultAccounts.includes(a.id),
+                                    () =>
+                                        setDefaultAccounts((d) =>
+                                            makeDefault(
+                                                d,
+                                                a.id,
+                                                (x) =>
+                                                    choices.accounts.find(
+                                                        (o) => o.id === x,
+                                                    )?.currency === a.currency,
+                                            ),
+                                        ),
+                                )}
                         </label>
                     ))}
                 </fieldset>
@@ -782,11 +863,16 @@ function PaysWithForm({
                         >
                             <Checkbox
                                 checked={wallets.includes(w.id)}
-                                onCheckedChange={(v) =>
+                                onCheckedChange={(v) => {
                                     setWallets(
                                         toggle(wallets, w.id, v === true),
-                                    )
-                                }
+                                    );
+                                    if (v !== true) {
+                                        setDefaultWallets((d) =>
+                                            d.filter((x) => x !== w.id),
+                                        );
+                                    }
+                                }}
                             />
                             <span>
                                 {w.network} · {w.label}
@@ -797,10 +883,28 @@ function PaysWithForm({
                                     </span>
                                 )}
                             </span>
+                            {wallets.includes(w.id) &&
+                                defaultButton(
+                                    defaultWallets.includes(w.id),
+                                    () =>
+                                        setDefaultWallets((d) =>
+                                            makeDefault(
+                                                d,
+                                                w.id,
+                                                (x) =>
+                                                    choices.wallets.find(
+                                                        (o) => o.id === x,
+                                                    )?.chain === w.chain,
+                                            ),
+                                        ),
+                                )}
                         </label>
                     ))}
                 </fieldset>
             </div>
+            <InputError
+                message={errors.default_accounts ?? errors.default_wallets}
+            />
             <div className="flex gap-2">
                 <Button
                     size="sm"
@@ -808,7 +912,12 @@ function PaysWithForm({
                     onClick={() =>
                         action.put(
                             entities.paysWith.update(entityId).url,
-                            { accounts, wallets },
+                            {
+                                accounts,
+                                wallets,
+                                default_accounts: defaultAccounts,
+                                default_wallets: defaultWallets,
+                            },
                             {
                                 onStart: () => setSaving(true),
                                 onFinish: () => setSaving(false),

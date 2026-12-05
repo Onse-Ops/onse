@@ -164,8 +164,17 @@ class EntityController extends Controller
             'accounts.*' => ['integer', Rule::exists('money_accounts', 'id')->where('entity_id', $entity->id)],
             'wallets' => ['present', 'array'],
             'wallets.*' => ['integer', Rule::exists('wallets', 'id')->where('entity_id', $entity->id)],
+            'default_accounts' => ['sometimes', 'array'],
+            'default_accounts.*' => ['integer'],
+            'default_wallets' => ['sometimes', 'array'],
+            'default_wallets.*' => ['integer'],
         ]);
-        $methods->choose($entity->id, array_map('intval', $data['accounts']), array_map('intval', $data['wallets']));
+        try {
+            $methods->choose($entity->id, array_map('intval', $data['accounts']), array_map('intval', $data['wallets']),
+                array_map('intval', $data['default_accounts'] ?? []), array_map('intval', $data['default_wallets'] ?? []));
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Payroll accounts saved.')]);
 
