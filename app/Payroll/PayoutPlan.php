@@ -60,6 +60,15 @@ final class PayoutPlan
     }
 
     /**
+     * @param  Collection<int, array{id: int, name: string, currency: string, crypto: bool, network: string|null, paysPayroll: bool, sendDecimals: int}>  $accounts
+     * @return list<string>
+     */
+    public function currencies(Collection $accounts): array
+    {
+        return array_values(array_unique(array_column($accounts->all(), 'currency')));
+    }
+
+    /**
      * The planned account of a line, else the best guess: a payroll wallet on
      * the person's network (crypto) or a payroll bank account, preferring the
      * line's own currency.

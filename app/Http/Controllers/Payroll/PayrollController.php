@@ -169,7 +169,7 @@ class PayrollController extends Controller
             // Also after the run is paid, while an overpayment is still owed back.
             'moneyAccounts' => $accounts,
             'lineDecimals' => Currency::query()->whereIn('code', $run->lines->pluck('currency_code')->unique())->pluck('decimals', 'code'),
-            'payQuotes' => $paying ? $plan->quotes($run->lines->pluck('currency_code')->values()->all(), $accounts->pluck('currency')->values()->all()) : [],
+            'payQuotes' => $paying ? $plan->quotes(array_values($run->lines->map(fn (PayrollLine $l) => $l->currency_code)->all()), $plan->currencies($accounts)) : [],
             'engagements' => $run->status->isEditable() && $can(Permission::PayrollPrepare)
                 ? Engagement::query()->with('person')->where('entity_id', $run->entity_id)->orderBy('start_date')->get()
                     ->map(fn (Engagement $e) => ['id' => $e->id, 'label' => $e->person->displayName().' — '.$e->title])
