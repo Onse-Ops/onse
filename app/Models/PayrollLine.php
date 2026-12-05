@@ -38,6 +38,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $invoice_path
  * @property string|null $invoice_name
  * @property string|null $accrual_rate
+ * @property int|null $pay_from_account_id planned paying account (payout plan)
  * @property array{details: array<string, string|null>|null, seal: string|null}|null $payout_snapshot the person's approved payout details when the run was approved
  */
 class PayrollLine extends Model

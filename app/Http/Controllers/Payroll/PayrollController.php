@@ -22,6 +22,7 @@ use App\Models\PayrollRun;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Payroll\PaymentMethods;
+use App\Payroll\PayoutPlan;
 use App\Payroll\Payroll;
 use App\Payroll\PayrollCalculator;
 use App\People\PeopleAccess;
@@ -36,6 +37,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -92,7 +94,7 @@ class PayrollController extends Controller
         return to_route('payroll.show', $run);
     }
 
-    public function show(Request $request, PayrollRun $run, PayrollCalculator $calculator, PaymentMethods $methods): Response
+    public function show(Request $request, PayrollRun $run, PayrollCalculator $calculator, PaymentMethods $methods, PayoutPlan $plan): Response
     {
         /** @var User $user */
         $user = $request->user();
@@ -100,6 +102,9 @@ class PayrollController extends Controller
         $run->load(['entity', 'lines.person', 'lines.engagement', 'lines.paymentItems.payment', 'payments.items.line.person', 'payments.moneyAccount', 'payments.overpaidPerson', 'payments.refunds.moneyAccount', 'payments.refunds.journalEntry:id,number', 'payments.journalEntry:id,number', 'accrualEntry:id,number', 'creator:id,name', 'approver:id,name']);
         $can = fn (Permission $p) => $user->can($p->value, $run->entity_id);
         $paysWith = $methods->forEntities([$run->entity_id])[$run->entity_id];
+        // Paying: the accounts to pay from, each line's planned one, today's rates.
+        $paying = ($run->status === PayrollStatus::Approved || $run->payments->contains(fn (PayrollPayment $p) => $p->owedBack()->isPositive())) && $can(Permission::PayrollPay);
+        $accounts = $paying ? $plan->accounts($run) : collect();
 
         return Inertia::render('payroll/show', [
             'run' => [
@@ -127,6 +132,7 @@ class PayrollController extends Controller
                                     ? __('Their payout details changed after this run was approved; it still pays the earlier ones. Recalculate to pay to the new details.')
                                     : null))
                         : null,
+                    'payFromAccountId' => $paying ? $plan->accountFor($l, $accounts) : null,
                     // Hourly / per-deliverable pay: an amount to enter, or "nothing this month".
                     'entryRequired' => $run->status->isEditable() && $l->engagement !== null && $l->compensation_id !== null
                         && $calculator->needsInput($l->engagement, $run->period, $l->currency_code),
@@ -161,10 +167,9 @@ class PayrollController extends Controller
                 ])->values(),
             ],
             // Also after the run is paid, while an overpayment is still owed back.
-            'moneyAccounts' => ($run->status === PayrollStatus::Approved || $run->payments->contains(fn (PayrollPayment $p) => $p->owedBack()->isPositive())) && $can(Permission::PayrollPay)
-                ? MoneyAccount::query()->where('entity_id', $run->entity_id)->whereNull('archived_at')->orderBy('name')
-                    ->get(['id', 'name', 'currency_code', 'type'])->map(fn (MoneyAccount $m) => ['id' => $m->id, 'name' => $m->name, 'currency' => $m->currency_code, 'crypto' => $m->type->value === 'crypto_wallet'])
-                : [],
+            'moneyAccounts' => $accounts,
+            'lineDecimals' => Currency::query()->whereIn('code', $run->lines->pluck('currency_code')->unique())->pluck('decimals', 'code'),
+            'payQuotes' => $paying ? $plan->quotes($run->lines->pluck('currency_code')->values()->all(), $accounts->pluck('currency')->values()->all()) : [],
             'engagements' => $run->status->isEditable() && $can(Permission::PayrollPrepare)
                 ? Engagement::query()->with('person')->where('entity_id', $run->entity_id)->orderBy('start_date')->get()
                     ->map(fn (Engagement $e) => ['id' => $e->id, 'label' => $e->person->displayName().' — '.$e->title])
@@ -373,6 +378,21 @@ class PayrollController extends Controller
         Gate::authorize(Permission::PayrollPay->value, $refund->payment->run->entity_id);
         $this->call(fn () => $this->payroll->reverseRefund($refund, $request->user()));
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Refund reversed.')]);
+
+        return back();
+    }
+
+    /** The account a line is planned to be paid from (payout plan). */
+    public function planPayFrom(Request $request, PayrollLine $line): RedirectResponse
+    {
+        Gate::authorize(Permission::PayrollPay->value, $line->run->entity_id);
+        $data = $request->validate(['money_account_id' => ['nullable', 'integer']]);
+        $id = $data['money_account_id'] ?? null;
+        if ($id !== null && ! MoneyAccount::query()->whereKey($id)->where('entity_id', $line->run->entity_id)->whereNull('archived_at')->exists()) {
+            throw ValidationException::withMessages(['money_account_id' => __('Choose an account of :entity.', ['entity' => $line->run->entity->code])]);
+        }
+        $line->pay_from_account_id = $id;
+        $line->save();
 
         return back();
     }
