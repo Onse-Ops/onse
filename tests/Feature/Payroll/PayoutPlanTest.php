@@ -70,6 +70,28 @@ class PayoutPlanTest extends LedgerTestCase
                 && collect($list)->firstWhere('id', $this->usdt->id)['sendDecimals'] === 2));
     }
 
+    public function test_the_default_account_is_suggested_over_older_ones(): void
+    {
+        // A second TRON wallet, set as the default for the network.
+        $new = $this->moneyAccount($this->entity, 'USDT', MoneyAccountType::CryptoWallet, 'Z treasury');
+        $wallet = Wallet::query()->create(['entity_id' => $this->entity->id, 'chain' => 'tron', 'address' => 'TNew0000000000000000000000000000', 'label' => 'New', 'custodian' => 'self', 'sync_from' => '2026-01-01', 'pays_payroll' => true]);
+        WalletToken::query()->create(['wallet_id' => $wallet->id, 'token' => 'USDT', 'currency_code' => 'USDT', 'decimals' => 6, 'money_account_id' => $new->id]);
+        $old = Wallet::query()->where('label', 'T')->sole();
+
+        // One default per network.
+        $this->put(route('holding.entities.pays-with.update', $this->entity), ['accounts' => [$this->bank->id], 'wallets' => [$old->id, $wallet->id], 'default_wallets' => [$old->id, $wallet->id]])
+            ->assertSessionHasErrors('default_wallets');
+        // A default must be ticked.
+        $this->put(route('holding.entities.pays-with.update', $this->entity), ['accounts' => [], 'wallets' => [$old->id, $wallet->id], 'default_accounts' => [$this->bank->id]])
+            ->assertSessionHasErrors('default_accounts');
+        $this->put(route('holding.entities.pays-with.update', $this->entity), ['accounts' => [$this->bank->id], 'wallets' => [$old->id, $wallet->id], 'default_wallets' => [$wallet->id]])
+            ->assertSessionHasNoErrors();
+        $this->assertTrue($wallet->fresh()->payroll_default);
+
+        $run = $this->approvedRun($this->jane());
+        $this->get(route('payroll.show', $run))->assertInertia(fn ($p) => $p->where('run.lines.0.payFromAccountId', $new->id));
+    }
+
     public function test_the_planned_account_is_kept_and_must_be_the_companys(): void
     {
         $run = $this->approvedRun($this->jane());

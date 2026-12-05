@@ -4,6 +4,7 @@ namespace App\Payroll;
 
 use App\Enums\EngagementStatus;
 use App\Enums\MoneyAccountType;
+use App\Ledger\LedgerException;
 use App\Models\MoneyAccount;
 use App\Models\Person;
 use App\Models\Wallet;
@@ -23,19 +24,19 @@ final class PaymentMethods
 
     /**
      * @param  list<int>  $entityIds
-     * @return array<int, array{banks: list<array{name: string, institution: string|null, currency: string}>, networks: list<array{key: string, name: string, tokens: list<string>}>}>
+     * @return array<int, array{banks: list<array{name: string, institution: string|null, currency: string, default: bool}>, networks: list<array{key: string, name: string, tokens: list<string>, defaultWallet: string|null}>}>
      */
     public function forEntities(array $entityIds): array
     {
         $banks = [];
         MoneyAccount::query()->active()->where('pays_payroll', true)->whereIn('entity_id', $entityIds)->whereIn('type', self::BANK_TYPES)
-            ->orderBy('currency_code')->orderBy('name')->get(['entity_id', 'name', 'institution', 'currency_code'])
+            ->orderBy('currency_code')->orderBy('name')->get(['entity_id', 'name', 'institution', 'currency_code', 'payroll_default'])
             ->each(function (MoneyAccount $m) use (&$banks) {
-                $banks[$m->entity_id][] = ['name' => $m->name, 'institution' => $m->institution, 'currency' => $m->currency_code];
+                $banks[$m->entity_id][] = ['name' => $m->name, 'institution' => $m->institution, 'currency' => $m->currency_code, 'default' => $m->payroll_default];
             });
 
         $networks = [];
-        $wallets = Wallet::query()->where('is_active', true)->where('pays_payroll', true)->whereIn('entity_id', $entityIds)->with('tokens:id,wallet_id,token,currency_code')->orderBy('chain')->get(['id', 'entity_id', 'chain']);
+        $wallets = Wallet::query()->where('is_active', true)->where('pays_payroll', true)->whereIn('entity_id', $entityIds)->with('tokens:id,wallet_id,token,currency_code')->orderBy('chain')->get(['id', 'entity_id', 'chain', 'label', 'payroll_default']);
         foreach ($wallets as $wallet) {
             $tokens = $networks[$wallet->entity_id][$wallet->chain]['tokens'] ?? [];
             foreach ($wallet->tokens as $token) {
@@ -44,7 +45,8 @@ final class PaymentMethods
                 }
             }
             sort($tokens);
-            $networks[$wallet->entity_id][$wallet->chain] = ['key' => $wallet->chain, 'name' => (string) config("crypto.chains.{$wallet->chain}.name", $wallet->chain), 'tokens' => $tokens];
+            $default = $wallet->payroll_default ? $wallet->label : ($networks[$wallet->entity_id][$wallet->chain]['defaultWallet'] ?? null);
+            $networks[$wallet->entity_id][$wallet->chain] = ['key' => $wallet->chain, 'name' => (string) config("crypto.chains.{$wallet->chain}.name", $wallet->chain), 'tokens' => $tokens, 'defaultWallet' => $default];
         }
 
         $out = [];
@@ -59,20 +61,20 @@ final class PaymentMethods
      * Everything the company could pay people from, ticked or not: for the
      * finance team to choose.
      *
-     * @return array{accounts: list<array{id: int, name: string, institution: string|null, currency: string, selected: bool}>, wallets: list<array{id: int, label: string, network: string, tokens: list<string>, selected: bool}>}
+     * @return array{accounts: list<array{id: int, name: string, institution: string|null, currency: string, selected: bool, default: bool}>, wallets: list<array{id: int, label: string, chain: string, network: string, tokens: list<string>, selected: bool, default: bool}>}
      */
     public function choices(int $entityId): array
     {
         $accounts = [];
         $rows = MoneyAccount::query()->active()->where('entity_id', $entityId)->whereIn('type', self::BANK_TYPES)
-            ->orderBy('currency_code')->orderBy('name')->get(['id', 'name', 'institution', 'currency_code', 'pays_payroll']);
+            ->orderBy('currency_code')->orderBy('name')->get(['id', 'name', 'institution', 'currency_code', 'pays_payroll', 'payroll_default']);
         foreach ($rows as $m) {
-            $accounts[] = ['id' => (int) $m->id, 'name' => $m->name, 'institution' => $m->institution, 'currency' => $m->currency_code, 'selected' => (bool) $m->pays_payroll];
+            $accounts[] = ['id' => (int) $m->id, 'name' => $m->name, 'institution' => $m->institution, 'currency' => $m->currency_code, 'selected' => (bool) $m->pays_payroll, 'default' => $m->payroll_default];
         }
 
         $wallets = [];
         $rows = Wallet::query()->where('is_active', true)->where('entity_id', $entityId)->with('tokens:id,wallet_id,token,currency_code')
-            ->orderBy('chain')->orderBy('label')->get(['id', 'chain', 'label', 'pays_payroll']);
+            ->orderBy('chain')->orderBy('label')->get(['id', 'chain', 'label', 'pays_payroll', 'payroll_default']);
         foreach ($rows as $w) {
             $tokens = [];
             foreach ($w->tokens as $token) {
@@ -81,26 +83,54 @@ final class PaymentMethods
                 }
             }
             sort($tokens);
-            $wallets[] = ['id' => (int) $w->id, 'label' => $w->label, 'network' => (string) config("crypto.chains.{$w->chain}.name", $w->chain), 'tokens' => $tokens, 'selected' => (bool) $w->pays_payroll];
+            $wallets[] = ['id' => (int) $w->id, 'label' => $w->label, 'chain' => $w->chain, 'network' => (string) config("crypto.chains.{$w->chain}.name", $w->chain), 'tokens' => $tokens, 'selected' => (bool) $w->pays_payroll, 'default' => $w->payroll_default];
         }
 
         return ['accounts' => $accounts, 'wallets' => $wallets];
     }
 
     /**
-     * Tick exactly these accounts and wallets of the company for payroll.
+     * Tick exactly these accounts and wallets of the company for payroll, and
+     * the defaults among them: payroll suggests a default first (one bank
+     * account per currency, one wallet per network).
      *
      * @param  array<int>  $accountIds
      * @param  array<int>  $walletIds
+     * @param  array<int>  $defaultAccountIds
+     * @param  array<int>  $defaultWalletIds
+     *
+     * @throws LedgerException
      */
-    public function choose(int $entityId, array $accountIds, array $walletIds): void
+    public function choose(int $entityId, array $accountIds, array $walletIds, array $defaultAccountIds = [], array $defaultWalletIds = []): void
     {
-        DB::transaction(function () use ($entityId, $accountIds, $walletIds) {
+        DB::transaction(function () use ($entityId, $accountIds, $walletIds, $defaultAccountIds, $defaultWalletIds) {
+            $accounts = MoneyAccount::query()->where('entity_id', $entityId)->whereIn('type', self::BANK_TYPES)->get();
+            $wallets = Wallet::query()->where('entity_id', $entityId)->get();
+
+            $defaults = $accounts->filter(fn (MoneyAccount $m) => in_array((int) $m->id, $defaultAccountIds, true));
+            if ($defaults->contains(fn (MoneyAccount $m) => ! in_array((int) $m->id, $accountIds, true))) {
+                throw new LedgerException(__('A default account must also be ticked for payroll.'), 'default_accounts');
+            }
+            if ($defaults->countBy('currency_code')->contains(fn (int $n) => $n > 1)) {
+                throw new LedgerException(__('Choose one default bank account per currency.'), 'default_accounts');
+            }
+            $defaultWallets = $wallets->filter(fn (Wallet $w) => in_array((int) $w->id, $defaultWalletIds, true));
+            if ($defaultWallets->contains(fn (Wallet $w) => ! in_array((int) $w->id, $walletIds, true))) {
+                throw new LedgerException(__('A default wallet must also be ticked for payroll.'), 'default_wallets');
+            }
+            if ($defaultWallets->countBy('chain')->contains(fn (int $n) => $n > 1)) {
+                throw new LedgerException(__('Choose one default wallet per network.'), 'default_wallets');
+            }
+
             // One model at a time, so each change lands in the activity log.
-            MoneyAccount::query()->where('entity_id', $entityId)->whereIn('type', self::BANK_TYPES)->get()
-                ->each(fn (MoneyAccount $m) => $m->update(['pays_payroll' => in_array((int) $m->id, $accountIds, true) && $m->archived_at === null]));
-            Wallet::query()->where('entity_id', $entityId)->get()
-                ->each(fn (Wallet $w) => $w->update(['pays_payroll' => in_array((int) $w->id, $walletIds, true) && $w->is_active]));
+            $accounts->each(function (MoneyAccount $m) use ($accountIds, $defaultAccountIds) {
+                $pays = in_array((int) $m->id, $accountIds, true) && $m->archived_at === null;
+                $m->update(['pays_payroll' => $pays, 'payroll_default' => $pays && in_array((int) $m->id, $defaultAccountIds, true)]);
+            });
+            $wallets->each(function (Wallet $w) use ($walletIds, $defaultWalletIds) {
+                $pays = in_array((int) $w->id, $walletIds, true) && $w->is_active;
+                $w->update(['pays_payroll' => $pays, 'payroll_default' => $pays && in_array((int) $w->id, $defaultWalletIds, true)]);
+            });
         });
     }
 

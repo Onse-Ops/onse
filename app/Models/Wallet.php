@@ -21,6 +21,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property CarbonImmutable $sync_from
  * @property bool $is_active
  * @property bool $pays_payroll chosen to pay people
+ * @property bool $payroll_default suggested first for payroll on its network
  * @property CarbonImmutable|null $last_synced_at
  * @property string|null $last_sync_error
  * @property CarbonImmutable|null $sync_requested_at
@@ -31,18 +32,18 @@ class Wallet extends Model
 {
     use LogsActivity;
 
-    protected $fillable = ['entity_id', 'chain', 'address', 'label', 'custodian', 'sync_from', 'is_active', 'pays_payroll', 'created_by'];
+    protected $fillable = ['entity_id', 'chain', 'address', 'label', 'custodian', 'sync_from', 'is_active', 'pays_payroll', 'payroll_default', 'created_by'];
 
-    protected $attributes = ['is_active' => true, 'pays_payroll' => false, 'custodian' => 'self'];
+    protected $attributes = ['is_active' => true, 'pays_payroll' => false, 'payroll_default' => false, 'custodian' => 'self'];
 
     protected function casts(): array
     {
-        return ['sync_from' => 'date', 'is_active' => 'boolean', 'pays_payroll' => 'boolean', 'last_synced_at' => 'datetime', 'sync_requested_at' => 'datetime'];
+        return ['sync_from' => 'date', 'is_active' => 'boolean', 'pays_payroll' => 'boolean', 'payroll_default' => 'boolean', 'last_synced_at' => 'datetime', 'sync_requested_at' => 'datetime'];
     }
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->useLogName('finance')->logOnly(['entity_id', 'chain', 'address', 'label', 'custodian', 'sync_from', 'is_active', 'pays_payroll'])->logOnlyDirty()->dontLogEmptyChanges();
+        return LogOptions::defaults()->useLogName('finance')->logOnly(['entity_id', 'chain', 'address', 'label', 'custodian', 'sync_from', 'is_active', 'pays_payroll', 'payroll_default'])->logOnlyDirty()->dontLogEmptyChanges();
     }
 
     /** @return BelongsTo<Entity, $this> */

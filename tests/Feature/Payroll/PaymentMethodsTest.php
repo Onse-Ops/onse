@@ -54,8 +54,8 @@ class PaymentMethodsTest extends LedgerTestCase
         $this->moneyAccount($this->entity, 'EUR', MoneyAccountType::Card, 'Card');   // cards don't pay people
 
         $this->actingAs($this->owner())->get(route('holding.entities.show', $this->entity))->assertInertia(fn ($p) => $p
-            ->where('paysWith.banks', [['name' => 'Main EUR', 'institution' => null, 'currency' => 'EUR']])
-            ->where('paysWith.networks', [['key' => 'tron', 'name' => 'TRON', 'tokens' => ['USDT']]]));
+            ->where('paysWith.banks', [['name' => 'Main EUR', 'institution' => null, 'currency' => 'EUR', 'default' => false]])
+            ->where('paysWith.networks', [['key' => 'tron', 'name' => 'TRON', 'tokens' => ['USDT'], 'defaultWallet' => null]]));
     }
 
     public function test_the_portal_offers_only_what_the_employers_can_pay_with(): void
@@ -108,12 +108,12 @@ class PaymentMethodsTest extends LedgerTestCase
 
         // Not ticked: listed to choose from, but not paying.
         $this->actingAs($owner)->get(route('holding.entities.show', $this->entity))->assertInertia(fn ($p) => $p
-            ->where('paysWith.banks', [['name' => 'Main EUR', 'institution' => null, 'currency' => 'EUR']])
+            ->where('paysWith.banks', [['name' => 'Main EUR', 'institution' => null, 'currency' => 'EUR', 'default' => false]])
             ->where('paysWithChoices.accounts', [
-                ['id' => $main->id, 'name' => 'Main EUR', 'institution' => null, 'currency' => 'EUR', 'selected' => true],
-                ['id' => $old->id, 'name' => '[Old] Card', 'institution' => null, 'currency' => 'USD', 'selected' => false],
+                ['id' => $main->id, 'name' => 'Main EUR', 'institution' => null, 'currency' => 'EUR', 'selected' => true, 'default' => false],
+                ['id' => $old->id, 'name' => '[Old] Card', 'institution' => null, 'currency' => 'USD', 'selected' => false, 'default' => false],
             ])
-            ->where('paysWithChoices.wallets', [['id' => $wallet->id, 'label' => 'T', 'network' => 'TRON', 'tokens' => ['USDT'], 'selected' => true]]));
+            ->where('paysWithChoices.wallets', [['id' => $wallet->id, 'label' => 'T', 'chain' => 'tron', 'network' => 'TRON', 'tokens' => ['USDT'], 'selected' => true, 'default' => false]]));
 
         // Untick the bank and the wallet, tick the USD account.
         $this->actingAs($owner)->put(route('holding.entities.pays-with.update', $this->entity), ['accounts' => [$old->id], 'wallets' => []])->assertSessionHasNoErrors();
