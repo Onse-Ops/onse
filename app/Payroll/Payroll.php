@@ -642,9 +642,9 @@ final class Payroll
 
             $this->refreshPaidStatus($run);
             activity('payroll')->causedBy($user)->performedOn($run)->withProperties(['payment_id' => $payment->id, 'entry' => $entry->number])->event('paid')->log('paid');
-            if ($mismatch !== []) {
+            if ($tx !== null && $mismatch !== []) {
                 activity('payroll')->causedBy($user)->performedOn($run)
-                    ->withProperties(['payment_id' => $payment->id, 'to' => $tx?->to_address, 'person_ids' => $mismatch])
+                    ->withProperties(['payment_id' => $payment->id, 'to' => $tx->to_address, 'person_ids' => $mismatch])
                     ->event('paid_to_other_address')->log('paid_to_other_address');
             }
 
