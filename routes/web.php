@@ -224,6 +224,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('{run}/pdf', 'report')->name('pdf');
         Route::put('lines/{line}', 'updateLine')->name('lines.update');
         Route::put('lines/{line}/correct', 'correctLine')->name('lines.correct');
+        Route::put('lines/{line}/pay-from', 'planPayFrom')->name('lines.pay-from');
         Route::delete('lines/{line}', 'destroyLine')->name('lines.destroy');
         Route::get('lines/{line}/payslip', 'payslip')->name('lines.payslip');
         Route::post('lines/{line}/invoice', 'uploadInvoice')->name('lines.invoice.store');
