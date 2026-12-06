@@ -9,6 +9,7 @@ use App\Models\Entity;
 use App\Models\MoneyAccount;
 use App\Models\PayrollRun;
 use App\Models\Person;
+use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletToken;
 use App\Models\WalletTransaction;
@@ -178,5 +179,29 @@ class PayoutIntegrityTest extends LedgerTestCase
         $this->assertTrue($jane->fresh()->payoutIntact());
         $this->assertSame(self::OTHER, $jane->fresh()->payout_details['crypto_address']);
         Notification::assertSentOnDemand(PayoutDetailsChanged::class, fn (PayoutDetailsChanged $n) => $n->what === 'approved');
+    }
+
+    public function test_an_owner_approves_their_own_details_only_when_nobody_else_can(): void
+    {
+        $owner = $this->owner();
+        $me = Person::factory()->create(['user_id' => $owner->id]);
+        $me->forceFill(['payout_pending' => ['crypto_address' => self::OTHER, 'crypto_network' => 'tron'], 'payout_pending_at' => now()])->sealPayout();
+        $me->save();
+        $decide = fn () => $this->actingAs($owner)->post(route('persons.payout', $me), ['approve' => true, 'pending_at' => $me->fresh()->payout_pending_at->toIso8601String()]);
+
+        // Another owner (set up above) could approve it: they must.
+        $this->actingAs($owner)->get(route('persons.show', $me))->assertInertia(fn ($p) => $p->where('payout.canApprove', false));
+        $decide()->assertForbidden();
+
+        // Unless the instance allows owners to approve their own.
+        config(['onse.payout_self_approval' => true]);
+        $this->actingAs($owner)->get(route('persons.show', $me))->assertInertia(fn ($p) => $p->where('payout.canApprove', true)->where('payout.selfApproval', true));
+        config(['onse.payout_self_approval' => false]);
+
+        // The only one who could: allowed, and on the record.
+        User::query()->whereKeyNot($owner->id)->update(['is_active' => false]);
+        $decide()->assertSessionHasNoErrors();
+        $this->assertSame(self::OTHER, $me->fresh()->payout_details['crypto_address']);
+        $this->assertDatabaseHas('activity_log', ['event' => 'payout_self_approved', 'subject_id' => $me->id]);
     }
 }

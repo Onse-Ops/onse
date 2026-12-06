@@ -97,6 +97,7 @@ export type Payout = {
     pending: Record<string, string | null> | null;
     pendingAt: string | null;
     canApprove: boolean;
+    selfApproval: boolean;
     /** False: changed outside the app (only sent to HR). */
     currentIntact?: boolean;
     pendingIntact?: boolean;
@@ -953,6 +954,13 @@ export function PayoutSection({
                                     )}
                                 </p>
                             )}
+                        {payout.selfApproval && (
+                            <p className="text-xs text-muted-foreground">
+                                {t(
+                                    'These are your own details. As an owner with no one else to approve them, you can approve them yourself; this is recorded in the activity log.',
+                                )}
+                            </p>
+                        )}
                         <InputError message={errors.payout} />
                         {payout.canApprove && (
                             <div className="flex gap-2">

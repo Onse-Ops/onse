@@ -121,8 +121,7 @@ class EngagementController extends Controller
     /** HR approves (or rejects) payout details a person submitted in the portal. */
     public function decidePayout(Request $request, Person $person): RedirectResponse
     {
-        abort_unless(PeopleAccess::can($request->user(), $person, Permission::PeopleManage), 403);
-        abort_if(PeopleAccess::isSelf($request->user(), $person), 403);
+        abort_unless(PeopleAccess::canDecidePayout($request->user(), $person), 403);
         $data = $request->validate(['approve' => ['required', 'boolean'], 'pending_at' => ['required', 'string']]);
         $approve = (bool) $data['approve'];
 
@@ -143,7 +142,12 @@ class EngagementController extends Controller
         $person->sealPayout();
         $person->save();
 
-        activity('people')->causedBy($request->user())->performedOn($person)->event($approve ? 'payout_approved' : 'payout_rejected')->log($approve ? 'payout_approved' : 'payout_rejected');
+        $event = match (true) {
+            ! $approve => 'payout_rejected',
+            PeopleAccess::isSelf($request->user(), $person) => 'payout_self_approved',
+            default => 'payout_approved',
+        };
+        activity('people')->causedBy($request->user())->performedOn($person)->event($event)->log($event);
         PayoutDetailsChanged::send($person, $approve ? 'approved' : 'rejected', $person->payout_details);
         Inertia::flash('toast', ['type' => 'success', 'message' => $approve ? __('Payout details approved.') : __('Payout change rejected.')]);
 
