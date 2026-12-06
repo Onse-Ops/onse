@@ -528,6 +528,8 @@
     "Converted at monthly average rates": "Пересчитано по среднемесячным курсам",
     "Converted at monthly average rates; some months use the closing rate": "Пересчитано по среднемесячным курсам; для некоторых месяцев — по курсу на конец месяца",
     "Copy": "Копировать",
+    "Copy address": "Копировать адрес",
+    "Copy amount": "Копировать сумму",
     "Copy last year’s actuals": "Скопировать факт прошлого года",
     "Copy of :name": "Копия :name",
     "Copy the token now: it is shown only once.": "Скопируйте токен сейчас: он показывается только один раз.",
