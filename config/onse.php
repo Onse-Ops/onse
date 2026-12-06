@@ -21,6 +21,10 @@ return [
     // from APP_KEY. Changing it invalidates every seal (re-approve details).
     'payout_seal_key' => env('PAYOUT_SEAL_KEY'),
 
+    // Owners may approve their own payout details. Off: only when no other
+    // active user could approve them (a one-person company).
+    'payout_self_approval' => (bool) env('PAYOUT_SELF_APPROVAL', false),
+
     'auth' => [
         // Email + password (and passkeys). When false, only SSO can log in,
         // except for the break-glass emails below.

@@ -100,8 +100,9 @@ final class PersonEngagementData
                 // False: changed outside the app (PayoutSeal).
                 'currentIntact' => $person->payoutIntact(),
                 'pendingIntact' => $person->payoutPendingIntact(),
-                // Nobody approves their own bank details.
-                'canApprove' => $canManagePayout && ! $self,
+                // Not your own bank details (unless an owner with no one else to ask).
+                'canApprove' => $canDecide = PeopleAccess::canDecidePayout($user, $person),
+                'selfApproval' => $canDecide && $self,
             ] : null,
             'engagementOptions' => [
                 'entities' => Entity::query()->accessibleBy($user, Permission::PeopleManage)->selectable($engagements->pluck('entity_id'))->orderBy('code')->get(['id', 'code', 'name']),

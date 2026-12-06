@@ -110,6 +110,7 @@ export function useActivityLabels() {
         payout_requested: t('Payout change requested'),
         payout_approved: t('Payout change approved'),
         payout_rejected: t('Payout change rejected'),
+        payout_self_approved: t('Own payout change approved'),
         document_uploaded: t('Document uploaded'),
         document_viewed: t('Document opened'),
         document_verified: t('Document verified'),
