@@ -1,8 +1,9 @@
 import { router } from '@inertiajs/react';
-import { AlertTriangle, Banknote } from 'lucide-react';
+import { AlertTriangle, Banknote, Check, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { NativeSelect } from '@/components/ui/native-select';
+import { useClipboard } from '@/hooks/use-clipboard';
 import { useTrans } from '@/hooks/use-trans';
 import { formatAmount, isZero, sumDecimals } from '@/lib/money';
 import { convert } from '@/lib/payout-math';
@@ -40,6 +41,26 @@ export function quote(
 function ends(value: string): string {
     const v = value.replace(/\s/g, '');
     return v.length <= 14 ? v : `${v.slice(0, 6)}…${v.slice(-4)}`;
+}
+
+/** Copies the full value (the cell shows it shortened); a tick confirms. */
+function CopyValue({ value, label }: { value: string; label: string }) {
+    const [copied, copy] = useClipboard();
+    const done = copied === value;
+
+    return (
+        <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-6 text-muted-foreground"
+            aria-label={label}
+            title={done ? undefined : label}
+            onClick={() => void copy(value)}
+        >
+            {done ? <Check className="text-foreground" /> : <Copy />}
+        </Button>
+    );
 }
 
 /**
@@ -157,7 +178,21 @@ export function PayoutPlan({
                                         </td>
                                         <td className="py-2 pr-3 font-mono text-xs whitespace-nowrap">
                                             {destination ? (
-                                                ends(destination)
+                                                <span
+                                                    className="inline-flex items-center gap-1"
+                                                    title={destination}
+                                                >
+                                                    {ends(destination)}
+                                                    <CopyValue
+                                                        value={destination.replace(
+                                                            /\s/g,
+                                                            '',
+                                                        )}
+                                                        label={t(
+                                                            'Copy address',
+                                                        )}
+                                                    />
+                                                </span>
                                             ) : (
                                                 <span className="font-sans text-muted-foreground">
                                                     {t('No approved details')}
@@ -197,7 +232,7 @@ export function PayoutPlan({
                                         <td className="py-2 pr-3 text-right whitespace-nowrap tabular-nums">
                                             {a && amount !== null ? (
                                                 <>
-                                                    <div className="font-medium">
+                                                    <div className="inline-flex items-center gap-1 font-medium">
                                                         {formatAmount(
                                                             amount,
                                                             a.currency,
@@ -207,6 +242,12 @@ export function PayoutPlan({
                                                                     a.sendDecimals,
                                                             },
                                                         )}
+                                                        <CopyValue
+                                                            value={amount}
+                                                            label={t(
+                                                                'Copy amount',
+                                                            )}
+                                                        />
                                                     </div>
                                                     {a.currency !==
                                                         l.currency && (
