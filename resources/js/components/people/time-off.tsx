@@ -240,7 +240,7 @@ export function RequestTimeOffDialog({
                         )}
                     </div>
                     <div className="grid grid-cols-2 gap-4">
-                        <div className="grid gap-2">
+                        <div className="grid content-start gap-2">
                             <Label htmlFor="to-start">{t('From')}</Label>
                             <Input
                                 id="to-start"
@@ -269,7 +269,7 @@ export function RequestTimeOffDialog({
                                     : t('From the afternoon')}
                             </label>
                         </div>
-                        <div className="grid gap-2">
+                        <div className="grid content-start gap-2">
                             <Label htmlFor="to-end">{t('To')}</Label>
                             <Input
                                 id="to-end"
