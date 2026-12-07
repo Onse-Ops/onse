@@ -1,5 +1,7 @@
 # Onse
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/onse-ops/onse)](https://m8ven.ai/mcp/onse-ops/onse?s=readme)
+
 **Onse** is an open-source back office for holding groups: several legal entities, their books, crypto wallets, people and payroll, in one place.
 
 - **Holding**: legal entities with their details, shareholdings and officers over time, an ownership structure chart, entity groups.
