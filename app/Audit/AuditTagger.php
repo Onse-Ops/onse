@@ -57,7 +57,7 @@ final class AuditTagger
         $label = match ($subject->getTable()) {
             'journal_entries' => trim(($c['number'] ?? '').' '.Str::limit((string) ($c['description'] ?? ''), 60)),
             'payroll_runs' => trim(($entityCode(isset($c['entity_id']) ? (int) $c['entity_id'] : null) ?? '').' '.substr((string) ($c['period'] ?? ''), 0, 7)),
-            'payroll_lines', 'person_documents', 'equity_grants', 'agreement_signers' => $personName(isset($c['person_id']) ? (int) $c['person_id'] : null) ?: ($c['name'] ?? null),
+            'payroll_lines', 'person_documents', 'equity_grants', 'agreement_signers', 'time_off_requests' => $personName(isset($c['person_id']) ? (int) $c['person_id'] : null) ?: ($c['name'] ?? null),
             'compensations' => trim(($c['amount'] ?? '').' '.($c['currency_code'] ?? '')) ?: null,
             'exchange_rates' => trim(($c['currency_code'] ?? '').' '.substr((string) ($c['date'] ?? ''), 0, 10)),
             'accounting_periods' => trim(($entityCode(isset($c['entity_id']) ? (int) $c['entity_id'] : null) ?? '').' '.substr((string) ($c['month'] ?? ''), 0, 7)),

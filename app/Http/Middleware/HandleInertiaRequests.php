@@ -9,6 +9,7 @@ use App\Models\Entity;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\People\TimeOff\PeopleCalendar;
 use App\Support\CurrentEntity;
 use App\Support\Translations;
 use Illuminate\Http\Request;
@@ -53,6 +54,8 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             // Sidebar badge: statement lines and wallet transfers waiting to be booked.
             'inboxCount' => fn () => $user instanceof User ? $this->inboxCount($user) : 0,
+            // Sidebar badge on the people calendar: time off waiting for this user's decision.
+            'timeOffCount' => fn () => $user instanceof User ? count(app(PeopleCalendar::class)->toDecide($user)) : 0,
             'auth' => [
                 'user' => $user,
                 'ssoLinked' => $user instanceof User && $user->isSsoLinked(),
@@ -65,6 +68,8 @@ class HandleInertiaRequests extends Middleware
                     'entities.manage:global' => $user->access()->can(Permission::EntitiesManage),
                     'people.view:global' => $user->access()->can(Permission::PeopleView),
                     'agreements.manage:global' => $user->access()->can(Permission::AgreementsManage),
+                    // The people calendar: anyone with a person record, or who reads people.
+                    'calendar' => PeopleCalendar::canOpen($user),
                 ] : [],
             ],
             // Header entity switcher: "All entities" (null) or one entity.

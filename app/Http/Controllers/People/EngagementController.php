@@ -171,6 +171,9 @@ class EngagementController extends Controller
             'work_location' => ['nullable', 'string', 'max:255'],
             'fte' => ['required', 'numeric', 'gt:0', 'max:1'],
             'notes' => ['nullable', 'string', 'max:5000'],
+            // Exceptions to the company's people policy (empty = the company's).
+            'annual_leave_days' => ['nullable', 'numeric', 'min:0', 'max:366', 'multiple_of:0.5'],
+            'notice_period_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
         ], [
             'end_date.required_if' => __('Enter the last day of an ended engagement.'),
         ]);

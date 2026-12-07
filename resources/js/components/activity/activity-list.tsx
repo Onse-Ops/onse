@@ -111,6 +111,7 @@ export function useActivityLabels() {
         payout_approved: t('Payout change approved'),
         payout_rejected: t('Payout change rejected'),
         payout_self_approved: t('Own payout change approved'),
+        people_policy_updated: t('People policy changed'),
         document_uploaded: t('Document uploaded'),
         document_viewed: t('Document opened'),
         document_verified: t('Document verified'),
@@ -168,6 +169,9 @@ export function useActivityLabels() {
         SsoGroupMapping: t('SSO group mapping'),
         Integration: t('Integration'),
         User: t('User'),
+        TimeOffRequest: t('Time off'),
+        Holiday: t('Holiday'),
+        CalendarEvent: t('Company event'),
     };
 
     return { areas, events, subjects };

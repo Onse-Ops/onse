@@ -37,9 +37,18 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
+import {
+    LeaveRow,
+    TimeOffCard,
+    dateRange,
+    type LeaveItem,
+    type Option,
+    type PersonTimeOff,
+} from '@/components/people/time-off';
 import { useTrans } from '@/hooks/use-trans';
 import { formatAmount } from '@/lib/money';
 import { portal } from '@/routes';
+import { calendar } from '@/routes/people';
 import equity from '@/routes/equity';
 import payroll from '@/routes/payroll';
 import portalRoutes from '@/routes/portal';
@@ -57,6 +66,10 @@ type Props = {
     payout?: Payout;
     payoutOptions: PayoutOptions | null;
     engagementOptions?: EngagementOptions;
+    timeOff?: PersonTimeOff | null;
+    timeOffTypes?: Option[];
+    comingUp: ComingUpItem[];
+    toDecide: LeaveItem[];
     toSign: { id: number; title: string; entity: string; role: string }[];
     profile: ProfileSummary | null;
     activity: ActivityRow[];
@@ -97,6 +110,10 @@ export default function Portal({
     activity,
     payslips = [],
     grants = [],
+    timeOff = null,
+    timeOffTypes = [],
+    comingUp,
+    toDecide,
 }: Props) {
     const { t } = useTrans();
 
@@ -124,7 +141,31 @@ export default function Portal({
                 ) : (
                     <>
                         {toSign.length > 0 && <ToSignCard items={toSign} />}
+                        {toDecide.length > 0 && (
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle>
+                                        {t(
+                                            'Time off waiting for your decision',
+                                        )}
+                                    </CardTitle>
+                                </CardHeader>
+                                <CardContent>
+                                    <ul className="divide-y">
+                                        {toDecide.map((r) => (
+                                            <LeaveRow key={r.id} item={r} />
+                                        ))}
+                                    </ul>
+                                </CardContent>
+                            </Card>
+                        )}
                         {profile && <ProfileCard profile={profile} />}
+                        {comingUp.length > 0 && (
+                            <ComingUpCard items={comingUp} />
+                        )}
+                        {timeOff && (
+                            <TimeOffCard data={timeOff} types={timeOffTypes} />
+                        )}
                         {engagementOptions && (
                             <EngagementsSection
                                 personId={person.id}
@@ -192,6 +233,71 @@ export default function Portal({
                 )}
             </div>
         </>
+    );
+}
+
+type ComingUpItem =
+    | LeaveItem
+    | {
+          kind: 'birthday';
+          person: { id: number; name: string };
+          start: string;
+          end: string;
+      }
+    | { kind: 'holiday'; name: string; start: string; end: string }
+    | {
+          kind: 'event';
+          id: number;
+          title: string;
+          time: string | null;
+          start: string;
+          end: string;
+      };
+
+/** The next two weeks: who's away, birthdays, holidays, company events. */
+function ComingUpCard({ items }: { items: ComingUpItem[] }) {
+    const { t, locale } = useTrans();
+    const sorted = [...items].sort((a, b) => a.start.localeCompare(b.start));
+    const what = (i: ComingUpItem): string => {
+        switch (i.kind) {
+            case 'leave':
+                return t(':name is away', { name: i.person.name });
+            case 'birthday':
+                return t(":name's birthday", { name: i.person.name });
+            case 'holiday':
+                return i.name;
+            case 'event':
+                return [i.time, i.title].filter(Boolean).join(' ');
+        }
+    };
+
+    return (
+        <Card>
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+                <CardTitle>{t('Coming up')}</CardTitle>
+                <Link
+                    href={calendar()}
+                    className="text-sm text-muted-foreground hover:underline"
+                >
+                    {t('Open the calendar')}
+                </Link>
+            </CardHeader>
+            <CardContent>
+                <ul className="divide-y text-sm">
+                    {sorted.map((i, n) => (
+                        <li
+                            key={`${i.kind}-${n}`}
+                            className="flex flex-wrap justify-between gap-2 py-2"
+                        >
+                            <span>{what(i)}</span>
+                            <span className="text-muted-foreground">
+                                {dateRange(i.start, i.end, locale)}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            </CardContent>
+        </Card>
     );
 }
 

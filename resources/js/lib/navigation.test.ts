@@ -64,6 +64,41 @@ describe('navigation', () => {
         expect(locate(sections, '/nowhere')).toBeNull();
     });
 
+    it('puts the calendar under People, or in the portal for employees', () => {
+        const staff = buildNavigation(t, all, 0, 2);
+        const people = staff.main
+            .flatMap((g) => g.sections)
+            .find((s) => s.key === 'people');
+        expect(people?.pages.map((p) => p.title)).toEqual([
+            'People',
+            'Calendar',
+        ]);
+        expect(people?.badge).toBe(2);
+
+        const employee = buildNavigation(t, { calendar: true }, 0, 1);
+        const portalEntry = employee.main
+            .flatMap((g) => g.sections)
+            .find((s) => s.key === 'portal');
+        expect(portalEntry?.pages.map((p) => p.title)).toEqual([
+            'My portal',
+            'Calendar',
+            'My activity',
+        ]);
+        expect(portalEntry?.badge).toBe(1);
+
+        // Staff who don't read people still reach it.
+        const finance = buildNavigation(
+            t,
+            { 'finance.view': true, calendar: true },
+            0,
+        );
+        expect(
+            finance.main
+                .flatMap((g) => g.sections)
+                .find((s) => s.key === 'people')?.pages[0].title,
+        ).toBe('Calendar');
+    });
+
     it('gives employees their portal instead of an empty menu', () => {
         const nav = buildNavigation(t, {}, 0);
         expect(nav.main.flatMap((g) => g.sections).map((s) => s.key)).toEqual([

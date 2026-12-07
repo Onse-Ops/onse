@@ -29,12 +29,14 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $work_location
  * @property string $fte
  * @property string|null $notes
+ * @property string|null $annual_leave_days overrides the company's policy
+ * @property int|null $notice_period_days overrides the company's policy
  */
 class Engagement extends Model
 {
     use LogsActivity;
 
-    protected $fillable = ['person_id', 'entity_id', 'type', 'title', 'department', 'manager_person_id', 'start_date', 'end_date', 'probation_end', 'status', 'work_location', 'fte', 'notes'];
+    protected $fillable = ['person_id', 'entity_id', 'type', 'title', 'department', 'manager_person_id', 'start_date', 'end_date', 'probation_end', 'status', 'work_location', 'fte', 'notes', 'annual_leave_days', 'notice_period_days'];
 
     protected $attributes = ['status' => 'active', 'fte' => '1'];
 
@@ -47,6 +49,8 @@ class Engagement extends Model
             'end_date' => 'date',
             'probation_end' => 'date',
             'fte' => 'decimal:2',
+            'annual_leave_days' => 'decimal:1',
+            'notice_period_days' => 'integer',
         ];
     }
 

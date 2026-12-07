@@ -34,6 +34,10 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import {
+    PeoplePolicyCard,
+    type PeoplePolicy,
+} from '@/components/people/people-policy-card';
 import { useTrans } from '@/hooks/use-trans';
 import {
     countryName,
@@ -90,6 +94,7 @@ type Props = {
     canViewPeople: boolean;
     paysWith: PaysWith | null;
     paysWithChoices: PaysWithChoices | null;
+    peoplePolicy: PeoplePolicy | null;
 };
 
 type PaysWith = {
@@ -139,6 +144,7 @@ export default function EntityShow({
     canViewPeople,
     paysWith,
     paysWithChoices,
+    peoplePolicy,
 }: Props) {
     const { t, locale } = useTrans();
 
@@ -577,6 +583,13 @@ export default function EntityShow({
                         entityId={entity.id}
                         paysWith={paysWith}
                         choices={paysWithChoices}
+                    />
+                )}
+
+                {peoplePolicy && (
+                    <PeoplePolicyCard
+                        entityId={entity.id}
+                        policy={peoplePolicy}
                     />
                 )}
 

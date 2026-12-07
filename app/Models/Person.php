@@ -37,6 +37,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property CarbonImmutable|null $payout_pending_at
  * @property string|null $payout_seal
  * @property string|null $payout_pending_seal
+ * @property bool $share_birthday colleagues may see the day and month
  * @property-read int|null $active_roles_count  withCount alias
  * @property-read int|null $active_shareholdings_count  withCount alias
  * @property-read int|null $active_engagements_count  withCount alias
@@ -68,6 +69,7 @@ class Person extends Model
             'payout_pending' => 'encrypted:array',
             'payout_pending_at' => 'datetime',
             'archived_at' => 'datetime',
+            'share_birthday' => 'boolean',
         ];
     }
 

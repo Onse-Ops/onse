@@ -8,6 +8,7 @@ use App\Enums\CompensationPeriod;
 use App\Enums\EngagementStatus;
 use App\Enums\EngagementType;
 use App\Enums\Permission;
+use App\Enums\TimeOffType;
 use App\Models\Agreement;
 use App\Models\Compensation;
 use App\Models\Currency;
@@ -15,6 +16,7 @@ use App\Models\Engagement;
 use App\Models\Entity;
 use App\Models\Person;
 use App\Models\User;
+use App\People\TimeOff\PeopleCalendar;
 use Brick\Math\BigDecimal;
 
 /**
@@ -34,7 +36,7 @@ final class PersonEngagementData
         $hideHr = fn (int $entityId): bool => $self && ! $user->can(Permission::PeopleManage->value, $entityId);
         $visibleEntities = $self ? null : $user->access()->entityIdsWith(Permission::PeopleView);
 
-        $engagements = $person->engagements()->with(['entity:id,code,name', 'manager:id,legal_name,preferred_name', 'compensations'])
+        $engagements = $person->engagements()->with(['entity:id,code,name,annual_leave_days,notice_period_days', 'manager:id,legal_name,preferred_name', 'compensations'])
             ->when($visibleEntities !== null, fn ($q) => $q->whereIn('entity_id', $visibleEntities))
             ->get();
 
@@ -63,6 +65,10 @@ final class PersonEngagementData
                 'statusLabel' => $e->status->label(),
                 'workLocation' => $e->work_location,
                 'fte' => (string) $e->fte,
+                // The policy that applies: their own, else the company's.
+                'annualLeaveDays' => $e->annual_leave_days,
+                'noticePeriodDays' => $e->notice_period_days,
+                'policy' => ['annualLeaveDays' => $e->entity->annual_leave_days, 'noticePeriodDays' => $e->entity->notice_period_days],
                 'notes' => $hideHr($e->entity_id) ? null : $e->notes,
                 'canManage' => $user->can(Permission::PeopleManage->value, $e->entity_id),
                 'canManagePay' => $user->can(Permission::CompensationManage->value, $e->entity_id),
@@ -93,6 +99,8 @@ final class PersonEngagementData
                 'effectiveDate' => $a->effective_date?->toDateString(),
                 'expiryDate' => $a->expiry_date?->toDateString(),
             ])->values(),
+            'timeOff' => PeopleCalendar::forPerson($user, $person),
+            'timeOffTypes' => TimeOffType::options(),
             'payout' => $canManagePayout || $self ? [
                 'current' => $person->payout_details,
                 'pending' => $person->payout_pending,
