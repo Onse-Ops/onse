@@ -70,6 +70,16 @@ class PayoutPlanTest extends LedgerTestCase
                 && collect($list)->firstWhere('id', $this->usdt->id)['sendDecimals'] === 2));
     }
 
+    public function test_coins_are_paid_person_by_person_even_from_a_provider_account(): void
+    {
+        $provider = $this->moneyAccount($this->entity, 'USDT', MoneyAccountType::PaymentProvider, 'Provider');
+        $run = $this->approvedRun($this->jane());
+
+        $this->get(route('payroll.show', $run))->assertInertia(fn ($p) => $p->where('moneyAccounts', fn ($list) => collect($list)->firstWhere('id', $provider->id)['perPerson'] === true
+            && collect($list)->firstWhere('id', $this->usdt->id)['perPerson'] === true
+            && collect($list)->firstWhere('id', $this->bank->id)['perPerson'] === false));
+    }
+
     public function test_the_default_account_is_suggested_over_older_ones(): void
     {
         // A second TRON wallet, set as the default for the network.

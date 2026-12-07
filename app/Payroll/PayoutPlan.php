@@ -30,7 +30,7 @@ final class PayoutPlan
      * The entity's open accounts that can pay people, with the network of a
      * crypto account's wallet.
      *
-     * @return Collection<int, array{id: int, name: string, currency: string, crypto: bool, network: string|null, paysPayroll: bool, default: bool, sendDecimals: int}>
+     * @return Collection<int, array{id: int, name: string, currency: string, crypto: bool, perPerson: bool, network: string|null, paysPayroll: bool, default: bool, sendDecimals: int}>
      */
     public function accounts(PayrollRun $run): Collection
     {
@@ -51,6 +51,9 @@ final class PayoutPlan
                 'name' => $m->name,
                 'currency' => $m->currency_code,
                 'crypto' => $crypto,
+                // Coins move one transfer per person, from a wallet or a
+                // provider account alike; a bank payment can cover several.
+                'perPerson' => $crypto || ($currency !== null && $currency->kind !== 'fiat'),
                 'network' => $crypto ? $wallet?->chain : null,
                 'paysPayroll' => $crypto ? (bool) ($wallet?->pays_payroll && $wallet->is_active) : (bool) $m->pays_payroll,
                 'default' => $crypto ? (bool) ($wallet?->payroll_default && $wallet->is_active) : (bool) $m->payroll_default,
@@ -61,7 +64,7 @@ final class PayoutPlan
     }
 
     /**
-     * @param  Collection<int, array{id: int, name: string, currency: string, crypto: bool, network: string|null, paysPayroll: bool, default: bool, sendDecimals: int}>  $accounts
+     * @param  Collection<int, array{id: int, name: string, currency: string, crypto: bool, perPerson: bool, network: string|null, paysPayroll: bool, default: bool, sendDecimals: int}>  $accounts
      * @return list<string>
      */
     public function currencies(Collection $accounts): array
@@ -75,7 +78,7 @@ final class PayoutPlan
      * the default in the line's currency, then any default (e.g. the default
      * TRON wallet's USDT for a EUR salary), then the line's currency, then any.
      *
-     * @param  Collection<int, array{id: int, name: string, currency: string, crypto: bool, network: string|null, paysPayroll: bool, default: bool, sendDecimals: int}>  $accounts
+     * @param  Collection<int, array{id: int, name: string, currency: string, crypto: bool, perPerson: bool, network: string|null, paysPayroll: bool, default: bool, sendDecimals: int}>  $accounts
      */
     public function accountFor(PayrollLine $line, Collection $accounts): ?int
     {
