@@ -49,6 +49,7 @@ import payroll from '@/routes/payroll';
 import agreements from '@/routes/people/agreements';
 import templates from '@/routes/people/templates';
 import persons from '@/routes/persons';
+import { calendar } from '@/routes/people';
 import pnl from '@/routes/pnl';
 import { toUrl } from '@/lib/utils';
 
@@ -87,6 +88,7 @@ export function buildNavigation(
     t: (key: string) => string,
     can: Can,
     inboxCount: number,
+    timeOffCount = 0,
 ): { main: NavSectionGroup[]; footer: NavSection[] } {
     const pages = (...list: (NavPage | false)[]) =>
         list.filter((p): p is NavPage => p !== false);
@@ -234,6 +236,9 @@ export function buildNavigation(
         ),
     ];
 
+    // Everyone with a person record has the calendar; for portal-only
+    // employees it sits in their portal entry (see `home`).
+    const calendarPage: NavPage = { title: t('Calendar'), href: calendar() };
     const people: NavSection[] = [
         ...section(
             'people',
@@ -244,7 +249,9 @@ export function buildNavigation(
                     title: t('People'),
                     href: persons.index(),
                 },
+                !!can['people.view'] && calendarPage,
             ),
+            timeOffCount || undefined,
         ),
         ...section(
             'agreements',
@@ -368,6 +375,16 @@ export function buildNavigation(
 
     const staff =
         [...work, ...money, ...finance, ...people, ...company].length > 0;
+    // Staff who don't read people still reach their own calendar.
+    if (staff && !can['people.view'] && can['calendar']) {
+        people.unshift({
+            key: 'people',
+            title: t('People'),
+            icon: Contact,
+            pages: [calendarPage],
+            badge: timeOffCount || undefined,
+        });
+    }
     const home: NavSection[] = [
         {
             key: 'dashboard',
@@ -395,8 +412,10 @@ export function buildNavigation(
                       key: 'portal',
                       title: t('My portal'),
                       icon: UserRound,
+                      badge: timeOffCount || undefined,
                       pages: [
                           { title: t('My portal'), href: portal() },
+                          ...(can['calendar'] ? [calendarPage] : []),
                           { title: t('My activity'), href: activity.index() },
                       ],
                   },

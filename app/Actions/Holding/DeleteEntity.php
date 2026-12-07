@@ -41,6 +41,8 @@ final class DeleteEntity
         ['pnl_alerts', 'entity_id'],
         ['tax_rates', 'entity_id'],
         ['invoice_counters', 'entity_id'],
+        ['holidays', 'entity_id'],
+        ['calendar_events', 'entity_id'],
     ];
 
     /** @var list<array{string, string}> */
@@ -58,6 +60,7 @@ final class DeleteEntity
         ['gl_accounts', 'counterpart_entity_id'],
         ['invoices', 'entity_id'],
         ['invoices', 'partner_entity_id'],
+        ['time_off_requests', 'entity_id'],
     ];
 
     /** Tables whose rows would keep one of the entity's money accounts in use. */

@@ -17,6 +17,7 @@ use App\People\PayoutNetworks;
 use App\People\PersonEngagementData;
 use App\People\ProfileCompleteness;
 use App\People\Signing;
+use App\People\TimeOff\PeopleCalendar;
 use App\Support\IsoCodes;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
@@ -57,6 +58,9 @@ class PortalController extends Controller
             'activity' => ActivityController::recent($user, limit: 8, mine: true),
             'toSign' => $this->toSign($user),
             'payoutOptions' => $person ? app(PaymentMethods::class)->forPerson($person) : null,
+            // The next two weeks on the people calendar.
+            'comingUp' => PeopleCalendar::canOpen($user) ? app(PeopleCalendar::class)->items($user, CarbonImmutable::today(), CarbonImmutable::today()->addDays(13)) : [],
+            'toDecide' => app(PeopleCalendar::class)->toDecide($user),
         ]);
     }
 
@@ -146,6 +150,7 @@ class PortalController extends Controller
                 'email' => $person->email,
                 'phone' => $person->phone,
                 'date_of_birth' => $person->date_of_birth,
+                'share_birthday' => $person->share_birthday,
                 'emergency_contact' => $person->emergency_contact,
                 'citizenship' => $person->citizenship,
                 'tax_residency' => $person->tax_residency,
@@ -188,8 +193,13 @@ class PortalController extends Controller
             'tax_residency' => ['sometimes', 'nullable', Rule::in(IsoCodes::countries())],
             'tax_id' => ['sometimes', 'nullable', 'string', 'max:64'],
             'address' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'share_birthday' => ['sometimes', 'boolean'],
         ]);
 
+        if (array_key_exists('share_birthday', $data)) {
+            $person->share_birthday = (bool) $data['share_birthday'];
+            unset($data['share_birthday']);
+        }
         $person->fill(array_map(fn ($v) => is_string($v) ? (trim($v) === '' ? null : trim($v)) : $v, $data));
         if ($person->isDirty()) {
             $person->save();

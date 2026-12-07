@@ -12,8 +12,10 @@ use App\Models\Entity;
 use App\Models\EntityGroup;
 use App\Models\EntityOfficer;
 use App\Models\EntityOwnership;
+use App\Models\Holiday;
 use App\Models\User;
 use App\Payroll\PaymentMethods;
+use App\People\TimeOff\WorkCalendar;
 use App\Support\CurrentEntity;
 use App\Support\IsoCodes;
 use App\Support\Like;
@@ -149,6 +151,18 @@ class EntityController extends Controller
             'canViewPeople' => $user->can(Permission::PeopleView->value),
             // How it can pay people: from its accounts and wallets (finance readers only).
             'paysWith' => $user->can(Permission::FinanceView->value, $entity) ? $methods->forEntities([$entity->id])[$entity->id] : null,
+            // Leave allowance, notice period, work week and holidays.
+            'peoplePolicy' => $user->can(Permission::PeopleView->value, $entity) || $user->can(Permission::PeopleManage->value, $entity) ? [
+                'annualLeaveDays' => $entity->annual_leave_days,
+                'carryOverDays' => $entity->leave_carry_over_days,
+                'noticePeriodDays' => $entity->notice_period_days,
+                'workWeek' => WorkCalendar::workWeek($entity),
+                'holidays' => Holiday::query()->where('entity_id', $entity->id)
+                    ->where(fn ($q) => $q->where('recurring', true)->orWhereDate('date', '>=', $today->startOfYear()->toDateString()))
+                    ->orderByRaw('recurring desc')->orderBy('date')->get()
+                    ->map(fn (Holiday $h) => ['id' => $h->id, 'date' => $h->date->toDateString(), 'name' => $h->name, 'recurring' => $h->recurring])->values(),
+                'canEdit' => $user->can(Permission::PeopleManage->value, $entity),
+            ] : null,
             // Choosing them is for those who manage its accounts.
             'paysWithChoices' => $user->can(Permission::FinancePost->value, $entity) ? $methods->choices($entity->id) : null,
         ]);

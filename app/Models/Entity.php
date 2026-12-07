@@ -42,6 +42,10 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $invoice_prefix
  * @property int $invoice_due_days
  * @property string|null $invoice_footer
+ * @property string|null $annual_leave_days vacation days a year; null = not tracked
+ * @property string $leave_carry_over_days unused days that move to next year (at most)
+ * @property int|null $notice_period_days
+ * @property list<int>|null $work_week ISO weekdays worked; null = Monday to Friday
  * @property-read int|null $officers_count  withCount alias
  * @property-read int|null $subsidiaries_count  withCount alias
  */
@@ -69,6 +73,10 @@ class Entity extends Model
             'status' => EntityStatus::class,
             'incorporation_date' => 'date',
             'fiscal_year_start_month' => 'integer',
+            'annual_leave_days' => 'decimal:1',
+            'leave_carry_over_days' => 'decimal:1',
+            'notice_period_days' => 'integer',
+            'work_week' => 'array',
         ];
     }
 

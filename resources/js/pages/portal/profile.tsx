@@ -26,6 +26,7 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
@@ -46,6 +47,7 @@ type Props = {
         email: string | null;
         phone: string | null;
         date_of_birth: string | null;
+        share_birthday: boolean;
         emergency_contact: string | null;
         citizenship: string | null;
         tax_residency: string | null;
@@ -241,6 +243,7 @@ function PersonalStep({ person }: Props) {
             legal_name: person.legal_name,
             preferred_name: person.preferred_name ?? '',
             date_of_birth: person.date_of_birth ?? '',
+            share_birthday: person.share_birthday ? '1' : '0',
             phone: person.phone ?? '',
             emergency_contact: person.emergency_contact ?? '',
         },
@@ -305,6 +308,21 @@ function PersonalStep({ person }: Props) {
                                 form.setData('date_of_birth', e.target.value)
                             }
                         />
+                        <label className="flex items-start gap-2 text-sm">
+                            <Checkbox
+                                className="mt-0.5"
+                                checked={form.data.share_birthday === '1'}
+                                onCheckedChange={(v) =>
+                                    form.setData(
+                                        'share_birthday',
+                                        v === true ? '1' : '0',
+                                    )
+                                }
+                            />
+                            {t(
+                                'Show my birthday (day and month, not the year) to colleagues on the calendar',
+                            )}
+                        </label>
                     </Field>
                     <Field
                         id="phone"

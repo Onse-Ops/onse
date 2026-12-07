@@ -35,6 +35,11 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import {
+    TimeOffCard,
+    type Option,
+    type PersonTimeOff,
+} from '@/components/people/time-off';
 import { useTrans } from '@/hooks/use-trans';
 import { countryName, formatDate, formatPercent } from '@/lib/intl';
 import { cn } from '@/lib/utils';
@@ -85,6 +90,8 @@ type Props = {
     engagements: Engagement[];
     agreements: AgreementRow[];
     payout: Payout;
+    timeOff: PersonTimeOff | null;
+    timeOffTypes: Option[];
     engagementOptions: EngagementOptions;
     canCreateAgreement: boolean;
     documents: PersonDocumentRow[] | null;
@@ -103,6 +110,8 @@ export default function PersonShow({
     engagements,
     agreements,
     payout,
+    timeOff,
+    timeOffTypes,
     engagementOptions,
     canCreateAgreement,
     documents,
@@ -290,6 +299,13 @@ export default function PersonShow({
                     agreements={agreements}
                     canCreate={canCreateAgreement}
                 />
+                {timeOff && (
+                    <TimeOffCard
+                        data={timeOff}
+                        types={timeOffTypes}
+                        personId={person.id}
+                    />
+                )}
                 <PayoutSection personId={person.id} payout={payout} />
 
                 <Card>

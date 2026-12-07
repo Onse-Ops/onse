@@ -31,14 +31,17 @@ use App\Http\Controllers\Holding\EntityController;
 use App\Http\Controllers\Holding\EntityGroupController;
 use App\Http\Controllers\Holding\OfficerController;
 use App\Http\Controllers\Holding\OwnershipController;
+use App\Http\Controllers\Holding\PeoplePolicyController;
 use App\Http\Controllers\Holding\StructureController;
 use App\Http\Controllers\Payroll\PayrollController;
 use App\Http\Controllers\People\AgreementController;
 use App\Http\Controllers\People\AgreementTemplateController;
+use App\Http\Controllers\People\CalendarController;
 use App\Http\Controllers\People\EngagementController;
 use App\Http\Controllers\People\PersonController;
 use App\Http\Controllers\People\PersonDocumentController;
 use App\Http\Controllers\People\SigningController;
+use App\Http\Controllers\People\TimeOffController;
 use App\Http\Controllers\Pnl\BudgetController;
 use App\Http\Controllers\Pnl\PnlController;
 use App\Http\Controllers\Pnl\PnlStructureController;
@@ -76,6 +79,9 @@ Route::middleware(['auth'])->group(function () {
         Route::post('logo', [EntityController::class, 'updateLogo'])->name('logo.update');
         Route::delete('logo', [EntityController::class, 'destroyLogo'])->name('logo.destroy');
         Route::put('pays-with', [EntityController::class, 'updatePaysWith'])->name('pays-with.update');
+        Route::put('people-policy', [PeoplePolicyController::class, 'update'])->name('people-policy.update');
+        Route::post('holidays', [PeoplePolicyController::class, 'storeHoliday'])->name('holidays.store');
+        Route::delete('holidays/{holiday}', [PeoplePolicyController::class, 'destroyHoliday'])->name('holidays.destroy');
         Route::post('ownerships', [OwnershipController::class, 'store'])->name('ownerships.store');
         Route::put('ownerships/{ownership}', [OwnershipController::class, 'update'])->name('ownerships.update');
         Route::delete('ownerships/{ownership}', [OwnershipController::class, 'destroy'])->name('ownerships.destroy');
@@ -193,6 +199,15 @@ Route::middleware(['auth'])->group(function () {
     Route::put('compensations/{compensation}', [EngagementController::class, 'updateCompensation'])->name('compensations.update');
     Route::delete('compensations/{compensation}', [EngagementController::class, 'destroyCompensation'])->name('compensations.destroy');
     Route::post('persons/{person}/payout', [EngagementController::class, 'decidePayout'])->name('persons.payout');
+
+    // People calendar: time off, birthdays, holidays, company events.
+    Route::get('calendar', [CalendarController::class, 'index'])->name('people.calendar');
+    Route::post('calendar/events', [CalendarController::class, 'storeEvent'])->name('people.calendar.events.store');
+    Route::put('calendar/events/{event}', [CalendarController::class, 'updateEvent'])->name('people.calendar.events.update');
+    Route::delete('calendar/events/{event}', [CalendarController::class, 'destroyEvent'])->name('people.calendar.events.destroy');
+    Route::post('time-off', [TimeOffController::class, 'store'])->middleware('throttle:30,1')->name('time-off.store');
+    Route::post('time-off/{timeOff}/decide', [TimeOffController::class, 'decide'])->name('time-off.decide');
+    Route::post('time-off/{timeOff}/cancel', [TimeOffController::class, 'cancel'])->name('time-off.cancel');
 
     Route::prefix('people')->name('people.')->group(function () {
         Route::get('agreement-templates', [AgreementTemplateController::class, 'index'])->name('templates.index');

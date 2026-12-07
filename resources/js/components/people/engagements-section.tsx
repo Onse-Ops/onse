@@ -65,6 +65,9 @@ export type Engagement = {
     status: string;
     statusLabel: string;
     workLocation: string | null;
+    annualLeaveDays: string | null;
+    noticePeriodDays: number | null;
+    policy: { annualLeaveDays: string | null; noticePeriodDays: number | null };
     fte: string;
     notes: string | null;
     canManage: boolean;
@@ -412,6 +415,11 @@ function EngagementDialog({
         work_location: engagement?.workLocation ?? '',
         fte: engagement?.fte ?? '1',
         notes: engagement?.notes ?? '',
+        annual_leave_days: engagement?.annualLeaveDays ?? '',
+        notice_period_days:
+            engagement?.noticePeriodDays == null
+                ? ''
+                : String(engagement.noticePeriodDays),
     });
     const errors = form.errors as Record<string, string | undefined>;
 
@@ -421,6 +429,8 @@ function EngagementDialog({
             ...d,
             end_date: d.end_date || null,
             probation_end: d.probation_end || null,
+            annual_leave_days: d.annual_leave_days || null,
+            notice_period_days: d.notice_period_days || null,
         }));
         const o = { preserveScroll: true, onSuccess: () => setOpen(false) };
         if (engagement) {
@@ -602,6 +612,57 @@ function EngagementDialog({
                                 )}
                             </p>
                         </Field>
+                        <Field
+                            id="eng-leave"
+                            label={t('Vacation days a year')}
+                            error={errors.annual_leave_days}
+                        >
+                            <Input
+                                id="eng-leave"
+                                inputMode="decimal"
+                                value={form.data.annual_leave_days}
+                                placeholder={
+                                    engagement?.policy.annualLeaveDays ??
+                                    undefined
+                                }
+                                onChange={(e) =>
+                                    form.setData(
+                                        'annual_leave_days',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </Field>
+                        <Field
+                            id="eng-notice"
+                            label={t('Notice period (days)')}
+                            error={errors.notice_period_days}
+                        >
+                            <Input
+                                id="eng-notice"
+                                inputMode="numeric"
+                                value={form.data.notice_period_days}
+                                placeholder={
+                                    engagement?.policy.noticePeriodDays == null
+                                        ? undefined
+                                        : String(
+                                              engagement.policy
+                                                  .noticePeriodDays,
+                                          )
+                                }
+                                onChange={(e) =>
+                                    form.setData(
+                                        'notice_period_days',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </Field>
+                        <p className="text-xs text-muted-foreground sm:col-span-2">
+                            {t(
+                                "Leave both empty to follow the company's people policy.",
+                            )}
+                        </p>
                     </div>
                     <DialogFooter>
                         <Button type="submit" disabled={form.processing}>

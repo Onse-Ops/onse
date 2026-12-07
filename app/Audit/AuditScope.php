@@ -10,6 +10,7 @@ use App\Models\Attachment;
 use App\Models\BankImport;
 use App\Models\BankImportRow;
 use App\Models\BudgetVersion;
+use App\Models\CalendarEvent;
 use App\Models\Compensation;
 use App\Models\Counterparty;
 use App\Models\Currency;
@@ -23,6 +24,7 @@ use App\Models\EquityGrant;
 use App\Models\EquityPlan;
 use App\Models\ExchangeRate;
 use App\Models\GlAccount;
+use App\Models\Holiday;
 use App\Models\Integration;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
@@ -38,6 +40,7 @@ use App\Models\RecurringTemplate;
 use App\Models\Role;
 use App\Models\SsoGroupMapping;
 use App\Models\TaxRate;
+use App\Models\TimeOffRequest;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletRule;
@@ -69,6 +72,7 @@ final class AuditScope
         PayrollRun::class => 'payroll', PayrollLine::class => 'payroll', PayrollPayment::class => 'payroll', PayrollRefund::class => 'payroll',
         Person::class => 'people', PersonDocument::class => 'people', Engagement::class => 'people', Compensation::class => 'people',
         Agreement::class => 'people', AgreementSigner::class => 'people', AgreementTemplate::class => 'people',
+        TimeOffRequest::class => 'people', Holiday::class => 'people', CalendarEvent::class => 'people',
         Entity::class => 'holding', EntityGroup::class => 'holding', EntityOfficer::class => 'holding', EntityOwnership::class => 'holding',
         EquityPlan::class => 'equity', EquityGrant::class => 'equity', EquityEvent::class => 'equity',
         BudgetVersion::class => 'budgets', PnlLine::class => 'budgets',
@@ -117,7 +121,8 @@ final class AuditScope
             AccountingPeriod::class, EquityPlan::class, GlAccount::class, RecurringTemplate::class,
             Wallet::class, WalletRule::class, JournalEntry::class, Invoice::class, TaxRate::class => [$a('entity_id'), [], []],
             MoneyAccount::class => [$a('entity_id'), [], [$a('person_id')]],
-            Engagement::class, EntityOfficer::class, Agreement::class => [$a('entity_id'), [$a('person_id')], []],
+            Engagement::class, EntityOfficer::class, Agreement::class, TimeOffRequest::class => [$a('entity_id'), [$a('person_id')], []],
+            Holiday::class, CalendarEvent::class => [$a('entity_id'), [], []],
             EntityOwnership::class => [$a('entity_id'), [$a('owner_person_id')], []],
             Person::class => [null, [(int) $s->getKey()], []],
             PersonDocument::class => [null, [$a('person_id')], []],

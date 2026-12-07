@@ -17,8 +17,16 @@ import { dashboard } from '@/routes';
 
 export function AppSidebar() {
     const { t } = useTrans();
-    const { auth, inboxCount } = usePage<{ inboxCount?: number }>().props;
-    const nav = buildNavigation(t, auth.can, inboxCount ?? 0);
+    const { auth, inboxCount, timeOffCount } = usePage<{
+        inboxCount?: number;
+        timeOffCount?: number;
+    }>().props;
+    const nav = buildNavigation(
+        t,
+        auth.can,
+        inboxCount ?? 0,
+        timeOffCount ?? 0,
+    );
 
     return (
         <Sidebar collapsible="icon" variant="inset">
