@@ -1,0 +1,31 @@
+{
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "io.github.onse-ops/onse",
+    "title": "Onse",
+    "description": "Self-hosted back office for holding groups: books, crypto wallets, payroll, P&L.",
+    "repository": {
+        "url": "https://github.com/Onse-Ops/onse",
+        "source": "github"
+    },
+    "version": "1.0.0",
+    "remotes": [
+        {
+            "type": "streamable-http",
+            "url": "https://{host}/mcp",
+            "variables": {
+                "host": {
+                    "description": "Your Onse instance's host name, e.g. ops.example.com",
+                    "isRequired": true
+                }
+            },
+            "headers": [
+                {
+                    "name": "Authorization",
+                    "description": "Bearer <token>, from Settings → AI assistant (MCP)",
+                    "isRequired": true,
+                    "isSecret": true
+                }
+            ]
+        }
+    ]
+}
