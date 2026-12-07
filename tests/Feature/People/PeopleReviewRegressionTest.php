@@ -99,7 +99,7 @@ class PeopleReviewRegressionTest extends TestCase
         $body = Agreement::query()->sole()->body_html;
         $this->assertStringNotContainsString('OWN-TAX', $body, 'tax ID needs people.manage');
         $this->assertStringContainsString('{{person.tax_id}}', $body);
-        $this->assertStringContainsString($employee->legal_name, $body);
+        $this->assertStringContainsString(e($employee->legal_name), $body);
 
         $this->actingAs($hr)->get(route('people.agreements.create', ['person' => $stranger->id]))->assertInertia(fn ($p) => $p->where('person', null));
     }
