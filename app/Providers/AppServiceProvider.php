@@ -13,6 +13,7 @@ use App\Ledger\Fx\NbuRates;
 use App\Listeners\RecordSecurityEvent;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,8 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
 
         GateRegistrar::register();
+
+        AboutCommand::add('Onse', fn (): array => ['Version' => config('onse.version')]);
 
         // Every activity: area, entity, request, channel and people concerned.
         LogActivityAction::beforeLogging(function ($activity) {

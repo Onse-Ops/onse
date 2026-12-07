@@ -2,10 +2,22 @@ name: mcp-registry
 
 # Publishes server.json to the official MCP Registry
 # (https://registry.modelcontextprotocol.io) as io.github.onse-ops/onse.
-# Run it by hand (Actions → mcp-registry → Run workflow) after bumping
-# "version" in server.json; the registry refuses a version it already has.
+# The release workflow calls it with the tag's version. By hand (Actions →
+# mcp-registry → Run workflow) it publishes the given version, or the one in
+# server.json; the registry refuses a version it already has.
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to list, e.g. 1.2.0 (empty: the one in server.json)'
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        description: 'Version to list (a leading "v" is dropped)'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -36,6 +48,14 @@ jobs:
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$archive"
           tar xzf "$archive" mcp-publisher
           rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Set the version
+        if: ${{ inputs.version != '' }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          jq --arg v "${VERSION#v}" '.version = $v' server.json > server.tmp && mv server.tmp server.json
 
       - run: ./mcp-publisher validate
       - run: ./mcp-publisher login github-oidc

@@ -61,6 +61,10 @@ After changing routes, run `php artisan wayfinder:generate --with-form`. The gen
 - Database changes come as new migrations. Never edit a migration that has already shipped.
 - Commit messages: a short summary line ("Invoicing: credit notes for part of an invoice"), then details if needed.
 
+## Releases
+
+Maintainers release from `main` with [semantic versions](https://semver.org): a new major version for changes self-hosters must act on, a new minor version for features, a new patch version for fixes. Pushing a tag (`git tag v1.2.0 && git push origin v1.2.0`) runs the `release` workflow. It publishes `ghcr.io/onse-ops/onse:1.2.0` (plus `1.2`, `1` and `latest`) for amd64 and arm64, creates the GitHub Release with notes from the merged pull requests, and lists the version in the MCP Registry. A tag such as `v1.3.0-rc.1` makes a pre-release: only its own image tag, not listed in the registry. PR titles become the release notes, so write them for users.
+
 ## License
 
 Onse is licensed under the [AGPL-3.0-or-later](LICENSE). By submitting a contribution, you agree that it is licensed under the same terms.
