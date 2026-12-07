@@ -20,7 +20,14 @@ export type PeoplePolicy = {
     carryOverDays: string;
     noticePeriodDays: number | null;
     workWeek: number[];
-    holidays: { id: number; date: string; name: string; recurring: boolean }[];
+    /** Consecutive days with the same name come as one row. */
+    holidays: {
+        ids: number[];
+        from: string;
+        to: string;
+        name: string;
+        recurring: boolean;
+    }[];
     canEdit: boolean;
 };
 
@@ -31,6 +38,15 @@ function weekdayName(iso: number, locale: string): string {
         weekday: 'short',
         timeZone: 'UTC',
     }).format(new Date(Date.UTC(2024, 0, iso)));
+}
+
+/** "24 December" (a yearly holiday has no year). */
+function dayMonth(iso: string, locale: string): string {
+    return new Intl.DateTimeFormat(locale, {
+        day: 'numeric',
+        month: 'long',
+        timeZone: 'UTC',
+    }).format(new Date(`${iso}T00:00:00Z`));
 }
 
 /** Leave allowance, notice period, work week and holidays of a company. */
@@ -128,25 +144,22 @@ export function PeoplePolicyCard({
                         <ul className="divide-y text-sm">
                             {policy.holidays.map((h) => (
                                 <li
-                                    key={h.id}
+                                    key={h.ids[0]}
                                     className="flex items-center justify-between gap-2 py-1.5"
                                 >
                                     <span>
                                         <span className="tabular-nums">
-                                            {h.recurring
-                                                ? new Intl.DateTimeFormat(
-                                                      locale,
-                                                      {
-                                                          day: 'numeric',
-                                                          month: 'long',
-                                                          timeZone: 'UTC',
-                                                      },
-                                                  ).format(
-                                                      new Date(
-                                                          `${h.date}T00:00:00Z`,
-                                                      ),
-                                                  )
-                                                : formatDate(h.date, locale)}
+                                            {[h.from, h.to]
+                                                .filter(
+                                                    (d, i) =>
+                                                        i === 0 || d !== h.from,
+                                                )
+                                                .map((d) =>
+                                                    h.recurring
+                                                        ? dayMonth(d, locale)
+                                                        : formatDate(d, locale),
+                                                )
+                                                .join(' – ')}
                                         </span>{' '}
                                         · {h.name}{' '}
                                         {h.recurring && (
@@ -170,7 +183,7 @@ export function PeoplePolicyCard({
                                                     entities.holidays.destroy.url(
                                                         {
                                                             entity: entityId,
-                                                            holiday: h.id,
+                                                            holiday: h.ids[0],
                                                         },
                                                     ),
                                                 )
@@ -321,11 +334,17 @@ function PolicyForm({
 
 function HolidayForm({ entityId }: { entityId: number }) {
     const { t } = useTrans();
-    const form = useForm({ date: '', name: '', recurring: true });
+    const form = useForm({
+        date: '',
+        end_date: '',
+        name: '',
+        recurring: true,
+    });
     const errors = form.errors as Record<string, string | undefined>;
 
     const submit = (ev: FormEvent) => {
         ev.preventDefault();
+        form.transform((d) => ({ ...d, end_date: d.end_date || null }));
         form.post(entities.holidays.store.url(entityId), {
             preserveScroll: true,
             onSuccess: () => form.reset(),
@@ -345,6 +364,17 @@ function HolidayForm({ entityId }: { entityId: number }) {
                     className="w-40"
                     value={form.data.date}
                     onChange={(e) => form.setData('date', e.target.value)}
+                />
+            </div>
+            <div className="grid gap-1">
+                <Label htmlFor="hol-end">{t('To (optional)')}</Label>
+                <Input
+                    id="hol-end"
+                    type="date"
+                    className="w-40"
+                    min={form.data.date || undefined}
+                    value={form.data.end_date}
+                    onChange={(e) => form.setData('end_date', e.target.value)}
                 />
             </div>
             <div className="grid min-w-48 flex-1 gap-1">
@@ -370,7 +400,7 @@ function HolidayForm({ entityId }: { entityId: number }) {
             </Button>
             <InputError
                 className="basis-full"
-                message={errors.date ?? errors.name}
+                message={errors.date ?? errors.end_date ?? errors.name}
             />
         </form>
     );
