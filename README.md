@@ -1,6 +1,6 @@
 # Onse
 
-[![M8ven Score](https://m8ven.ai/badge/mcp/onse-ops/onse)](https://m8ven.ai/mcp/onse-ops/onse?s=readme)
+[![M8ven Score](https://m8ven.ai/badge/mcp/onse-ops-onse-j373ge?v=79a68f010b7799d0d8e3c71db8ca60e5)](https://m8ven.ai/mcp/onse-ops-onse-j373ge?s=readme)
 
 **Onse** is an open-source back office for holding groups: several legal entities, their books, crypto wallets, people and payroll, in one place.
 
