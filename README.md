@@ -83,7 +83,7 @@ Also scheduled: `wallets:sync` (every few minutes), `payroll:draft` (20th of the
 
 The app is an MCP server at `/mcp`. Create a token in **Settings → AI assistant (MCP)** and configure your client with that URL and the header `Authorization: Bearer <token>`. Tools act as you, with your permissions: `balances`, `list-transactions`, `pnl-report`, `list-employees`, `payroll-status`, `pending-signatures`, `wallet-inbox`, and the write tools `record-expense`, `record-income`, `record-transfer`, `categorise-wallet-tx`, which create drafts unless called with `post: true`.
 
-It is listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.onse-ops/onse` (`server.json`; publish a new version with the `mcp-registry` workflow).
+It is listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.Onse-Ops/onse` (`server.json`; each release publishes its version).
 
 ### Filling the system from documents
 
