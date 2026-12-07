@@ -1,6 +1,6 @@
 {
     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-    "name": "io.github.onse-ops/onse",
+    "name": "io.github.Onse-Ops/onse",
     "title": "Onse",
     "description": "Self-hosted back office for holding groups: books, crypto wallets, payroll, P&L.",
     "repository": {

@@ -1,7 +1,7 @@
 name: mcp-registry
 
 # Publishes server.json to the official MCP Registry
-# (https://registry.modelcontextprotocol.io) as io.github.onse-ops/onse.
+# (https://registry.modelcontextprotocol.io) as io.github.Onse-Ops/onse.
 # The release workflow calls it with the tag's version. By hand (Actions →
 # mcp-registry → Run workflow) it publishes the given version, or the one in
 # server.json; the registry refuses a version it already has.
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # GitHub OIDC proves we may publish under io.github.onse-ops/*.
+      # GitHub OIDC proves we may publish under io.github.Onse-Ops/*.
       id-token: write
     env:
       MCP_PUBLISHER_VERSION: v1.8.1
