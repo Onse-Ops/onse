@@ -217,6 +217,20 @@ class TimeOffTest extends LedgerTestCase
         $this->assertSame(['24.5', 30, null], [(string) $this->entity->fresh()->annual_leave_days, $this->entity->fresh()->notice_period_days, $this->entity->fresh()->work_week]);
         $this->actingAs($hr)->post(route('holding.entities.holidays.store', $this->entity), ['date' => '2026-12-25', 'name' => 'Christmas', 'recurring' => true])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('activity_log', ['event' => 'people_policy_updated', 'subject_id' => $this->entity->id]);
+
+        // A range: one holiday a day, shown and deleted as one.
+        $this->actingAs($hr)->post(route('holding.entities.holidays.store', $this->entity), ['date' => '2026-12-28', 'end_date' => '2027-01-01', 'name' => 'Winter break', 'recurring' => true])->assertSessionHasNoErrors();
+        $this->assertSame(5, Holiday::query()->where('name', 'Winter break')->count());
+        // 21–31 Dec: 9 weekdays − Christmas − 28–31 Dec.
+        $this->assertSame('4', (string) WorkCalendar::days($this->entity->fresh(), CarbonImmutable::parse('2026-12-21'), CarbonImmutable::parse('2026-12-31')));
+        $this->actingAs($hr)->post(route('holding.entities.holidays.store', $this->entity), ['date' => '2026-07-01', 'end_date' => '2026-08-15', 'name' => 'Too long'])->assertSessionHasErrors('end_date');
+        $winter = null;
+        $this->actingAs($hr)->get(route('holding.entities.show', $this->entity))->assertInertia(function ($p) use (&$winter) {
+            $winter = collect($p->toArray()['props']['peoplePolicy']['holidays'])->firstWhere('name', 'Winter break');
+        });
+        $this->assertSame(['2026-12-28', '2027-01-01', 5], [$winter['from'] ?? null, $winter['to'] ?? null, count($winter['ids'] ?? [])]);
+        $this->actingAs($hr)->delete(route('holding.entities.holidays.destroy', [$this->entity, $winter['ids'][2]]))->assertSessionHasNoErrors();
+        $this->assertSame(0, Holiday::query()->where('name', 'Winter break')->count());
         $this->actingAs($hr)->get(route('holding.entities.show', $this->entity))->assertInertia(fn ($p) => $p->where('peoplePolicy.holidays.0.name', 'Christmas')->where('peoplePolicy.canEdit', true));
     }
 }

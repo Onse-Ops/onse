@@ -12,7 +12,6 @@ use App\Models\Entity;
 use App\Models\EntityGroup;
 use App\Models\EntityOfficer;
 use App\Models\EntityOwnership;
-use App\Models\Holiday;
 use App\Models\User;
 use App\Payroll\PaymentMethods;
 use App\People\TimeOff\WorkCalendar;
@@ -157,10 +156,7 @@ class EntityController extends Controller
                 'carryOverDays' => $entity->leave_carry_over_days,
                 'noticePeriodDays' => $entity->notice_period_days,
                 'workWeek' => WorkCalendar::workWeek($entity),
-                'holidays' => Holiday::query()->where('entity_id', $entity->id)
-                    ->where(fn ($q) => $q->where('recurring', true)->orWhereDate('date', '>=', $today->startOfYear()->toDateString()))
-                    ->orderByRaw('recurring desc')->orderBy('date')->get()
-                    ->map(fn (Holiday $h) => ['id' => $h->id, 'date' => $h->date->toDateString(), 'name' => $h->name, 'recurring' => $h->recurring])->values(),
+                'holidays' => PeoplePolicyController::grouped($entity, $today->startOfYear()),
                 'canEdit' => $user->can(Permission::PeopleManage->value, $entity),
             ] : null,
             // Choosing them is for those who manage its accounts.
