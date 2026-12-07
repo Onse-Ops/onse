@@ -53,7 +53,14 @@ COPY docker/Caddyfile /etc/caddy/Caddyfile
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
 RUN chmod +x /usr/local/bin/entrypoint
 
-ENV APP_ENV=production \
+# The release workflow passes the tag (v1.2.0); local builds say "dev".
+ARG APP_VERSION=dev
+LABEL org.opencontainers.image.source="https://github.com/Onse-Ops/onse" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.version="${APP_VERSION}"
+
+ENV APP_VERSION=${APP_VERSION} \
+    APP_ENV=production \
     APP_DEBUG=false \
     LOG_CHANNEL=stderr \
     SERVER_NAME=:80 \
