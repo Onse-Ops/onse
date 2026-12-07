@@ -14,6 +14,7 @@ export type PlanAccount = {
     name: string;
     currency: string;
     crypto: boolean;
+    perPerson: boolean;
     network: string | null;
     paysPayroll: boolean;
     sendDecimals: number;
@@ -116,8 +117,8 @@ export function PayoutPlan({
                     : null,
             };
         })
-        // Crypto is paid person by person (one transfer each): see the rows.
-        .filter((g) => g.lines.length > 0 && !g.account.crypto);
+        // Coins are paid person by person (one transfer each): see the rows.
+        .filter((g) => g.lines.length > 0 && !g.account.perPerson);
 
     return (
         <Card>
@@ -285,7 +286,7 @@ export function PayoutPlan({
                                             )}
                                         </td>
                                         <td className="py-2 text-right">
-                                            {a?.crypto && (
+                                            {a?.perPerson && (
                                                 <Button
                                                     size="sm"
                                                     variant="outline"
@@ -345,7 +346,7 @@ export function PayoutPlan({
                         ))}
                     </div>
                 )}
-                {open.some((l) => account(l.payFromAccountId)?.crypto) && (
+                {open.some((l) => account(l.payFromAccountId)?.perPerson) && (
                     <p className="text-xs text-muted-foreground">
                         {t(
                             'Crypto: send each person their amount, then record that transfer on their row and match it, so the books use what was actually sent.',
