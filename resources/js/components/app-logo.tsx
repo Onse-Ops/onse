@@ -6,11 +6,11 @@ export default function AppLogo() {
 
     return (
         <>
-            <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                <AppLogoIcon className="size-5 fill-current" />
+            <div className="flex aspect-square size-8 items-center justify-center text-primary">
+                <AppLogoIcon className="size-6 fill-current" />
             </div>
             <div className="ms-1 grid flex-1 text-start text-sm">
-                <span className="truncate leading-tight font-semibold tracking-tight">
+                <span className="truncate text-[15px] leading-tight font-medium tracking-tight">
                     {name}
                 </span>
             </div>

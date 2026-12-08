@@ -220,10 +220,16 @@ export default function TrialBalance({
                             <TableRow className="font-semibold">
                                 <TableCell colSpan={3}>{t('Total')}</TableCell>
                                 <TableCell className="text-right tabular-nums">
-                                    <Money value={report.totals.debit} />
+                                    <Money
+                                        value={report.totals.debit}
+                                        className="double-rule"
+                                    />
                                 </TableCell>
                                 <TableCell className="text-right tabular-nums">
-                                    <Money value={report.totals.credit} />
+                                    <Money
+                                        value={report.totals.credit}
+                                        className="double-rule"
+                                    />
                                 </TableCell>
                             </TableRow>
                         </TableBody>

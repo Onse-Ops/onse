@@ -71,7 +71,7 @@ export default function SignPage({
                     {agreement.entity}
                 </div>
                 <div>
-                    <h1 className="text-2xl font-semibold tracking-tight">
+                    <h1 className="text-2xl font-medium tracking-tight">
                         {agreement.title}
                     </h1>
                     <p className="text-sm text-muted-foreground">

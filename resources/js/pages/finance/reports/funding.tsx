@@ -182,7 +182,7 @@ export default function Funding({
                         <span className="text-sm text-muted-foreground">
                             {t('Runway')}
                         </span>
-                        <span className="text-2xl font-semibold tabular-nums">
+                        <span className="text-2xl font-medium tracking-tight tabular-nums">
                             {report.runway !== null
                                 ? t(':n months', { n: report.runway })
                                 : '—'}
@@ -392,7 +392,7 @@ function Stat({
     return (
         <div className="flex flex-col gap-1 surface p-4">
             <span className="text-sm text-muted-foreground">{label}</span>
-            <span className="text-2xl font-semibold">
+            <span className="text-2xl font-medium tracking-tight">
                 <Money value={value} currency={currency} tone="none" />
             </span>
             {note && (

@@ -377,7 +377,7 @@ export default function PayrollShow({
                                 <div className="text-muted-foreground">
                                     {t('Net pay in total')}
                                 </div>
-                                <div className="text-2xl font-semibold tabular-nums">
+                                <div className="text-2xl font-medium tracking-tight tabular-nums">
                                     ≈{' '}
                                     <Money
                                         value={run.combined.net}

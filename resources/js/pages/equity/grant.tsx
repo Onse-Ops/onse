@@ -97,7 +97,7 @@ export default function GrantShow({ grant: g, canManage }: Props) {
                                 <div className="text-xs text-muted-foreground">
                                     {label}
                                 </div>
-                                <div className="text-2xl font-semibold tabular-nums">
+                                <div className="text-2xl font-medium tracking-tight tabular-nums">
                                     {n(Number(v))}
                                 </div>
                             </CardContent>

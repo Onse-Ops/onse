@@ -152,7 +152,7 @@ export default function MoneyAccountsIndex({
                             <div className="text-sm text-muted-foreground">
                                 {t('Total balance')}
                             </div>
-                            <div className="text-2xl font-semibold tabular-nums">
+                            <div className="text-2xl font-medium tracking-tight tabular-nums">
                                 <Money
                                     value={totals.assets}
                                     currency={reportingCurrency}
@@ -163,7 +163,7 @@ export default function MoneyAccountsIndex({
                             <div className="text-sm text-muted-foreground">
                                 {t('Owed to individuals')}
                             </div>
-                            <div className="text-2xl font-semibold tabular-nums">
+                            <div className="text-2xl font-medium tracking-tight tabular-nums">
                                 <Money
                                     value={totals.owed}
                                     currency={reportingCurrency}

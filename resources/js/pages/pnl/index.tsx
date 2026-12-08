@@ -137,8 +137,12 @@ export default function PnlIndex({
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {statement.rows.map((r) => {
+                            {statement.rows.map((r, i) => {
                                 const subtotal = r.kind === 'subtotal';
+                                // The bottom line (net result) gets the
+                                // accounting double rule.
+                                const total =
+                                    subtotal && i === statement.rows.length - 1;
                                 const tone =
                                     r.favorable === null || isZero(r.variance)
                                         ? ''
@@ -164,7 +168,11 @@ export default function PnlIndex({
                                             )}
                                         </TableCell>
                                         <TableCell className="text-right tabular-nums">
-                                            {subtotal || isZero(r.actual) ? (
+                                            {total ? (
+                                                <span className="double-rule">
+                                                    {n(r.actual, 'auto')}
+                                                </span>
+                                            ) : subtotal || isZero(r.actual) ? (
                                                 n(
                                                     r.actual,
                                                     subtotal ? 'auto' : 'none',

@@ -541,7 +541,7 @@ function DocumentPreview({ doc }: { doc: Doc }) {
                     {t('Total')} {doc.currency}
                 </dt>
                 <dd className="border-t pt-1 text-right font-semibold tabular-nums">
-                    {doc.total}
+                    <span className="double-rule">{doc.total}</span>
                 </dd>
                 {doc.paid && (
                     <>

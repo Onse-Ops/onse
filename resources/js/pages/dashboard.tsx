@@ -99,7 +99,7 @@ export default function Dashboard({
                         <p className="eyebrow">
                             {formatDate(todayLocal(), locale)}
                         </p>
-                        <h1 className="mt-1 text-2xl font-semibold tracking-[-0.02em]">
+                        <h1 className="mt-1 text-2xl font-medium tracking-[-0.02em]">
                             {t('Welcome, :name', { name: auth.user.name })}
                         </h1>
                     </div>
@@ -385,7 +385,7 @@ function Kpi({
     const figure = (
         <span
             className={cn(
-                'text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] tabular-nums',
+                'text-[1.75rem] leading-tight font-medium tracking-[-0.02em] tabular-nums',
                 valueClassName,
             )}
         >
@@ -558,9 +558,7 @@ function Task({
                     className="ms-auto opacity-0 transition-opacity group-hover:opacity-100"
                 />
             </span>
-            <span className="text-lg font-semibold tabular-nums">
-                {children}
-            </span>
+            <span className="text-lg font-medium tabular-nums">{children}</span>
             {note && (
                 <span
                     className={cn(
