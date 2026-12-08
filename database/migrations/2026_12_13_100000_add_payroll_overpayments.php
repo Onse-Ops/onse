@@ -34,7 +34,11 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        Entity::query()->each(fn (Entity $entity) => ChartOfAccounts::ensureFor($entity, ['1350']));
+        // Without the audit line: the activity log gains its area/entity
+        // columns only in a later migration (2026_12_16).
+        activity()->withoutLogging(fn () => Entity::query()->each(
+            fn (Entity $entity) => ChartOfAccounts::ensureFor($entity, ['1350']),
+        ));
     }
 
     public function down(): void
