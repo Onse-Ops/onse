@@ -136,7 +136,7 @@ export default function InvoicesIndex({
                                     {sales ? t('To receive') : t('To pay')} ·{' '}
                                     {s.currency}
                                 </span>
-                                <span className="text-2xl font-semibold">
+                                <span className="text-2xl font-medium tracking-tight">
                                     <Money
                                         value={s.open}
                                         currency={s.currency}

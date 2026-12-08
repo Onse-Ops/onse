@@ -87,7 +87,7 @@ export default function Debts({
                         <span className="text-sm text-muted-foreground">
                             {t('Net')}
                         </span>
-                        <span className="text-2xl font-semibold">
+                        <span className="text-2xl font-medium tracking-tight">
                             <Money value={report.net} currency={c} />
                         </span>
                         <span className="text-xs text-muted-foreground">
@@ -156,7 +156,7 @@ function Stat({
     return (
         <div className="flex flex-col gap-1 surface p-4">
             <span className="text-sm text-muted-foreground">{label}</span>
-            <span className="text-2xl font-semibold">
+            <span className="text-2xl font-medium tracking-tight">
                 <Money value={value} currency={currency} tone="none" />
             </span>
         </div>
