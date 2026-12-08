@@ -3,6 +3,7 @@ import { Plus, Settings2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
+import { FilterChips } from '@/components/filters';
 import { InvoiceStatus } from '@/components/invoices/invoice-status';
 import { Money } from '@/components/money';
 import { Badge } from '@/components/ui/badge';
@@ -160,20 +161,15 @@ export default function InvoicesIndex({
                 )}
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex flex-wrap gap-1">
-                        {STATUSES.map((s) => (
-                            <Button
-                                key={s}
-                                size="sm"
-                                variant={
-                                    filters.status === s ? 'secondary' : 'ghost'
-                                }
-                                onClick={() => go({ status: s })}
-                            >
-                                {statusLabels[s]}
-                            </Button>
-                        ))}
-                    </div>
+                    <FilterChips
+                        label={t('Status')}
+                        value={filters.status}
+                        onChange={(v) => go({ status: v })}
+                        options={STATUSES.map((s) => ({
+                            value: s,
+                            label: statusLabels[s],
+                        }))}
+                    />
                     <form
                         className="ms-auto w-full sm:w-64"
                         onSubmit={(e: FormEvent) => {

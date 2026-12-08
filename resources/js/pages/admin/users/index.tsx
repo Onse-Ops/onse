@@ -1,13 +1,13 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
+import { FilterChips } from '@/components/filters';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
 import { RoleBadge } from '@/components/admin/role-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import {
     Table,
     TableBody,
@@ -67,6 +67,16 @@ export default function UsersIndex({ users: page, filters }: Props) {
                     }
                 />
 
+                <FilterChips
+                    label={t('Status')}
+                    value={filters.status ?? ''}
+                    onChange={(v) => applyFilters({ status: v || null })}
+                    options={[
+                        { value: '', label: t('All') },
+                        { value: 'active', label: t('Active') },
+                        { value: 'inactive', label: t('Deactivated') },
+                    ]}
+                />
                 <form
                     className="flex flex-wrap gap-2"
                     onSubmit={(e) => {
@@ -82,18 +92,6 @@ export default function UsersIndex({ users: page, filters }: Props) {
                         aria-label={t('Search name or email')}
                         className="max-w-xs"
                     />
-                    <NativeSelect
-                        value={filters.status ?? ''}
-                        onChange={(e) =>
-                            applyFilters({ status: e.target.value || null })
-                        }
-                        aria-label={t('Status')}
-                        className="w-40"
-                    >
-                        <option value="">{t('All statuses')}</option>
-                        <option value="active">{t('Active')}</option>
-                        <option value="inactive">{t('Deactivated')}</option>
-                    </NativeSelect>
                 </form>
 
                 <div className="surface">

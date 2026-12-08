@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
+import { DateRangeChip, FilterChips } from '@/components/filters';
 import { StatusBadge } from '@/components/finance/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -168,8 +169,19 @@ export default function TransactionsIndex({
                     }
                 />
 
+                <FilterChips
+                    label={t('Status')}
+                    value={filters.status ?? ''}
+                    onChange={(v) => apply({ status: v || null })}
+                    options={[
+                        { value: '', label: t('All') },
+                        { value: 'posted', label: t('Posted') },
+                        { value: 'draft', label: t('Draft') },
+                    ]}
+                />
+
                 <form
-                    className="flex flex-wrap gap-2"
+                    className="flex flex-wrap items-center gap-2"
                     onSubmit={(e) => {
                         e.preventDefault();
                         apply({});
@@ -215,33 +227,10 @@ export default function TransactionsIndex({
                             </option>
                         ))}
                     </NativeSelect>
-                    <NativeSelect
-                        aria-label={t('Status')}
-                        className="w-36"
-                        value={filters.status ?? ''}
-                        onChange={(e) =>
-                            apply({ status: e.target.value || null })
-                        }
-                    >
-                        <option value="">{t('All statuses')}</option>
-                        <option value="posted">{t('Posted')}</option>
-                        <option value="draft">{t('Draft')}</option>
-                    </NativeSelect>
-                    <Input
-                        type="date"
-                        aria-label={t('From')}
-                        className="w-40"
-                        value={filters.from ?? ''}
-                        onChange={(e) =>
-                            apply({ from: e.target.value || null })
-                        }
-                    />
-                    <Input
-                        type="date"
-                        aria-label={t('To')}
-                        className="w-40"
-                        value={filters.to ?? ''}
-                        onChange={(e) => apply({ to: e.target.value || null })}
+                    <DateRangeChip
+                        from={filters.from}
+                        to={filters.to}
+                        onChange={(r) => apply(r)}
                     />
                     <label className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Checkbox

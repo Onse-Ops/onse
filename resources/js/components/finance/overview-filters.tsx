@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { Download } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { DateRangeChip } from '@/components/filters';
 import { Combobox } from '@/components/ui/combobox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -72,28 +73,8 @@ export function OverviewFilters({
             replace: true,
         });
 
-    const today = new Date();
-    const iso = (d: Date) =>
-        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const y = today.getFullYear();
-    const m = today.getMonth();
-    const ranges: { label: string; from: string; to: string }[] = [
-        {
-            label: t('This month'),
-            from: iso(new Date(y, m, 1)),
-            to: iso(today),
-        },
-        {
-            label: t('Last month'),
-            from: iso(new Date(y, m - 1, 1)),
-            to: iso(new Date(y, m, 0)),
-        },
-        { label: t('This year'), from: `${y}-01-01`, to: iso(today) },
-        { label: t('Last year'), from: `${y - 1}-01-01`, to: `${y - 1}-12-31` },
-    ];
-
     return (
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap items-center gap-2">
             <Combobox
                 aria-label={t('Entity')}
                 className="w-56"
@@ -111,8 +92,8 @@ export function OverviewFilters({
                 onChange={(v) => v && go({ entity: v })}
             />
             {query.as_of !== undefined ? (
-                <div className="grid gap-1">
-                    <Label htmlFor="ov-asof" className="text-xs">
+                <div className="flex items-center gap-2">
+                    <Label htmlFor="ov-asof" className="text-sm">
                         {t('As of')}
                     </Label>
                     <Input
@@ -124,64 +105,14 @@ export function OverviewFilters({
                     />
                 </div>
             ) : dates ? (
-                <>
-                    <div className="grid gap-1">
-                        <Label htmlFor="ov-from" className="text-xs">
-                            {t('From')}
-                        </Label>
-                        <Input
-                            id="ov-from"
-                            type="date"
-                            className="h-9 w-40"
-                            value={query.from ?? ''}
-                            onChange={(e) =>
-                                go({ from: e.target.value || null })
-                            }
-                        />
-                    </div>
-                    <div className="grid gap-1">
-                        <Label htmlFor="ov-to" className="text-xs">
-                            {t('To')}
-                        </Label>
-                        <Input
-                            id="ov-to"
-                            type="date"
-                            className="h-9 w-40"
-                            value={query.to ?? ''}
-                            onChange={(e) => go({ to: e.target.value || null })}
-                        />
-                    </div>
-                    {presets && (
-                        <div className="flex flex-wrap gap-1">
-                            {ranges.map((r) => (
-                                <Button
-                                    key={r.label}
-                                    variant={
-                                        query.from === r.from &&
-                                        query.to === r.to
-                                            ? 'secondary'
-                                            : 'ghost'
-                                    }
-                                    size="sm"
-                                    onClick={() =>
-                                        go({ from: r.from, to: r.to })
-                                    }
-                                >
-                                    {r.label}
-                                </Button>
-                            ))}
-                            {allTime && (
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => go({ from: null, to: null })}
-                                >
-                                    {t('All time')}
-                                </Button>
-                            )}
-                        </div>
-                    )}
-                </>
+                <DateRangeChip
+                    from={query.from}
+                    to={query.to}
+                    presets={presets}
+                    allTime={allTime}
+                    clearable={allTime}
+                    onChange={(r) => go(r)}
+                />
             ) : null}
             {children}
             <Button variant="outline" size="sm" className="ml-auto" asChild>

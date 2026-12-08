@@ -4,11 +4,8 @@ import { useTrans } from '@/hooks/use-trans';
 import { buildNavigation, locate } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
-/**
- * Related screens of the current section as tabs (e.g. Reports: P&L,
- * P&L by entity, Trial balance…), so the sidebar stays short.
- */
-export function SectionTabs() {
+/** The current section and page when the section has tabs, else null. */
+export function useSectionTabs() {
     const { t } = useTrans();
     const { auth, inboxCount, timeOffCount, navTab } = usePage<{
         inboxCount?: number;
@@ -28,40 +25,59 @@ export function SectionTabs() {
         navTab,
     );
 
-    if (current === null || current.section.pages.length < 2) {
+    return current === null || current.section.pages.length < 2
+        ? null
+        : current;
+}
+
+/**
+ * The section's title with its related screens as tabs underneath (e.g.
+ * Reports: P&L, P&L by entity, Trial balance…), so the sidebar stays short.
+ * The page's own PageHeader then becomes a subheading.
+ */
+export function SectionTabs() {
+    const current = useSectionTabs();
+
+    if (current === null) {
         return null;
     }
 
     return (
-        <nav aria-label={current.section.title} className="border-b px-4">
-            <ul className="-mb-px flex gap-4 overflow-x-auto">
-                {current.section.pages.map((page, i, all) => {
-                    const active = page === current.page;
-                    // A wider gap where a new group of tabs starts (access vs books).
-                    const newGroup = i > 0 && page.group !== all[i - 1].group;
+        <div className="px-4 pt-4">
+            <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">
+                {current.section.title}
+            </h1>
+            <nav aria-label={current.section.title} className="mt-3 border-b">
+                <ul className="-mb-px flex gap-5 overflow-x-auto">
+                    {current.section.pages.map((page, i, all) => {
+                        const active = page === current.page;
+                        // A wider gap where a new group of tabs starts (access vs books).
+                        const newGroup =
+                            i > 0 && page.group !== all[i - 1].group;
 
-                    return (
-                        <li
-                            key={page.title}
-                            className={cn('shrink-0', newGroup && 'ms-6')}
-                        >
-                            <Link
-                                href={page.href}
-                                prefetch
-                                aria-current={active ? 'page' : undefined}
-                                className={cn(
-                                    'inline-flex h-10 items-center border-b-2 text-sm transition-colors',
-                                    active
-                                        ? 'border-primary font-medium text-foreground'
-                                        : 'border-transparent text-muted-foreground hover:text-foreground',
-                                )}
+                        return (
+                            <li
+                                key={page.title}
+                                className={cn('shrink-0', newGroup && 'ms-6')}
                             >
-                                {page.title}
-                            </Link>
-                        </li>
-                    );
-                })}
-            </ul>
-        </nav>
+                                <Link
+                                    href={page.href}
+                                    prefetch
+                                    aria-current={active ? 'page' : undefined}
+                                    className={cn(
+                                        'inline-flex h-9 items-center border-b-2 text-sm font-medium transition-colors',
+                                        active
+                                            ? 'border-primary text-primary'
+                                            : 'border-transparent text-muted-foreground hover:text-foreground',
+                                    )}
+                                >
+                                    {page.title}
+                                </Link>
+                            </li>
+                        );
+                    })}
+                </ul>
+            </nav>
+        </div>
     );
 }
