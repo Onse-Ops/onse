@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
+import { FilterChips } from '@/components/filters';
 import { PageHeader } from '@/components/admin/page-header';
 import { GroupBadge } from '@/components/group-badge';
 import { Badge } from '@/components/ui/badge';
@@ -84,6 +85,12 @@ export default function EntitiesIndex({
                     }
                 />
 
+                <FilterChips
+                    label={t('Status')}
+                    value={filters.status ?? ''}
+                    onChange={(v) => apply({ status: v || null })}
+                    options={[{ value: '', label: t('All') }, ...statuses]}
+                />
                 <form
                     className="flex flex-wrap gap-2"
                     onSubmit={(e) => {
@@ -99,21 +106,6 @@ export default function EntitiesIndex({
                         aria-label={t('Search code or name')}
                         className="max-w-xs"
                     />
-                    <NativeSelect
-                        aria-label={t('Status')}
-                        className="w-40"
-                        value={filters.status ?? ''}
-                        onChange={(e) =>
-                            apply({ status: e.target.value || null })
-                        }
-                    >
-                        <option value="">{t('All statuses')}</option>
-                        {statuses.map((s) => (
-                            <option key={s.value} value={s.value}>
-                                {s.label}
-                            </option>
-                        ))}
-                    </NativeSelect>
                     {groups.length > 0 && (
                         <NativeSelect
                             aria-label={t('Group')}

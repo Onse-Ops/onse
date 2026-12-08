@@ -3,7 +3,10 @@ import { cn } from '@/lib/utils';
 
 function Table({ className, ...props }: React.ComponentProps<'table'>) {
     return (
-        <div className="relative w-full overflow-x-auto">
+        <div
+            data-slot="table-container"
+            className="relative w-full overflow-x-auto"
+        >
             <table
                 className={cn('w-full caption-bottom text-sm', className)}
                 {...props}
@@ -16,7 +19,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
     return (
         <thead
             className={cn(
-                'bg-muted/60 [&_tr]:border-b [&_tr]:hover:bg-transparent',
+                '[&_tr]:border-b [&_tr]:hover:bg-transparent',
                 className,
             )}
             {...props}
@@ -46,7 +49,7 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
     return (
         <th
             className={cn(
-                'h-9 px-3 text-start align-middle font-mono text-[0.6875rem] font-medium tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase first:ps-4 last:pe-4',
+                'h-9 px-3 text-start align-middle text-xs font-semibold whitespace-nowrap text-foreground first:ps-4 last:pe-4',
                 className,
             )}
             {...props}

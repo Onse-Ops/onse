@@ -1,10 +1,10 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { FileText } from 'lucide-react';
+import { FilterChips } from '@/components/filters';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { NativeSelect } from '@/components/ui/native-select';
 import {
     Table,
     TableBody,
@@ -71,25 +71,18 @@ export default function AgreementsIndex({
                 <p className="text-sm text-muted-foreground">
                     {t('Create an agreement from a person’s page.')}
                 </p>
-                <NativeSelect
-                    aria-label={t('Status')}
-                    className="w-52"
+                <FilterChips
+                    label={t('Status')}
                     value={filters.status ?? ''}
-                    onChange={(e) =>
+                    onChange={(v) =>
                         router.get(
                             agreements.index().url,
-                            e.target.value ? { status: e.target.value } : {},
+                            v ? { status: v } : {},
                             { preserveState: true, replace: true },
                         )
                     }
-                >
-                    <option value="">{t('All statuses')}</option>
-                    {statuses.map((s) => (
-                        <option key={s.value} value={s.value}>
-                            {s.label}
-                        </option>
-                    ))}
-                </NativeSelect>
+                    options={[{ value: '', label: t('All') }, ...statuses]}
+                />
                 <div className="surface">
                     <Table>
                         <TableHeader>

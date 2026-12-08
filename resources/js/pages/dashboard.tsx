@@ -93,15 +93,15 @@ export default function Dashboard({
     return (
         <>
             <Head title={t('Dashboard')} />
-            <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
-                <div className="flex flex-wrap items-end justify-between gap-2">
+            <div className="flex flex-1 flex-col gap-8 p-4 md:p-6">
+                <div className="flex flex-wrap items-end justify-between gap-2 border-b pb-4">
                     <div>
-                        <p className="eyebrow">
-                            {formatDate(todayLocal(), locale)}
-                        </p>
-                        <h1 className="mt-1 text-2xl font-medium tracking-[-0.02em]">
+                        <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">
                             {t('Welcome, :name', { name: auth.user.name })}
                         </h1>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                            {formatDate(todayLocal(), locale)}
+                        </p>
                     </div>
                     {summary?.incomplete && (
                         <Badge variant="warning">
@@ -113,7 +113,7 @@ export default function Dashboard({
                 </div>
 
                 {(cash || summary) && (
-                    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                    <div className="grid gap-1.5 rounded-2xl bg-muted p-1.5 md:grid-cols-2 xl:grid-cols-4 dark:bg-canvas">
                         {cash && (
                             <Kpi
                                 icon={<Wallet />}
@@ -248,9 +248,11 @@ export default function Dashboard({
                     </div>
                 )}
 
-                <section className="space-y-3">
-                    <h2 className="eyebrow">{t('Needs attention')}</h2>
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                <section className="space-y-4">
+                    <h2 className="border-b pb-3 text-xl font-semibold tracking-tight">
+                        {t('Needs attention')}
+                    </h2>
+                    <div className="grid gap-1.5 rounded-2xl bg-muted p-1.5 sm:grid-cols-2 xl:grid-cols-5 dark:bg-canvas">
                         {tasks.payrollDue !== undefined && (
                             <Task
                                 icon={<Banknote />}
@@ -382,40 +384,33 @@ function Kpi({
     note?: string;
     children?: ReactNode;
 }) {
-    const figure = (
-        <span
-            className={cn(
-                'text-[1.75rem] leading-tight font-medium tracking-[-0.02em] tabular-nums',
-                valueClassName,
-            )}
-        >
-            {value}
-        </span>
-    );
+    const { t } = useTrans();
 
     return (
-        <div className="flex flex-col gap-4 surface p-5">
+        <div className="flex flex-col gap-4 rounded-xl bg-card p-5 shadow-xs">
             <div className="flex items-center justify-between gap-2">
-                <span className="eyebrow">{label}</span>
-                <span className="flex size-7 items-center justify-center rounded-lg bg-accent text-accent-foreground [&>svg]:size-4">
+                <span className="flex items-center gap-2 text-sm font-medium text-foreground [&>svg]:size-4 [&>svg]:text-muted-foreground">
                     {icon}
+                    {label}
                 </span>
-            </div>
-            <div className="space-y-1">
-                {href ? (
+                {href && (
                     <Link
                         href={href}
-                        className="group inline-flex items-start gap-1"
+                        className="text-sm font-medium text-primary hover:underline"
                     >
-                        {figure}
-                        <ArrowUpRight
-                            aria-hidden
-                            className="mt-1 size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-                        />
+                        {t('View')}
                     </Link>
-                ) : (
-                    figure
                 )}
+            </div>
+            <div className="space-y-1">
+                <span
+                    className={cn(
+                        'text-2xl leading-tight font-medium tracking-[-0.02em] tabular-nums',
+                        valueClassName,
+                    )}
+                >
+                    {value}
+                </span>
                 {note && <p className="text-xs text-warning">{note}</p>}
             </div>
             {children && <div className="mt-auto">{children}</div>}
@@ -548,7 +543,7 @@ function Task({
     return (
         <Link
             href={href}
-            className="group flex flex-col gap-2 surface p-4 transition-[box-shadow,border-color] hover:border-primary/30 hover:shadow-md"
+            className="group flex flex-col gap-2 rounded-xl bg-card p-4 shadow-xs transition-shadow hover:shadow-md"
         >
             <span className="flex items-center gap-2 text-sm text-muted-foreground [&>svg]:size-4">
                 {icon}
