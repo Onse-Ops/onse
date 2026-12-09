@@ -5,7 +5,8 @@
 #   app        web server on :80 (runs migrations + idempotent seeders first)
 #   queue      queue worker
 #   scheduler  cron runner (schedule:work)
-# Same topology as our other projects: build once, one container per mode.
+#   all        all three in one container (small installs, hosted instances)
+# Build once, one container per mode (or one container in `all` mode).
 
 # PHP pinned to an exact patch release so upgrades are a reviewed diff.
 ARG FRANKENPHP_IMAGE=dunglas/frankenphp:1.14.0-php8.5.13-bookworm
@@ -68,7 +69,7 @@ ENV APP_VERSION=${APP_VERSION} \
 
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD [ "$CONTAINER_MODE" != "app" ] || php -r 'exit(@file_get_contents("http://127.0.0.1/up") === false ? 1 : 0);'
+    CMD [ "$CONTAINER_MODE" != "app" ] && [ "$CONTAINER_MODE" != "all" ] || php -r 'exit(@file_get_contents("http://127.0.0.1/up") === false ? 1 : 0);'
 ENTRYPOINT ["/usr/local/bin/entrypoint"]
 
 # ---- Dev: production + composer and tools ----

@@ -15,7 +15,7 @@ if [ -z "$APP_KEY" ]; then
 	fi
 	if [ -f "$KEY_FILE" ]; then
 		APP_KEY="$(cat "$KEY_FILE")"
-	elif [ "$MODE" = "app" ]; then
+	elif [ "$MODE" = "app" ] || [ "$MODE" = "all" ]; then
 		APP_KEY="$(php artisan key:generate --show)"
 		echo "$APP_KEY" > "$KEY_FILE"
 	else
@@ -26,14 +26,28 @@ if [ -z "$APP_KEY" ]; then
 	export APP_KEY
 fi
 
+# Migrations, seeders and caches: done once by the container that serves the web.
+prepare() {
+	php artisan migrate --force
+	# Idempotent: system roles + ADMIN_EMAIL owner (+ demo data when enabled).
+	php artisan db:seed --force
+	php artisan config:cache
+	php artisan route:cache
+	php artisan view:cache
+}
+
+# Keep a background worker running: restart it whenever it exits
+# (queue:work exits on --max-time to free memory).
+forever() {
+	while true; do
+		"$@" || echo "onse-ops: '$*' exited with $?, restarting" >&2
+		sleep 1
+	done
+}
+
 case "$MODE" in
 	app)
-		php artisan migrate --force
-		# Idempotent: system roles + ADMIN_EMAIL owner (+ demo data when enabled).
-		php artisan db:seed --force
-		php artisan config:cache
-		php artisan route:cache
-		php artisan view:cache
+		prepare
 		exec frankenphp run --config /etc/caddy/Caddyfile
 		;;
 	queue)
@@ -41,6 +55,14 @@ case "$MODE" in
 		;;
 	scheduler)
 		exec php artisan schedule:work
+		;;
+	all)
+		# Web, queue and scheduler in one container, for small installs and
+		# hosted instances. Stopping the container stops all three.
+		prepare
+		forever php artisan queue:work --tries=3 --max-time=3600 --timeout=300 &
+		forever php artisan schedule:work &
+		exec frankenphp run --config /etc/caddy/Caddyfile
 		;;
 	*)
 		echo "Unknown CONTAINER_MODE: ${MODE}" >&2

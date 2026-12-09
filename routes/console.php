@@ -1,6 +1,10 @@
 <?php
 
+use App\Support\Health\HealthCheck;
 use Illuminate\Support\Facades\Schedule;
+
+// Heartbeat for GET /health: proves the scheduler is running.
+Schedule::call(fn () => HealthCheck::beat())->everyMinute()->name('health:heartbeat');
 
 // ECB publishes around 16:00 CET; NBU sets the next day's rate in the
 // afternoon. Crypto is fetched with them (one daily close).

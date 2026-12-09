@@ -21,6 +21,10 @@ return [
     // built from a checkout.
     'version' => env('APP_VERSION', 'dev'),
 
+    // Bearer token that unlocks the version and checks on GET /health
+    // (monitors, the hosted control plane). Empty: the status only.
+    'health_token' => env('HEALTH_TOKEN'),
+
     // Key for the payout-details seal (App\People\PayoutSeal). Empty: derived
     // from APP_KEY. Changing it invalidates every seal (re-approve details).
     'payout_seal_key' => env('PAYOUT_SEAL_KEY'),
