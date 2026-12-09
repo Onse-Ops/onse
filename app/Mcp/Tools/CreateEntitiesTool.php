@@ -43,7 +43,15 @@ class CreateEntitiesTool extends BatchTool
             'dispute_courts' => ['nullable', 'string', 'max:500'],
         ]);
 
-        return ['id' => Entity::create($data)->id, 'code' => $data['code']];
+        // A note becomes the first line of the company's note log.
+        $note = trim((string) ($data['notes'] ?? ''));
+        unset($data['notes']);
+        $entity = Entity::create($data);
+        if ($note !== '') {
+            $entity->noteLog()->create(['author_id' => $user->id, 'body' => $note]);
+        }
+
+        return ['id' => $entity->id, 'code' => $data['code']];
     }
 
     protected function itemSchema(JsonSchema $schema): array
@@ -63,7 +71,7 @@ class CreateEntitiesTool extends BatchTool
             'fiscal_year_start_month' => $schema->integer(),
             'website' => $schema->string(),
             'email' => $schema->string(),
-            'notes' => $schema->string(),
+            'notes' => $schema->string()->description('Added as the first note in the company\'s note log'),
             'governing_law' => $schema->string()->description('Law for its contracts, e.g. "England and Wales"; default the country of incorporation'),
             'dispute_courts' => $schema->string()->description('Courts named in its contracts, e.g. "the courts of Lisbon, Portugal"'),
         ];

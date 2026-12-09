@@ -36,7 +36,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $website
  * @property string|null $email
  * @property string|null $logo_path
- * @property string|null $notes
+ * @property string|null $notes legacy single note; the log is entity_notes
+ * @property array<int|string, mixed>|null $custom_fields values of EntityField, keyed by its id
  * @property string|null $governing_law
  * @property string|null $dispute_courts
  * @property string|null $invoice_prefix
@@ -59,6 +60,7 @@ class Entity extends Model
         'registration_number', 'tax_id', 'vat_id', 'address', 'incorporation_date',
         'fiscal_year_start_month', 'website', 'email', 'notes', 'expense_approval_threshold',
         'governing_law', 'dispute_courts', 'invoice_prefix', 'invoice_due_days', 'invoice_footer',
+        'custom_fields',
     ];
 
     protected $attributes = [
@@ -77,6 +79,7 @@ class Entity extends Model
             'leave_carry_over_days' => 'decimal:1',
             'notice_period_days' => 'integer',
             'work_week' => 'array',
+            'custom_fields' => 'array',
         ];
     }
 
@@ -84,6 +87,18 @@ class Entity extends Model
     {
         // Every entity gets the default chart of accounts.
         static::created(fn (Entity $entity) => ChartOfAccounts::ensureFor($entity));
+    }
+
+    /** @return HasMany<EntityDocument, $this> */
+    public function documents(): HasMany
+    {
+        return $this->hasMany(EntityDocument::class);
+    }
+
+    /** @return HasMany<EntityNote, $this> */
+    public function noteLog(): HasMany
+    {
+        return $this->hasMany(EntityNote::class);
     }
 
     public function getActivitylogOptions(): LogOptions

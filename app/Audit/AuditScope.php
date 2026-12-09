@@ -16,6 +16,7 @@ use App\Models\Counterparty;
 use App\Models\Currency;
 use App\Models\Engagement;
 use App\Models\Entity;
+use App\Models\EntityField;
 use App\Models\EntityGroup;
 use App\Models\EntityOfficer;
 use App\Models\EntityOwnership;
@@ -73,7 +74,7 @@ final class AuditScope
         Person::class => 'people', PersonDocument::class => 'people', Engagement::class => 'people', Compensation::class => 'people',
         Agreement::class => 'people', AgreementSigner::class => 'people', AgreementTemplate::class => 'people',
         TimeOffRequest::class => 'people', Holiday::class => 'people', CalendarEvent::class => 'people',
-        Entity::class => 'holding', EntityGroup::class => 'holding', EntityOfficer::class => 'holding', EntityOwnership::class => 'holding',
+        Entity::class => 'holding', EntityField::class => 'holding', EntityGroup::class => 'holding', EntityOfficer::class => 'holding', EntityOwnership::class => 'holding',
         EquityPlan::class => 'equity', EquityGrant::class => 'equity', EquityEvent::class => 'equity',
         BudgetVersion::class => 'budgets', PnlLine::class => 'budgets',
         Role::class => 'admin', SsoGroupMapping::class => 'admin', Integration::class => 'admin', User::class => 'admin',

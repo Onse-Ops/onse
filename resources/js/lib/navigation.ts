@@ -44,6 +44,7 @@ import wallets from '@/routes/finance/wallets';
 import walletRules from '@/routes/finance/wallets/rules';
 import { structure } from '@/routes/holding';
 import entities from '@/routes/holding/entities';
+import entityFields from '@/routes/holding/fields';
 import entityGroups from '@/routes/holding/groups';
 import payroll from '@/routes/payroll';
 import agreements from '@/routes/people/agreements';
@@ -340,6 +341,11 @@ export function buildNavigation(
                 href: apiTokens.index(),
                 group: 'access',
             },
+            !!can['entities.manage:global'] && {
+                title: t('Company fields'),
+                href: entityFields.index(),
+                group: 'company',
+            },
             !!can['finance.view'] && {
                 title: t('Chart of accounts'),
                 href: chart.index(),
@@ -434,7 +440,7 @@ export function buildNavigation(
     };
 }
 
-function pathOf(href: Href): string {
+export function pathOf(href: Href): string {
     const url = toUrl(href);
 
     return url.startsWith('http') ? new URL(url).pathname : url.split('?')[0];

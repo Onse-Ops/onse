@@ -43,6 +43,7 @@ final class DeleteEntity
         ['invoice_counters', 'entity_id'],
         ['holidays', 'entity_id'],
         ['calendar_events', 'entity_id'],
+        ['entity_notes', 'entity_id'],
     ];
 
     /** @var list<array{string, string}> */
@@ -57,6 +58,7 @@ final class DeleteEntity
         ['agreements', 'entity_id'],
         ['payroll_runs', 'entity_id'],
         ['equity_plans', 'entity_id'],
+        ['entity_documents', 'entity_id'],  // files: remove them first
         ['gl_accounts', 'counterpart_entity_id'],
         ['invoices', 'entity_id'],
         ['invoices', 'partner_entity_id'],

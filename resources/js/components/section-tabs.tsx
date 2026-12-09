@@ -1,10 +1,10 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useTrans } from '@/hooks/use-trans';
-import { buildNavigation, locate } from '@/lib/navigation';
+import { buildNavigation, locate, pathOf } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
-/** The current section and page when the section has tabs, else null. */
+/** The current section and page when the section has tabs and this is one of them, else null. */
 export function useSectionTabs() {
     const { t } = useTrans();
     const { auth, inboxCount, timeOffCount, navTab } = usePage<{
@@ -25,7 +25,12 @@ export function useSectionTabs() {
         navTab,
     );
 
-    return current === null || current.section.pages.length < 2
+    // Tabs belong to the section's own screens. A record inside one (an
+    // entity, an invoice, a form) is its own page: its title leads and the
+    // breadcrumb leads back, so it never shows two rows of tabs.
+    return current === null ||
+        current.section.pages.length < 2 ||
+        currentUrl !== pathOf(current.page.href)
         ? null
         : current;
 }
