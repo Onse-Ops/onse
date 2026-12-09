@@ -35,12 +35,13 @@ This starts the app, queue, scheduler, Postgres and Redis with demo data. Sign i
 
 ### Production
 
-Use [`docker-compose.coolify.yml`](docker-compose.coolify.yml), or run the released image `ghcr.io/onse-ops/onse` (linux/amd64 and arm64) three times with `CONTAINER_MODE=app`, `queue` and `scheduler`. Pin a version (`ghcr.io/onse-ops/onse:1.2.0`, or `:1.2` for patch updates); see [Releases](https://github.com/Onse-Ops/onse/releases) for what changed. To use the image in the Coolify file, replace its `build:` block with `image: ghcr.io/onse-ops/onse:<version>`. You can also build it yourself: `docker build --target production .`.
+Use [`docker-compose.coolify.yml`](docker-compose.coolify.yml), or run the released image `ghcr.io/onse-ops/onse` (linux/amd64 and arm64) three times with `CONTAINER_MODE=app`, `queue` and `scheduler`, or once with `CONTAINER_MODE=all`, which runs all three in one container (enough for a small team). Pin a version (`ghcr.io/onse-ops/onse:1.2.0`, or `:1.2` for patch updates); see [Releases](https://github.com/Onse-Ops/onse/releases) for what changed. To use the image in the Coolify file, replace its `build:` block with `image: ghcr.io/onse-ops/onse:<version>`. You can also build it yourself: `docker build --target production .`.
 
 - **Coolify**: New resource → your fork of this repo → build pack _Docker Compose_ → `docker-compose.coolify.yml`. Give the `app` service your domain and fill the variables Coolify lists. Database and Redis passwords are generated for you. This file is set up for Authentik SSO. For password login instead, set `AUTH_LOCAL_ENABLED=true`, `AUTHENTIK_ENABLED=false` and `ADMIN_PASSWORD`, and put any placeholder in the three `AUTHENTIK_*` variables it requires.
 - **Required**: `APP_KEY` (`php artisan key:generate --show`), `APP_URL`, `ADMIN_EMAIL`, `DB_*`, `REDIS_*`.
 - **Recommended**: `MAIL_*`, `TRUSTED_PROXIES` behind a proxy, `DOCUMENTS_DISK=s3` + `AWS_*` for files, `SENTRY_LARAVEL_DSN`, and free API keys for `TRONGRID_API_KEY`, `ETHERSCAN_API_KEY`, `COINGECKO_API_KEY`.
 - **Backups**: back up the Postgres database and the `storage` volume (or your S3 bucket). Keep `APP_KEY` safe. ID documents and some personal fields are encrypted with it and can't be read without it.
+- **Monitoring**: `GET /health` returns 200 `{"status":"ok"}` or 503 when the database, cache, scheduler (a heartbeat every minute) or queue fails. Set `HEALTH_TOKEN` and send it as `Authorization: Bearer …` to also get the version and each check.
 - **Updates**: change the image tag (or pull the new code) and redeploy; migrations run on start. `php artisan about` shows the version an instance runs.
 
 Never set `SEED_DEMO_DATA=true` in production.
