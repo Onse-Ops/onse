@@ -3,19 +3,23 @@
 namespace App\Http\Controllers\Holding;
 
 use App\Actions\Holding\DeleteEntity;
+use App\Enums\EntityDocumentType;
 use App\Enums\EntityStatus;
 use App\Enums\OfficerRole;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Ledger\LedgerException;
 use App\Models\Entity;
+use App\Models\EntityDocument;
 use App\Models\EntityGroup;
+use App\Models\EntityNote;
 use App\Models\EntityOfficer;
 use App\Models\EntityOwnership;
 use App\Models\User;
 use App\Payroll\PaymentMethods;
 use App\People\TimeOff\WorkCalendar;
 use App\Support\CurrentEntity;
+use App\Support\Holding\CustomFields;
 use App\Support\IsoCodes;
 use App\Support\Like;
 use Brick\Math\BigDecimal;
@@ -161,6 +165,10 @@ class EntityController extends Controller
             ] : null,
             // Choosing them is for those who manage its accounts.
             'paysWithChoices' => $user->can(Permission::FinancePost->value, $entity) ? $methods->choices($entity->id) : null,
+            'customFields' => CustomFields::present($entity),
+            'documents' => self::documentRows($entity),
+            'documentTypes' => EntityDocumentType::options(),
+            'notes' => self::noteRows($user, $entity),
         ]);
     }
 
@@ -349,10 +357,54 @@ class EntityController extends Controller
             'expense_approval_threshold' => $entity->expense_approval_threshold !== null ? (string) BigDecimal::of($entity->expense_approval_threshold)->strippedOfTrailingZeros() : '',
             'website' => $entity->website,
             'email' => $entity->email,
-            'notes' => $entity->notes,
             'governing_law' => $entity->governing_law,
             'dispute_courts' => $entity->dispute_courts,
+            'custom_fields' => (object) ($entity->custom_fields ?? []),
         ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function documentRows(Entity $entity): array
+    {
+        $today = CarbonImmutable::today();
+
+        return array_values($entity->documents()->with('uploadedBy:id,name')
+            ->orderByRaw('expires_on is null')->orderBy('type')->orderByDesc('issued_on')->orderByDesc('id')
+            ->get()->map(fn (EntityDocument $d) => [
+                'id' => $d->id,
+                'type' => $d->type->value,
+                'typeLabel' => $d->type->label(),
+                'title' => $d->title,
+                'name' => $d->displayName(),
+                'issuedOn' => $d->issued_on?->toDateString(),
+                'expiresOn' => $d->expires_on?->toDateString(),
+                // Days left until expiry (negative: expired); null without a date.
+                'expiresInDays' => $d->expires_on !== null ? (int) $today->diffInDays($d->expires_on, false) : null,
+                'originalName' => $d->original_name,
+                'size' => $d->size,
+                'uploadedBy' => $d->uploadedBy?->name,
+                'uploadedAt' => $d->created_at->toIso8601String(),
+                'url' => route('holding.entities.documents.show', $d),
+            ])->all());
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function noteRows(User $user, Entity $entity): array
+    {
+        $canManage = $user->can(Permission::EntitiesManage->value, $entity);
+        // Holding-wide managers tidy up anyone's notes; others only their own.
+        $canModerate = $user->can(Permission::EntitiesManage->value);
+
+        return array_values($entity->noteLog()->with('author:id,name')->latest()->latest('id')->limit(200)->get()
+            ->map(fn (EntityNote $n) => [
+                'id' => $n->id,
+                'body' => $n->body,
+                'author' => $n->author?->name,
+                'createdAt' => $n->created_at->toIso8601String(),
+                'edited' => $n->updated_at->gt($n->created_at->addMinute()),
+                'canEdit' => $canManage && $n->author_id === $user->id,
+                'canDelete' => $canModerate || ($canManage && $n->author_id === $user->id),
+            ])->all());
     }
 
     /** @return array<string, mixed> */
@@ -378,6 +430,7 @@ class EntityController extends Controller
             'currencies' => IsoCodes::currencies(),
             'groups' => EntityGroup::query()->orderBy('name')->get(['id', 'name', 'color']),
             'canEditGroups' => request()->user()->can(Permission::EntitiesManage->value),
+            'customFields' => CustomFields::definitions(),
         ];
     }
 
@@ -408,12 +461,14 @@ class EntityController extends Controller
             'expense_approval_threshold' => ['nullable', 'numeric', 'min:0', 'max:1000000000000'],
             'website' => ['nullable', 'url:http,https', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
-            'notes' => ['nullable', 'string', 'max:5000'],
             'governing_law' => ['nullable', 'string', 'max:255'],
             'dispute_courts' => ['nullable', 'string', 'max:500'],
             'groups' => ['sometimes', 'array'],
             'groups.*' => ['integer', 'exists:entity_groups,id'],
+            ...CustomFields::rules(),
         ]);
+        // Notes are a log of their own now (EntityNoteController).
+        $data['custom_fields'] = CustomFields::clean($data['custom_fields'] ?? null);
 
         // The approval limit is a finance control: only approvers set it.
         $canSetLimit = $entity !== null ? $request->user()?->can(Permission::FinanceApprove->value, $entity) : $request->user()?->can(Permission::FinanceApprove->value);

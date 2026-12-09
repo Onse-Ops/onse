@@ -25,6 +25,11 @@ import { useTrans } from '@/hooks/use-trans';
 import { monthName } from '@/lib/intl';
 import entities from '@/routes/holding/entities';
 import { CurrencyPicker } from '@/components/finance/pickers';
+import {
+    CustomFieldInput,
+    type CustomFieldDefinition,
+    type CustomFieldValue,
+} from '@/components/holding/custom-fields';
 
 type EditableEntity = {
     id: number;
@@ -44,11 +49,11 @@ type EditableEntity = {
     expense_approval_threshold: string;
     website: string | null;
     email: string | null;
-    notes: string | null;
     governing_law: string | null;
     dispute_courts: string | null;
     groups: number[];
     logoUrl: string | null;
+    custom_fields: Record<string, CustomFieldValue>;
 };
 
 type Props = {
@@ -61,6 +66,7 @@ type Props = {
     currencies: string[];
     groups: { id: number; name: string; color: string }[];
     canEditGroups: boolean;
+    customFields: CustomFieldDefinition[];
 };
 
 type TextField =
@@ -84,6 +90,7 @@ export default function EntityForm({
     currencies,
     groups,
     canEditGroups,
+    customFields,
     canSetApprovalLimit = false,
     deletable = false,
 }: Props) {
@@ -105,11 +112,15 @@ export default function EntityForm({
         expense_approval_threshold: entity?.expense_approval_threshold ?? '',
         website: entity?.website ?? '',
         email: entity?.email ?? '',
-        notes: entity?.notes ?? '',
         governing_law: entity?.governing_law ?? '',
         dispute_courts: entity?.dispute_courts ?? '',
         groups: entity?.groups ?? ([] as number[]),
+        custom_fields: (entity?.custom_fields ?? {}) as Record<
+            string,
+            CustomFieldValue
+        >,
     });
+    const errors = form.errors as Record<string, string | undefined>;
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
@@ -368,21 +379,32 @@ export default function EntityForm({
                     </Card>
                 )}
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{t('Notes')}</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <Textarea
-                            aria-label={t('Notes')}
-                            rows={3}
-                            value={form.data.notes}
-                            onChange={(e) =>
-                                form.setData('notes', e.target.value)
-                            }
-                        />
-                    </CardContent>
-                </Card>
+                {customFields.length > 0 && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t('More details')}</CardTitle>
+                            <CardDescription>
+                                {t('Fields your team added in Settings.')}
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="grid gap-4 sm:grid-cols-2">
+                            {customFields.map((f) => (
+                                <CustomFieldInput
+                                    key={f.id}
+                                    field={f}
+                                    value={form.data.custom_fields[f.id]}
+                                    onChange={(v) =>
+                                        form.setData('custom_fields', {
+                                            ...form.data.custom_fields,
+                                            [f.id]: v,
+                                        })
+                                    }
+                                    error={errors[`custom_fields.${f.id}`]}
+                                />
+                            ))}
+                        </CardContent>
+                    </Card>
+                )}
 
                 {entity && <LogoCard entity={entity} />}
 

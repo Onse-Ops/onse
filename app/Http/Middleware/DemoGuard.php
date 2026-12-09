@@ -44,6 +44,7 @@ class DemoGuard
         'admin.integrations.rotate',
         // File uploads.
         'holding.entities.logo.update',
+        'holding.entities.documents.store',
         'persons.documents.store',
         'finance.transactions.attachments.store',
         'payroll.lines.invoice.store',
