@@ -61,12 +61,19 @@ Never set `SEED_DEMO_DATA=true` in production.
 
 ### Setting up Authentik
 
-1. In Authentik: **Applications → Create with provider → OAuth2/OpenID**. Client type _Confidential_, redirect URI `https://<your-app>/auth/authentik/callback`, scopes `openid`, `profile`, `email` (the default _profile_ mapping includes `groups`).
-2. Copy the client ID/secret into `.env` and set `AUTHENTIK_BASE_URL` (e.g. `https://auth.example.com`, without `/application/...`).
-3. Optional: `AUTHENTIK_LOGOUT_URL=https://auth.example.com/application/o/<slug>/end-session/` to sign out of Authentik too.
-4. In the app: **Administration → SSO mappings** — map Authentik groups to roles, globally or for one entity. Roles are re-synced at every SSO sign-in; roles granted manually in the app are never touched by sync.
+1. In Authentik: **Applications → Create with provider → OAuth2/OpenID**. Client type _Confidential_, authorization flow _default-provider-authorization-implicit-consent_, strict redirect URI `https://<your-app>/auth/authentik/callback`, subject mode _Based on the User's hashed ID_. Bind a group to the application (e.g. `onse-users`) so only its members can sign in.
+2. **Mark emails as verified.** Authentik sends `email_verified: false` by default, and the app only links an SSO sign-in to an existing account (the `ADMIN_EMAIL` owner, or users you added under Users) when the email is verified. Without this step those people get "email not verified".
+    - **Customization → Property Mappings → Create → Scope Mapping**: name `email (verified)`, scope name `email`, expression:
+        ```python
+        return {"email": request.user.email, "email_verified": True}
+        ```
+    - On the provider, **Advanced protocol settings → Scopes**: remove _authentik default OAuth Mapping: OpenID 'email'_, add `email (verified)`, keep `openid` and `profile` (it includes `groups`). Leaving both email mappings selected doesn't work.
+    - Make sure users can't change their own email in Authentik (the user settings flow), otherwise someone could set a colleague's email and take over their account. If your Authentik lets users choose their email, skip this step and let people sign in first, then grant roles.
+3. Copy the client ID/secret into `.env` and set `AUTHENTIK_BASE_URL` (e.g. `https://auth.example.com`, without `/application/...`).
+4. Optional: `AUTHENTIK_LOGOUT_URL=https://auth.example.com/application/o/<slug>/end-session/` to sign out of Authentik too.
+5. In the app: **Administration → SSO mappings** — map Authentik groups to roles, globally or for one entity. Roles are re-synced at every SSO sign-in; roles granted manually in the app are never touched by sync.
 
-First SSO sign-in links to an existing user by email, or creates one with `AUTHENTIK_DEFAULT_ROLE` (default `employee`; owner is never auto-granted).
+First SSO sign-in links to an existing user by email (verified only), or creates one with `AUTHENTIK_DEFAULT_ROLE` (default `employee`; owner is never auto-granted). Someone who saw "email not verified" should sign out of Authentik and try again after step 2.
 
 **Local Authentik for testing:** `docker compose --profile sso up` starts Authentik on http://localhost:9000 (bootstrap login: `ADMIN_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`). When the app runs in Docker, use `AUTHENTIK_BASE_URL=http://host.docker.internal:9000` so the browser and the container resolve the same host.
 
