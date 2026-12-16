@@ -68,6 +68,12 @@ x-app: &app
         ADMIN_NAME: '${ADMIN_NAME:-Admin}'
         ADMIN_PASSWORD: '${ADMIN_PASSWORD:-}'
         SEED_DEMO_DATA: 'false'
+        # Payroll: an owner may approve their own payout details (audited). Without it
+        # they can only when nobody else could. PAYOUT_SEAL_KEY defaults to one from APP_KEY.
+        PAYOUT_SELF_APPROVAL: '${PAYOUT_SELF_APPROVAL:-false}'
+        PAYOUT_SEAL_KEY: '${PAYOUT_SEAL_KEY:-}'
+        # /health shows version and checks only with this bearer token.
+        HEALTH_TOKEN: '${HEALTH_TOKEN:-}'
         # Login methods. Without Authentik configured, password login is always on.
         # With it, AUTH_LOCAL_ENABLED=false leaves passwords to break-glass emails.
         AUTH_LOCAL_ENABLED: '${AUTH_LOCAL_ENABLED:-true}'
