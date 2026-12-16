@@ -551,7 +551,7 @@ class PayrollController extends Controller
         return [
             'id' => $l->id,
             // The details approved with the run (PayrollLine::payoutDetails).
-            'person' => ['id' => $l->person->id, 'name' => $l->person->displayName(), 'cryptoAddress' => $withPayout ? ($l->payoutDetails()['crypto_address'] ?? null) : null, 'iban' => $withPayout ? ($l->payoutDetails()['iban'] ?? null) : null],
+            'person' => ['id' => $l->person->id, 'name' => $l->person->displayName(), 'cryptoAddress' => $withPayout ? ($l->payoutDetails()['crypto_address'] ?? null) : null, 'cryptoNetwork' => $withPayout ? ($l->payoutDetails()['crypto_network'] ?? null) : null, 'iban' => $withPayout ? ($l->payoutDetails()['iban'] ?? null) : null],
             'engagement' => $l->engagement?->title,
             'kind' => $l->kind,
             'currency' => $l->currency_code,

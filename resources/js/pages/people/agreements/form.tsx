@@ -19,6 +19,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useTrans } from '@/hooks/use-trans';
 import agreements from '@/routes/people/agreements';
+import entityRoutes from '@/routes/holding/entities';
 import persons from '@/routes/persons';
 import { Combobox } from '@/components/ui/combobox';
 
@@ -49,7 +50,12 @@ type Props = {
         hasUpload: boolean;
         signers: Signer[];
     } | null;
-    person: { id: number; name: string; email: string | null } | null;
+    person: {
+        id: number;
+        name: string;
+        legalName: string;
+        email: string | null;
+    } | null;
     entities: { id: number; code: string; name: string }[];
     types: { value: string; label: string }[];
     templates: { id: number; name: string; type: string; fills: string[] }[];
@@ -61,9 +67,10 @@ type Props = {
     }[];
     signatories: {
         entityId: number;
-        personId: number;
+        personId: number | null;
         name: string;
         email: string;
+        title: string | null;
     }[];
 };
 
@@ -134,7 +141,7 @@ export default function AgreementForm({
                       {
                           role: 'employee',
                           person_id: person.id,
-                          name: person.name,
+                          name: person.legalName,
                           email: person.email,
                       },
                   ]
@@ -180,6 +187,14 @@ export default function AgreementForm({
         // POST with _method=put so file uploads work on edit.
         form.post(url, { forceFormData: true });
     };
+
+    // The person always signs as themselves, by legal name.
+    const personSigner = (): Signer => ({
+        role: 'employee',
+        person_id: person?.id ?? null,
+        name: person?.legalName ?? '',
+        email: person?.email ?? '',
+    });
 
     const setSigner = (i: number, patch: Partial<Signer>) =>
         form.setData(
@@ -474,16 +489,23 @@ export default function AgreementForm({
                         {form.data.signers.map((s, i) => (
                             <div
                                 key={i}
-                                className="grid gap-2 rounded-md border p-3 sm:grid-cols-[8rem_1fr_1fr_auto]"
+                                className="grid items-center gap-2 rounded-md border p-3 sm:grid-cols-[8rem_1fr_1fr_auto]"
                             >
                                 <NativeSelect
                                     aria-label={t('Role')}
                                     value={s.role}
                                     onChange={(e) =>
-                                        setSigner(i, {
-                                            role: e.target
-                                                .value as Signer['role'],
-                                        })
+                                        setSigner(
+                                            i,
+                                            e.target.value === 'employee'
+                                                ? personSigner()
+                                                : {
+                                                      role: 'company',
+                                                      person_id: null,
+                                                      name: '',
+                                                      email: '',
+                                                  },
+                                        )
                                     }
                                 >
                                     <option value="employee">
@@ -493,56 +515,58 @@ export default function AgreementForm({
                                         {t('Company')}
                                     </option>
                                 </NativeSelect>
-                                {s.role === 'company' &&
-                                entitySignatories.length > 0 ? (
-                                    <Combobox
-                                        aria-label={t('Signatory')}
-                                        value={String(s.person_id ?? '')}
-                                        onChange={(v) => {
-                                            const sig = entitySignatories.find(
-                                                (x) => String(x.personId) === v,
-                                            );
-                                            setSigner(
-                                                i,
-                                                sig
-                                                    ? {
-                                                          person_id:
-                                                              sig.personId,
-                                                          name: sig.name,
-                                                          email: sig.email,
-                                                      }
-                                                    : { person_id: null },
-                                            );
-                                        }}
-                                        clearable
-                                        clearLabel={t('Choose a signatory')}
-                                        placeholder={t('Choose a signatory')}
-                                        options={entitySignatories.map((x) => ({
-                                            value: String(x.personId),
-                                            label: x.name,
-                                        }))}
-                                    />
+                                {s.role === 'employee' ? (
+                                    // Always the agreement's person, by legal name.
+                                    <>
+                                        <div className="truncate text-sm">
+                                            {person?.legalName ?? s.name}
+                                        </div>
+                                        <div className="truncate text-sm text-muted-foreground">
+                                            {person?.email ?? s.email}
+                                        </div>
+                                    </>
                                 ) : (
-                                    <Input
-                                        aria-label={t('Name')}
-                                        value={s.name}
-                                        onChange={(e) =>
-                                            setSigner(i, {
-                                                name: e.target.value,
-                                            })
-                                        }
-                                        placeholder={t('Name')}
-                                    />
+                                    <>
+                                        <Combobox
+                                            aria-label={t('Signatory')}
+                                            value={s.email}
+                                            onChange={(v) => {
+                                                const sig =
+                                                    entitySignatories.find(
+                                                        (x) => x.email === v,
+                                                    );
+                                                setSigner(
+                                                    i,
+                                                    sig
+                                                        ? {
+                                                              person_id:
+                                                                  sig.personId,
+                                                              name: sig.name,
+                                                              email: sig.email,
+                                                          }
+                                                        : {
+                                                              person_id: null,
+                                                              name: '',
+                                                              email: '',
+                                                          },
+                                                );
+                                            }}
+                                            placeholder={t(
+                                                'Choose a signatory',
+                                            )}
+                                            options={entitySignatories.map(
+                                                (x) => ({
+                                                    value: x.email,
+                                                    label: x.name,
+                                                    hint: x.title ?? x.email,
+                                                }),
+                                            )}
+                                        />
+                                        <div className="truncate text-sm text-muted-foreground">
+                                            {s.email}
+                                        </div>
+                                    </>
                                 )}
-                                <Input
-                                    aria-label={t('Email address')}
-                                    type="email"
-                                    value={s.email}
-                                    onChange={(e) =>
-                                        setSigner(i, { email: e.target.value })
-                                    }
-                                    placeholder="email@example.com"
-                                />
                                 <Button
                                     type="button"
                                     variant="ghost"
@@ -559,6 +583,32 @@ export default function AgreementForm({
                                 >
                                     <Trash2 />
                                 </Button>
+                                {s.role === 'employee' && !person?.email && (
+                                    <p className="text-sm text-destructive sm:col-span-4">
+                                        {t(
+                                            'Add an email address to :name first.',
+                                            {
+                                                name: person?.legalName ?? '',
+                                            },
+                                        )}
+                                    </p>
+                                )}
+                                {s.role === 'company' &&
+                                    entitySignatories.length === 0 && (
+                                        <p className="text-sm text-muted-foreground sm:col-span-4">
+                                            {t(
+                                                'Nobody can sign for this company yet. On the company page, add an officer who can sign and has an email address, or give a user the right to sign agreements for it.',
+                                            )}{' '}
+                                            <Link
+                                                href={entityRoutes.show.url(
+                                                    Number(form.data.entity_id),
+                                                )}
+                                                className="underline underline-offset-4"
+                                            >
+                                                {t('Open the company')}
+                                            </Link>
+                                        </p>
+                                    )}
                                 <InputError
                                     className="sm:col-span-4"
                                     message={

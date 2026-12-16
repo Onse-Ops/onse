@@ -5,8 +5,10 @@ namespace App\People;
 use App\Enums\Permission;
 use App\Enums\PersonDocumentType;
 use App\Models\Agreement;
+use App\Models\AgreementSigner;
 use App\Models\Compensation;
 use App\Models\Currency;
+use App\Models\EntityOfficer;
 use App\Models\Person;
 use App\Models\PersonDocument;
 use App\Models\User;
@@ -41,20 +43,24 @@ final class AgreementRenderer
         'person.legal_name', 'person.preferred_name', 'person.email', 'person.address', 'person.tax_id', 'person.citizenship',
         'person.tax_residency', 'person.date_of_birth', 'person.id_document',
         'entity.name', 'entity.legal_name', 'entity.legal_form', 'entity.registration_number', 'entity.tax_id', 'entity.address', 'entity.country',
-        'entity.governing_law', 'entity.courts',
+        'entity.governing_law', 'entity.courts', 'entity.email', 'entity.website',
+        'signatory.name', 'signatory.title', 'signatory.email',
+        'payout.crypto_address', 'payout.crypto_network', 'payout.iban', 'payout.bank_name',
         'engagement.title', 'engagement.department', 'engagement.start_date', 'engagement.end_date', 'engagement.probation_end', 'engagement.type',
         'compensation.amount', 'compensation.currency', 'compensation.period', 'compensation.effective_from',
         'agreement.title', 'agreement.effective_date', 'agreement.expiry_date', 'today',
     ];
 
     /** Merge fields holding personal identifiers (need people.manage). */
-    public const SENSITIVE = ['person.address', 'person.tax_id', 'person.date_of_birth', 'person.id_document'];
+    public const SENSITIVE = ['person.address', 'person.tax_id', 'person.date_of_birth', 'person.id_document',
+        'payout.crypto_address', 'payout.crypto_network', 'payout.iban', 'payout.bank_name'];
 
     /** Merge fields holding pay (need compensation.view). */
     public const PAY = ['compensation.amount', 'compensation.currency', 'compensation.period', 'compensation.effective_from'];
 
     /** Withheld values that identify (a currency code or date alone does not). */
-    private const IDENTIFYING = ['person.address', 'person.tax_id', 'person.date_of_birth', 'person.id_document', 'compensation.amount'];
+    private const IDENTIFYING = ['person.address', 'person.tax_id', 'person.date_of_birth', 'person.id_document', 'compensation.amount',
+        'payout.crypto_address', 'payout.iban'];
 
     private const PATTERN = '/\{\{\s*([a-z_]+(?:\.[a-z_]+)?)\s*\}\}/';
 
@@ -370,11 +376,16 @@ final class AgreementRenderer
     /** @return array<string, string|null> */
     private function englishValues(Agreement $agreement): array
     {
-        $agreement->loadMissing(['person', 'entity', 'engagement', 'compensation']);
+        $agreement->loadMissing(['person', 'entity', 'engagement', 'compensation', 'signers']);
         $p = $agreement->person;
         $e = $agreement->entity;
         $g = $agreement->engagement;
         $c = $agreement->compensation;
+        // Who signs for the company: the first company signer.
+        $signatory = $agreement->signers->sortBy('position')->first(fn (AgreementSigner $s) => $s->role === 'company');
+        // Approved payout details only, never a pending request.
+        $payout = $p->payout_details ?? [];
+        $network = is_string($payout['crypto_network'] ?? null) ? $payout['crypto_network'] : null;
 
         return [
             'person.legal_name' => $p->legal_name,
@@ -396,6 +407,15 @@ final class AgreementRenderer
             // Default: the law of the country of incorporation.
             'entity.governing_law' => $e->governing_law ?? self::countryName($e->country),
             'entity.courts' => $e->dispute_courts,
+            'entity.email' => $e->email,
+            'entity.website' => $e->website,
+            'signatory.name' => $signatory?->name,
+            'signatory.title' => $signatory ? self::signatoryTitle($agreement->entity_id, $signatory) : null,
+            'signatory.email' => $signatory?->email,
+            'payout.crypto_address' => $payout['crypto_address'] ?? null,
+            'payout.crypto_network' => $network !== null ? (string) (config("crypto.chains.{$network}.name") ?? strtoupper($network)) : null,
+            'payout.iban' => $payout['iban'] ?? null,
+            'payout.bank_name' => $payout['bank_name'] ?? null,
             'engagement.title' => $g?->title,
             'engagement.department' => $g?->department,
             'engagement.start_date' => $g?->start_date->toDateString(),
@@ -415,6 +435,18 @@ final class AgreementRenderer
                 ->mapWithKeys(fn ($v, string $k) => [self::FILL_PREFIX.$k => (string) $v])
                 ->all(),
         ];
+    }
+
+    /** The company signer's office ("Director"), when they are an officer of the entity. */
+    private static function signatoryTitle(int $entityId, AgreementSigner $signer): ?string
+    {
+        if ($signer->person_id === null) {
+            return null;
+        }
+        $officer = EntityOfficer::query()->activeOn()->where('entity_id', $entityId)->where('person_id', $signer->person_id)
+            ->orderByDesc('can_sign')->first();
+
+        return $officer === null ? null : (filled($officer->title) ? $officer->title : $officer->role->label());
     }
 
     /** "Cyprus" for CY: contracts name the country (English, like the text). */
