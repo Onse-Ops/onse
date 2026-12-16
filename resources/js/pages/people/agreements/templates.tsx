@@ -135,6 +135,11 @@ export default function Templates({
                                     'Add your own blanks with {{fill.project_name}}: the agreement form asks for them.',
                                 )}
                             </CardDescription>
+                            <CardDescription className="text-xs">
+                                {t(
+                                    'Text for some cases only: {{#if engagement.title = "CTO", "QA"}} … {{#elseif engagement.title = "HR"}} … {{#else}} … {{/if}}. The first match is kept.',
+                                )}
+                            </CardDescription>
                         </CardHeader>
                         <CardContent>
                             <form onSubmit={submit} className="grid gap-4">

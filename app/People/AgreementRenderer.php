@@ -12,6 +12,7 @@ use App\Models\PersonDocument;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Illuminate\Support\Traits\Localizable;
 
 /**
  * Fills a template's {{merge.fields}} for one agreement. Values are HTML-
@@ -20,9 +21,21 @@ use Brick\Math\RoundingMode;
  * Besides the record fields, a template may ask for its own values with
  * {{fill.any_name}} (a project name, a place of signing…): the agreement form
  * shows an input for each, stored on the agreement (`fields`).
+ *
+ * Parts of the text can depend on the record:
+ *
+ *     {{#if engagement.title = "CTO", "Chief Technology Officer"}} …
+ *     {{#elseif engagement.title = "QA"}} … {{#else}} … {{/if}}
+ *
+ * `= "a", "b"` matches any of the values (case and surrounding spaces
+ * ignored); a bare `{{#if field}}` means "has a value". Blocks may nest. A
+ * condition on a field the author may not see is left as typed and filled
+ * on sending, like the field itself.
  */
 final class AgreementRenderer
 {
+    use Localizable;
+
     /** Fields a template may use (shown as help in the template editor). */
     public const FIELDS = [
         'person.legal_name', 'person.preferred_name', 'person.email', 'person.address', 'person.tax_id', 'person.citizenship',
@@ -45,6 +58,17 @@ final class AgreementRenderer
 
     private const PATTERN = '/\{\{\s*([a-z_]+(?:\.[a-z_]+)?)\s*\}\}/';
 
+    /** The field a condition tests: {{#if field …}} / {{#elseif field …}}. */
+    private const CONDITION = '/\{\{#(?:else)?if\s+([a-z_]+\.[a-z_]+)/';
+
+    /** A branch boundary inside a block: {{#elseif …}} or {{#else}}. */
+    private const BRANCH = '/\{\{#(elseif\s+[^}]*|else)\s*\}\}/';
+
+    /** Stand-ins for "{{#" and "{{/if}}" in a block left as typed, so enclosing blocks see past it. */
+    private const KEPT_OPEN = "\u{E000}";
+
+    private const KEPT_CLOSE = "\u{E001}";
+
     /** Values typed on the agreement: {{fill.project_name}}. */
     public const FILL_PREFIX = 'fill.';
 
@@ -56,10 +80,11 @@ final class AgreementRenderer
     public static function fills(string $template): array
     {
         preg_match_all(self::PATTERN, $template, $m);
+        preg_match_all(self::CONDITION, $template, $c);
 
         return array_values(array_unique(array_map(
             fn (string $f) => substr($f, strlen(self::FILL_PREFIX)),
-            array_filter($m[1], fn (string $f) => str_starts_with($f, self::FILL_PREFIX)),
+            array_filter([...$m[1], ...$c[1]], fn (string $f) => str_starts_with($f, self::FILL_PREFIX)),
         )));
     }
 
@@ -74,12 +99,111 @@ final class AgreementRenderer
             $values = array_diff_key($values, array_flip(self::PAY));
         }
 
+        $template = $this->conditions($template, $values, $withheld);
+
         // A field with no value yet (no tax ID on the profile, an ID without
         // its number…) stays as {{field}}: a contract must not quietly read
         // "under number ,". Sending refuses until it is filled or rewritten.
         return (string) preg_replace_callback(self::PATTERN, function (array $m) use ($values) {
             return array_key_exists($m[1], $values) && filled($values[$m[1]]) ? e((string) $values[$m[1]]) : $m[0];
         }, $template);
+    }
+
+    /**
+     * Resolve the {{#if}} blocks: keep the first branch whose condition holds.
+     *
+     * @param  array<string, string|null>  $values
+     * @param  list<string>  $withheld
+     */
+    private function conditions(string $template, array $values, array $withheld): string
+    {
+        // Innermost first: the first {{/if}} closes the last {{#if before it.
+        // Plain string scanning, not one regex: a long contract would exceed
+        // PCRE's backtracking limit and silently come out empty.
+        while (($close = strpos($template, '{{/if}}')) !== false) {
+            $open = strrpos(substr($template, 0, $close), '{{#if');
+            if ($open === false) {
+                // A stray {{/if}}: left visible for the reviewer.
+                $template = substr_replace($template, self::KEPT_CLOSE, $close, strlen('{{/if}}'));
+
+                continue;
+            }
+            $length = $close + strlen('{{/if}}') - $open;
+            $template = substr_replace($template, $this->resolveBlock(substr($template, $open, $length), $values, $withheld), $open, $length);
+        }
+
+        return str_replace([self::KEPT_OPEN, self::KEPT_CLOSE], ['{{#', '{{/if}}'], $template);
+    }
+
+    /**
+     * One {{#if}} … {{/if}} block (none inside): the first branch whose
+     * condition holds, nothing when none does, or the block as typed when it
+     * can't be decided here.
+     *
+     * @param  array<string, string|null>  $values
+     * @param  list<string>  $withheld
+     */
+    private function resolveBlock(string $block, array $values, array $withheld): string
+    {
+        $kept = str_replace(['{{#', '{{/if}}'], [self::KEPT_OPEN, self::KEPT_CLOSE], $block);
+        $parts = preg_match('/^\{\{#if\s+([^}]*)\}\}/', $block, $head) === 1
+            ? preg_split(self::BRANCH, substr($block, strlen($head[0]), -strlen('{{/if}}')), -1, PREG_SPLIT_DELIM_CAPTURE)
+            : false;
+        if ($parts === false) {
+            return $kept;
+        }
+
+        $branches = [[$head[1], $parts[0]]];
+        for ($i = 1; $i < count($parts); $i += 2) {
+            $branches[] = [str_starts_with($parts[$i], 'elseif') ? substr($parts[$i], 6) : null, $parts[$i + 1] ?? ''];
+        }
+
+        foreach ($branches as [$condition, $text]) {
+            if ($condition === null) {
+                return $text;
+            }
+            $result = self::evaluate($condition, $values, $withheld);
+            if ($result === null) {
+                // A field the author may not see, or a typo: left for review / sending.
+                return $kept;
+            }
+            if ($result) {
+                return $text;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * True/false, or null when the condition can't be decided here (an
+     * unknown or withheld field, or unreadable syntax).
+     *
+     * @param  array<string, string|null>  $values
+     * @param  list<string>  $withheld
+     */
+    private static function evaluate(string $condition, array $values, array $withheld): ?bool
+    {
+        $condition = html_entity_decode(trim($condition), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if (preg_match('/^([a-z_]+\.[a-z_]+)\s*(?:=\s*(.+))?$/s', $condition, $m) !== 1) {
+            return null;
+        }
+        $field = $m[1];
+        if (in_array($field, $withheld, true) || (! in_array($field, self::FIELDS, true) && ! str_starts_with($field, self::FILL_PREFIX))) {
+            return null;
+        }
+
+        $value = mb_strtolower(trim((string) ($values[$field] ?? '')));
+        if (! isset($m[2])) {
+            return $value !== '';
+        }
+
+        preg_match_all('/["\x{201C}\x{201D}]([^"\x{201C}\x{201D}]*)["\x{201C}\x{201D}]/u', $m[2], $options);
+        if ($options[1] === []) {
+            return null;
+        }
+
+        return in_array($value, array_map(fn (string $o) => mb_strtolower(trim($o)), $options[1]), true);
     }
 
     /**
@@ -104,8 +228,10 @@ final class AgreementRenderer
     public function unresolved(string $body): array
     {
         preg_match_all(self::PATTERN, $body, $m);
+        // Conditions left for someone who may see their field.
+        preg_match_all(self::CONDITION, $body, $c);
 
-        return array_values(array_unique(array_filter($m[1], fn (string $f) => in_array($f, self::FIELDS, true) || str_starts_with($f, self::FILL_PREFIX))));
+        return array_values(array_unique(array_filter([...$m[1], ...$c[1]], fn (string $f) => in_array($f, self::FIELDS, true) || str_starts_with($f, self::FILL_PREFIX))));
     }
 
     /**
@@ -230,8 +356,19 @@ final class AgreementRenderer
         return array_values(array_unique($amounts));
     }
 
-    /** @return array<string, string|null> */
+    /**
+     * The values, in English like the contract text (labels such as "per
+     * hour" would otherwise follow the author's language).
+     *
+     * @return array<string, string|null>
+     */
     public function values(Agreement $agreement): array
+    {
+        return $this->withLocale('en', fn () => $this->englishValues($agreement));
+    }
+
+    /** @return array<string, string|null> */
+    private function englishValues(Agreement $agreement): array
     {
         $agreement->loadMissing(['person', 'entity', 'engagement', 'compensation']);
         $p = $agreement->person;
