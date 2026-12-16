@@ -2058,6 +2058,7 @@
     "Terms": "Condições",
     "Text": "Texto",
     "Text (HTML)": "Texto (HTML)",
+    "Text for some cases only: {{#if engagement.title = \"CTO\", \"QA\"}} … {{#elseif engagement.title = \"HR\"}} … {{#else}} … {{/if}}. The first match is kept.": "Texto só para alguns casos: {{#if engagement.title = \"CTO\", \"QA\"}} … {{#elseif engagement.title = \"HR\"}} … {{#else}} … {{/if}}. Fica a primeira correspondência.",
     "Thank you — your signature is recorded.": "Obrigado — a sua assinatura foi registada.",
     "Thank you! Your profile is saved.": "Obrigado! O seu perfil foi guardado.",
     "Thank you. The people team will check your documents.": "Obrigado. A equipa de pessoas irá verificar os seus documentos.",

@@ -2058,6 +2058,7 @@
     "Terms": "Условия",
     "Text": "Текст",
     "Text (HTML)": "Текст (HTML)",
+    "Text for some cases only: {{#if engagement.title = \"CTO\", \"QA\"}} … {{#elseif engagement.title = \"HR\"}} … {{#else}} … {{/if}}. The first match is kept.": "Текст только для некоторых случаев: {{#if engagement.title = \"CTO\", \"QA\"}} … {{#elseif engagement.title = \"HR\"}} … {{#else}} … {{/if}}. Остаётся первое совпадение.",
     "Thank you — your signature is recorded.": "Благодарим — ваша подпись записана.",
     "Thank you! Your profile is saved.": "Благодарим! Профиль сохранён.",
     "Thank you. The people team will check your documents.": "Благодарим. Команда по персоналу проверит ваши документы.",

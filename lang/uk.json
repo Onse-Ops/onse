@@ -2058,6 +2058,7 @@
     "Terms": "Умови",
     "Text": "Текст",
     "Text (HTML)": "Текст (HTML)",
+    "Text for some cases only: {{#if engagement.title = \"CTO\", \"QA\"}} … {{#elseif engagement.title = \"HR\"}} … {{#else}} … {{/if}}. The first match is kept.": "Текст лише для деяких випадків: {{#if engagement.title = \"CTO\", \"QA\"}} … {{#elseif engagement.title = \"HR\"}} … {{#else}} … {{/if}}. Залишається перший збіг.",
     "Thank you — your signature is recorded.": "Дякуємо — ваш підпис записано.",
     "Thank you! Your profile is saved.": "Дякуємо! Профіль збережено.",
     "Thank you. The people team will check your documents.": "Дякуємо. Команда персоналу перевірить ваші документи.",
