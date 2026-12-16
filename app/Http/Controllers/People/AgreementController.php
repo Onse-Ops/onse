@@ -82,7 +82,7 @@ class AgreementController extends Controller
 
         return Inertia::render('people/agreements/form', [
             'agreement' => null,
-            'person' => $person ? ['id' => $person->id, 'name' => $person->displayName(), 'email' => $person->email] : null,
+            'person' => $person ? ['id' => $person->id, 'name' => $person->displayName(), 'legalName' => $person->legal_name, 'email' => $person->email] : null,
             ...$this->formOptions($user, $person),
         ]);
     }
@@ -97,8 +97,9 @@ class AgreementController extends Controller
 
         $agreement = DB::transaction(function () use ($data, $request, $documents, $user, $person) {
             $agreement = Agreement::query()->create([...$this->attributes($data), 'created_by' => $user->id]);
-            $this->applyDocument($agreement, $data, $request, $documents);
+            // Signers first: the template may name the company signatory.
             $this->syncSigners($agreement, $data['signers'] ?? [], $person);
+            $this->applyDocument($agreement, $data, $request, $documents);
 
             return $agreement;
         });
@@ -197,7 +198,7 @@ class AgreementController extends Controller
                 'hasUpload' => ! $agreement->isGenerated() && $agreement->document_path !== null,
                 'signers' => $agreement->signers->map(fn (AgreementSigner $s) => ['role' => $s->role, 'person_id' => $s->person_id, 'name' => $s->name, 'email' => $s->email])->values(),
             ],
-            'person' => ['id' => $agreement->person->id, 'name' => $agreement->person->displayName(), 'email' => $agreement->person->email],
+            'person' => ['id' => $agreement->person->id, 'name' => $agreement->person->displayName(), 'legalName' => $agreement->person->legal_name, 'email' => $agreement->person->email],
             ...$this->formOptions($user, $agreement->person, $agreement->entity_id),
         ]);
     }
@@ -224,8 +225,8 @@ class AgreementController extends Controller
 
         DB::transaction(function () use ($agreement, $data, $request, $documents) {
             $agreement->update($this->attributes($data));
-            $this->applyDocument($agreement, $data, $request, $documents);
             $this->syncSigners($agreement, $data['signers'] ?? [], $agreement->person);
+            $this->applyDocument($agreement, $data, $request, $documents);
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Agreement saved.')]);
@@ -478,7 +479,8 @@ class AgreementController extends Controller
         // …or an active user allowed to sign for the company.
         $user = User::query()->humans()->where('email', mb_strtolower((string) $signer['email']))->where('is_active', true)->first();
         if ($user !== null && $user->can(Permission::AgreementsSignAsCompany->value, $entityId)) {
-            return ['role' => 'company', 'person_id' => $user->person?->id, 'name' => $user->name, 'email' => $user->email];
+            // Contracts carry legal names.
+            return ['role' => 'company', 'person_id' => $user->person?->id, 'name' => $user->person->legal_name ?? $user->name, 'email' => $user->email];
         }
 
         throw ValidationException::withMessages(["signers.$i.email" => __('This person cannot sign for the company.')]);
@@ -567,10 +569,39 @@ class AgreementController extends Controller
                         ? $e->compensations->map(fn (Compensation $c) => ['id' => $c->id, 'label' => (string) BigDecimal::of($c->amount)->strippedOfTrailingZeros().' '.$c->currency_code.' '.$c->period->label().' · '.$c->effective_from->toDateString()])->values()
                         : [],
                 ])->values() : [],
-            // Who may sign for each entity: active officers with signing rights.
-            'signatories' => EntityOfficer::query()->activeOn()->where('can_sign', true)->whereIn('entity_id', $entities->pluck('id'))->with('person:id,legal_name,email')->get()
-                ->filter(fn (EntityOfficer $o) => filled($o->person->email))
-                ->map(fn (EntityOfficer $o) => ['entityId' => $o->entity_id, 'personId' => $o->person_id, 'name' => $o->person->legal_name, 'email' => $o->person->email])->values(),
+            'signatories' => $this->signatories(array_values($entities->map(fn (Entity $e) => $e->id)->all())),
         ];
+    }
+
+    /**
+     * Who may sign for each entity, as resolveSigner accepts them: active
+     * officers with signing rights (and an email), then active users allowed
+     * to sign for the company.
+     *
+     * @param  list<int>  $entityIds
+     * @return list<array{entityId: int, personId: int|null, name: string, email: string, title: string|null}>
+     */
+    private function signatories(array $entityIds): array
+    {
+        $list = [];
+        $officers = EntityOfficer::query()->activeOn()->where('can_sign', true)->whereIn('entity_id', $entityIds)->with('person:id,legal_name,email')->get();
+        foreach ($officers as $o) {
+            if (filled($o->person->email)) {
+                $email = mb_strtolower((string) $o->person->email);
+                $list["{$o->entity_id}|{$email}"] ??= ['entityId' => $o->entity_id, 'personId' => $o->person_id, 'name' => $o->person->legal_name, 'email' => $email, 'title' => filled($o->title) ? $o->title : $o->role->label()];
+            }
+        }
+
+        $users = User::query()->humans()->where('is_active', true)->with('person:id,user_id,legal_name')->orderBy('name')->get();
+        foreach ($entityIds as $entityId) {
+            foreach ($users as $u) {
+                $key = "{$entityId}|{$u->email}";
+                if (! isset($list[$key]) && $u->can(Permission::AgreementsSignAsCompany->value, $entityId)) {
+                    $list[$key] = ['entityId' => $entityId, 'personId' => $u->person?->id, 'name' => $u->person->legal_name ?? $u->name, 'email' => $u->email, 'title' => null];
+                }
+            }
+        }
+
+        return array_values($list);
     }
 }

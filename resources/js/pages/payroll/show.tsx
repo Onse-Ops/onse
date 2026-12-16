@@ -75,6 +75,7 @@ type Line = {
         id: number;
         name: string;
         cryptoAddress: string | null;
+        cryptoNetwork: string | null;
         iban: string | null;
     };
     engagement: string | null;

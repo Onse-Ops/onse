@@ -22,7 +22,12 @@ export type PlanAccount = {
 
 export type PlanLine = {
     id: number;
-    person: { name: string; cryptoAddress: string | null; iban: string | null };
+    person: {
+        name: string;
+        cryptoAddress: string | null;
+        cryptoNetwork: string | null;
+        iban: string | null;
+    };
     currency: string;
     remaining: string;
     skipped: boolean;
@@ -160,10 +165,19 @@ export function PayoutPlan({
                                     ? quote(quotes, l.currency, a.currency)
                                     : null;
                                 const amount = toSend(l);
-                                const destination =
-                                    l.payoutMethod === 'crypto'
-                                        ? l.person.cryptoAddress
-                                        : l.person.iban;
+                                // Where to send follows the account paying: a
+                                // wallet gets their address, a bank account their IBAN.
+                                const crypto = a
+                                    ? a.crypto
+                                    : l.payoutMethod === 'crypto';
+                                const destination = crypto
+                                    ? l.person.cryptoAddress
+                                    : l.person.iban;
+                                const otherNetwork =
+                                    crypto &&
+                                    !!a?.network &&
+                                    !!l.person.cryptoNetwork &&
+                                    a.network !== l.person.cryptoNetwork;
 
                                 return (
                                     <tr key={l.id} className="border-t">
@@ -178,7 +192,13 @@ export function PayoutPlan({
                                             )}
                                         </td>
                                         <td className="py-2 pr-3 font-mono text-xs whitespace-nowrap">
-                                            {destination ? (
+                                            {destination && otherNetwork ? (
+                                                <span className="font-sans text-destructive">
+                                                    {t(
+                                                        'Their wallet is on another network',
+                                                    )}
+                                                </span>
+                                            ) : destination ? (
                                                 <span
                                                     className="inline-flex items-center gap-1"
                                                     title={destination}
