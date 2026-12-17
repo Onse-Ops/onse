@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Notifications\AgreementUpdated;
 use App\Notifications\SignatureCode;
 use App\Notifications\SignatureRequested;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -87,6 +88,73 @@ final class Signing
         });
     }
 
+    /**
+     * An agreement signed before it reached Onse (paper, another tool): the
+     * uploaded copy is recorded as signed on that date. The company side is
+     * recorded, never shown as an e-signature; the person may be asked to
+     * confirm through the usual link and code that this is what they signed.
+     */
+    public function record(Agreement $agreement, User $user, CarbonImmutable $signedOn, bool $askPerson): Agreement
+    {
+        return DB::transaction(function () use ($agreement, $user, $signedOn, $askPerson) {
+            $agreement = $this->lockAgreement($agreement->id);
+
+            if ($agreement->status !== AgreementStatus::Draft) {
+                throw new LedgerException(__('Only drafts can be recorded as signed.'), 'agreement');
+            }
+            if ($agreement->isGenerated() || $agreement->document_path === null) {
+                throw new LedgerException(__('Upload the signed PDF first.'), 'document');
+            }
+            if ($signedOn->isAfter(today())) {
+                throw new LedgerException(__('The signing date cannot be in the future.'), 'signed_on');
+            }
+            $signers = $agreement->signers()->get();
+            if ($signers->isEmpty()) {
+                throw new LedgerException(__('Add at least one signer.'), 'signers');
+            }
+            if ($askPerson && ! $signers->contains('role', 'employee')) {
+                throw new LedgerException(__('Add the person as a signer to ask them to confirm.'), 'signers');
+            }
+
+            $agreement->forceFill([
+                'signed_on' => $signedOn,
+                'recorded_by' => $user->id,
+                'sent_at' => now(),
+                // In force from the signing date unless the contract says otherwise.
+                'effective_date' => $agreement->effective_date ?? $signedOn,
+            ])->save();
+            $this->event($agreement, null, 'recorded', null, ['by' => $user->id, 'signed_on' => $signedOn->toDateString()]);
+
+            foreach ($signers as $signer) {
+                if ($askPerson && $signer->role === 'employee') {
+                    continue;
+                }
+                $signer->forceFill([
+                    'status' => 'signed',
+                    'signed_at' => $signedOn->startOfDay(),
+                    'signature_type' => 'outside',
+                    'typed_name' => $signer->name,
+                ])->save();
+                $this->event($agreement, $signer, 'signed_outside', null, ['by' => $user->id, 'signed_on' => $signedOn->toDateString()]);
+            }
+
+            activity('people')->causedBy($user)->performedOn($agreement)->event('agreement_recorded')
+                ->withProperties(['signed_on' => $signedOn->toDateString(), 'confirmation' => $askPerson])->log('agreement_recorded');
+
+            if (! $askPerson) {
+                // Nobody is asked anything: no mails about it either.
+                return $this->complete($agreement, notify: false);
+            }
+
+            $agreement->forceFill(['status' => AgreementStatus::Sent])->save();
+            foreach ($signers->where('role', 'employee') as $signer) {
+                $this->invite($agreement, $signer);
+            }
+
+            return $agreement;
+        });
+    }
+
     /** Find the signer behind a link token. */
     public function signerForToken(string $token): ?AgreementSigner
     {
@@ -126,7 +194,7 @@ final class Signing
     }
 
     /**
-     * @param  array{code?: string|null, type: string, image?: string|null, typed_name?: string|null}  $input
+     * @param  array{code?: string|null, type: string, image?: string|null, typed_name?: string|null}  $input  type drawn|typed, or confirm for a recorded agreement
      */
     public function sign(AgreementSigner $signer, array $input, Request $request, ?User $sessionUser = null): Agreement
     {
@@ -160,6 +228,11 @@ final class Signing
                 return new LedgerException(__('That code is not right.'), 'code');
             }
 
+            // A recorded agreement is confirmed, not signed again (and the other way round).
+            if (($input['type'] === 'confirm') !== $agreement->isRecorded()) {
+                return new LedgerException(__('This signing link is no longer active.'), 'agreement');
+            }
+
             // The file must still be exactly what was sent.
             $hash = $this->documents->currentHash($agreement);
             if ($hash === null || ! hash_equals((string) $agreement->document_sha256, $hash)) {
@@ -181,7 +254,7 @@ final class Signing
                 'token_hash' => null, // the link is spent
                 'portal_token_hash' => null,
             ])->save();
-            $this->event($agreement, $signer, 'signed', $request, ['type' => $input['type'], 'auth' => $bySession ? 'session' : 'email_code', 'user_id' => $sessionUserId]);
+            $this->event($agreement, $signer, $input['type'] === 'confirm' ? 'confirmed' : 'signed', $request, ['type' => $input['type'], 'auth' => $bySession ? 'session' : 'email_code', 'user_id' => $sessionUserId]);
 
             $remaining = $agreement->signers()->where('status', '!=', 'signed')->get();
 
@@ -263,14 +336,18 @@ final class Signing
         });
     }
 
-    private function complete(Agreement $agreement): Agreement
+    private function complete(Agreement $agreement, bool $notify = true): Agreement
     {
         $agreement->forceFill(['status' => AgreementStatus::Signed, 'completed_at' => now()])->save();
         $this->event($agreement, null, 'completed', null);
         $this->documents->generateSigned($agreement->fresh());
+        if (! $notify) {
+            return $agreement->fresh();
+        }
 
         $url = route('people.agreements.show', $agreement);
-        $signers = $agreement->signers()->get();
+        // Signers recorded from a paper copy took no part here: no mail for them.
+        $signers = $agreement->signers()->get()->where('signature_type', '!=', 'outside');
         $creator = $agreement->creator;
         DB::afterCommit(function () use ($agreement, $signers, $creator, $url) {
             foreach ($signers as $signer) {
@@ -349,7 +426,7 @@ final class Signing
 
         // The signature trail stays in signature_events; the activity log
         // gets the milestones, attributed to the signer.
-        if (in_array($event, ['signed', 'declined', 'completed', 'reminded', 'tamper_detected'], true)) {
+        if (in_array($event, ['signed', 'confirmed', 'declined', 'completed', 'reminded', 'tamper_detected'], true)) {
             Audit::log('agreement_'.$event, $agreement, array_filter([
                 'signer' => $signer?->name,
                 'person_ids' => $signer?->person_id ? [$signer->person_id] : null,

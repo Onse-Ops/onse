@@ -4,10 +4,19 @@
         {{ $agreement->title }}<br>
         Agreement #{{ $agreement->id }} · {{ $agreement->entity->legal_name ?? $agreement->entity->name }}
     </p>
-    <p class="muted">
-        Simple electronic signatures (eIDAS Art. 3(10)). Each signer opened the document through a personal link,
-        confirmed a one-time code sent to their email address and consented to sign electronically.
-    </p>
+    @if ($agreement->signed_on)
+        <p class="muted">
+            Signed outside Onse on {{ $agreement->signed_on->toDateString() }}. The signed document was uploaded
+            and recorded by {{ $agreement->recorder?->name ?? 'a user' }} on {{ $agreement->sent_at?->toDateString() }};
+            it is identified by the fingerprint below. Signers marked "confirmed" opened it through a personal link,
+            entered a one-time code sent to their email address and confirmed it is the agreement they signed.
+        </p>
+    @else
+        <p class="muted">
+            Simple electronic signatures (eIDAS Art. 3(10)). Each signer opened the document through a personal link,
+            confirmed a one-time code sent to their email address and consented to sign electronically.
+        </p>
+    @endif
     <p>Document fingerprint (SHA-256):<br><span class="hash">{{ $agreement->document_sha256 }}</span></p>
 
     <table>
@@ -16,7 +25,13 @@
             <tr>
                 <td>{{ $signer->name }} ({{ $signer->role }})</td>
                 <td>{{ $signer->email }}</td>
-                <td>{{ $signer->signed_at?->toIso8601String() }}</td>
+                <td>
+                    @if ($signer->signature_type === 'outside')
+                        {{ $signer->signed_at?->toDateString() }} (outside Onse)
+                    @else
+                        {{ $signer->signed_at?->toIso8601String() }}{{ $signer->signature_type === 'confirm' ? ' (confirmed)' : '' }}
+                    @endif
+                </td>
                 <td>{{ $signer->ip }}</td>
             </tr>
         @endforeach

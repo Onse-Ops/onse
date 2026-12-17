@@ -37,6 +37,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property CarbonImmutable|null $sent_at
  * @property CarbonImmutable|null $completed_at
  * @property CarbonImmutable|null $expiry_reminded_at
+ * @property CarbonImmutable|null $signed_on signed outside Onse on this date (recorded from an uploaded copy)
+ * @property int|null $recorded_by
  * @property array<string, string>|null $fields values for the template's {{fill.*}} fields
  */
 class Agreement extends Model
@@ -71,6 +73,7 @@ class Agreement extends Model
             'sequential' => 'boolean',
             'sent_at' => 'datetime',
             'completed_at' => 'datetime',
+            'signed_on' => 'date',
             'expiry_reminded_at' => 'datetime',
             'fields' => 'array',
             'filled_sensitive' => 'encrypted:array',
@@ -117,6 +120,18 @@ class Agreement extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function recorder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recorded_by');
+    }
+
+    /** Signed outside Onse and recorded from an uploaded copy. */
+    public function isRecorded(): bool
+    {
+        return $this->signed_on !== null;
     }
 
     public function isGenerated(): bool

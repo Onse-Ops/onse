@@ -23,6 +23,7 @@ use App\People\PeopleAccess;
 use App\People\Signing;
 use App\Support\CurrentEntity;
 use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -59,7 +60,7 @@ class AgreementController extends Controller
                     'person' => ['id' => $a->person_id, 'name' => $a->person->displayName()],
                     'entity' => $a->entity->code,
                     'status' => $a->status->value,
-                    'statusLabel' => $a->status->label(),
+                    'statusLabel' => self::statusLabel($a),
                     'signed' => $a->signers->where('status', 'signed')->count(),
                     'signers' => $a->signers->count(),
                     'expiryDate' => $a->expiry_date?->toDateString(),
@@ -117,7 +118,7 @@ class AgreementController extends Controller
         $canManage = $user->can(Permission::AgreementsManage->value, $agreement->entity_id);
         abort_unless($canManage || $this->isOwnSentAgreement($user, $agreement), 403);
 
-        $agreement->load(['person', 'entity', 'engagement', 'signers', 'events.signer', 'creator:id,name']);
+        $agreement->load(['person', 'entity', 'engagement', 'signers', 'events.signer', 'creator:id,name', 'recorder:id,name']);
 
         return Inertia::render('people/agreements/show', [
             'agreement' => [
@@ -126,9 +127,11 @@ class AgreementController extends Controller
                 'type' => $agreement->type->value,
                 'typeLabel' => $agreement->type->label(),
                 'status' => $agreement->status->value,
-                'statusLabel' => $agreement->status->label(),
+                'statusLabel' => self::statusLabel($agreement),
                 'person' => ['id' => $agreement->person->id, 'name' => $agreement->person->displayName()],
                 'entity' => ['id' => $agreement->entity->id, 'code' => $agreement->entity->code, 'name' => $agreement->entity->name],
+                'signedOn' => $agreement->signed_on?->toDateString(),
+                'recordedBy' => $agreement->recorder?->name,
                 'engagement' => $agreement->engagement?->title,
                 'effectiveDate' => $agreement->effective_date?->toDateString(),
                 'expiryDate' => $agreement->expiry_date?->toDateString(),
@@ -152,6 +155,7 @@ class AgreementController extends Controller
                     'status' => $s->status,
                     'viewedAt' => $s->viewed_at?->toIso8601String(),
                     'signedAt' => $s->signed_at?->toIso8601String(),
+                    'signatureType' => $s->signature_type,
                     'declinedReason' => $s->declined_reason,
                 ])->values(),
                 'events' => $canManage ? $agreement->events->map(fn (SignatureEvent $e) => [
@@ -249,6 +253,28 @@ class AgreementController extends Controller
         return back();
     }
 
+    /** Record a draft whose uploaded PDF was already signed outside Onse. */
+    public function record(Request $request, Agreement $agreement, Signing $signing): RedirectResponse
+    {
+        $this->authorizeDraft($request->user(), $agreement);
+        $data = $request->validate([
+            'signed_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'ask_person' => ['required', 'boolean'],
+        ]);
+
+        try {
+            $agreement = $signing->record($agreement, $request->user(), CarbonImmutable::parse($data['signed_on']), (bool) $data['ask_person']);
+        } catch (LedgerException $e) {
+            throw $e->toValidation();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $agreement->status === AgreementStatus::Signed
+            ? __('Recorded as signed.')
+            : __('Recorded. :name is asked to confirm it.', ['name' => $agreement->person->displayName()])]);
+
+        return back();
+    }
+
     public function void(Request $request, Agreement $agreement, Signing $signing): RedirectResponse
     {
         Gate::authorize(Permission::AgreementsManage->value, $agreement->entity_id);
@@ -326,6 +352,12 @@ class AgreementController extends Controller
             'X-Frame-Options' => 'SAMEORIGIN',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /** A recorded agreement still open waits for the person's confirmation, not a signature. */
+    private static function statusLabel(Agreement $agreement): string
+    {
+        return $agreement->isRecorded() && $agreement->status->isOpen() ? __('Awaiting confirmation') : $agreement->status->label();
     }
 
     /** The person sees their agreements once sent (drafts are HR's work in progress). */
