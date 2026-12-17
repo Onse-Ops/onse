@@ -42,6 +42,7 @@ class SigningController extends Controller
                 'entity' => $agreement->entity->legal_name ?? $agreement->entity->name,
                 'status' => $agreement->status->value,
                 'documentSha256' => $agreement->document_sha256,
+                'signedOn' => $agreement->signed_on?->toDateString(),
             ],
             'codeSent' => $signer->otp_expires_at?->isFuture() ?? false,
             // Signed in as this signer: no emailed code needed.
@@ -87,7 +88,8 @@ class SigningController extends Controller
         $sessionUser = $request->user() instanceof User && Signing::isSigner($request->user(), $signer) ? $request->user() : null;
         $data = $request->validate([
             'code' => [$sessionUser ? 'nullable' : 'required', 'digits:6'],
-            'type' => ['required', Rule::in(['drawn', 'typed'])],
+            // A recorded agreement is confirmed; anything else is signed.
+            'type' => ['required', Rule::in($signer->agreement->isRecorded() ? ['confirm'] : ['drawn', 'typed'])],
             // A small PNG data URL from the signature pad.
             'image' => ['nullable', 'required_if:type,drawn', 'string', 'max:300000', 'regex:/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/'],
             'typed_name' => ['nullable', 'required_if:type,typed', 'string', 'max:255'],
@@ -100,7 +102,9 @@ class SigningController extends Controller
             throw $e->toValidation();
         }
 
-        return $this->done($signer->fresh() ?? $signer, __('Thank you — your signature is recorded.'));
+        return $this->done($signer->fresh() ?? $signer, $signer->agreement->isRecorded()
+            ? __('Thank you — your confirmation is recorded.')
+            : __('Thank you — your signature is recorded.'));
     }
 
     public function decline(Request $request, string $token, Signing $signing): RedirectResponse
@@ -114,7 +118,9 @@ class SigningController extends Controller
             throw $e->toValidation();
         }
 
-        return $this->done($signer->fresh() ?? $signer, __('You declined to sign. The sender has been told.'));
+        return $this->done($signer->fresh() ?? $signer, $signer->agreement->isRecorded()
+            ? __('You said this is not the agreement you signed. The sender has been told.')
+            : __('You declined to sign. The sender has been told.'));
     }
 
     /**
@@ -137,7 +143,7 @@ class SigningController extends Controller
 
         return to_route('sign.finished')->with('signing_done', [
             'signer' => ['name' => $signer->name, 'email' => $this->maskEmail($signer->email), 'status' => $signer->status, 'role' => $signer->role],
-            'agreement' => ['title' => $agreement->title, 'entity' => $agreement->entity->legal_name ?? $agreement->entity->name, 'status' => $agreement->status->value, 'documentSha256' => $agreement->document_sha256],
+            'agreement' => ['title' => $agreement->title, 'entity' => $agreement->entity->legal_name ?? $agreement->entity->name, 'status' => $agreement->status->value, 'documentSha256' => $agreement->document_sha256, 'signedOn' => $agreement->signed_on?->toDateString()],
             'status' => $message,
         ]);
     }

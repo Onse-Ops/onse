@@ -454,6 +454,13 @@ export default function AgreementForm({
                             />
                         )}
                         {form.data.source === 'upload' && (
+                            <p className="text-sm text-muted-foreground">
+                                {t(
+                                    'Already signed on paper or elsewhere? Upload the signed PDF, save, then choose “Already signed” on the agreement.',
+                                )}
+                            </p>
+                        )}
+                        {form.data.source === 'upload' && (
                             <Input
                                 type="file"
                                 accept="application/pdf"

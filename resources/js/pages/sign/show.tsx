@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useTrans } from '@/hooks/use-trans';
+import { formatDate } from '@/lib/intl';
 import sign from '@/routes/sign';
 
 type Props = {
@@ -29,6 +30,7 @@ type Props = {
         entity: string;
         status: string;
         documentSha256: string | null;
+        signedOn: string | null;
     };
     codeSent: boolean;
     signedIn: boolean;
@@ -44,12 +46,16 @@ export default function SignPage({
     signedIn,
     status,
 }: Props) {
-    const { t } = useTrans();
+    const { t, locale } = useTrans();
+    // Signed earlier on paper: the person confirms the uploaded copy.
+    const signedOn = agreement.signedOn
+        ? formatDate(agreement.signedOn, locale)
+        : null;
     const page = usePage().props as { errors: Record<string, string> };
     const [declining, setDeclining] = useState(false);
     const form = useForm({
         code: '',
-        type: 'drawn' as 'drawn' | 'typed',
+        type: (signedOn ? 'confirm' : 'drawn') as 'drawn' | 'typed' | 'confirm',
         image: null as string | null,
         typed_name: signer.name,
         consent: false,
@@ -64,7 +70,13 @@ export default function SignPage({
 
     return (
         <>
-            <Head title={t('Sign: :title', { title: agreement.title })} />
+            <Head
+                title={
+                    signedOn
+                        ? t('Confirm: :title', { title: agreement.title })
+                        : t('Sign: :title', { title: agreement.title })
+                }
+            />
             <div className="mx-auto flex min-h-svh max-w-3xl flex-col gap-6 p-4 sm:p-8">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <AppLogoIcon className="size-6 fill-current" />
@@ -100,15 +112,23 @@ export default function SignPage({
                         <CardContent className="flex items-center gap-3 pt-6">
                             <CheckCircle2 className="size-6 text-muted-foreground" />
                             <p className="text-sm">
-                                {signer.status === 'signed'
-                                    ? t(
-                                          'You have signed this document. A copy is emailed when everyone has signed.',
-                                      )
-                                    : signer.status === 'declined'
-                                      ? t('You declined to sign this document.')
-                                      : t(
-                                            'This signing link is no longer active.',
-                                        )}
+                                {signer.status === 'signed' && signedOn
+                                    ? t('You have confirmed this agreement.')
+                                    : signer.status === 'signed'
+                                      ? t(
+                                            'You have signed this document. A copy is emailed when everyone has signed.',
+                                        )
+                                      : signer.status === 'declined' && signedOn
+                                        ? t(
+                                              'You said this is not the agreement you signed.',
+                                          )
+                                        : signer.status === 'declined'
+                                          ? t(
+                                                'You declined to sign this document.',
+                                            )
+                                          : t(
+                                                'This signing link is no longer active.',
+                                            )}
                             </p>
                         </CardContent>
                     </Card>
@@ -119,6 +139,17 @@ export default function SignPage({
                                 <CardTitle>
                                     {t('1. Read the document')}
                                 </CardTitle>
+                                {signedOn && (
+                                    <CardDescription>
+                                        {t(
+                                            'This is the copy of the agreement you signed on :date, as uploaded by :entity. Check that it is the same agreement.',
+                                            {
+                                                date: signedOn,
+                                                entity: agreement.entity,
+                                            },
+                                        )}
+                                    </CardDescription>
+                                )}
                             </CardHeader>
                             <CardContent className="space-y-3">
                                 <iframe
@@ -182,7 +213,13 @@ export default function SignPage({
                             <Card>
                                 <CardHeader>
                                     <CardTitle>
-                                        {signedIn ? t('2. Sign') : t('3. Sign')}
+                                        {signedOn
+                                            ? signedIn
+                                                ? t('2. Confirm')
+                                                : t('3. Confirm')
+                                            : signedIn
+                                              ? t('2. Sign')
+                                              : t('3. Sign')}
                                     </CardTitle>
                                     {signedIn && (
                                         <CardDescription>
@@ -218,49 +255,59 @@ export default function SignPage({
                                             <InputError message={errors.code} />
                                         </div>
                                     )}
-                                    <ToggleGroup
-                                        type="single"
-                                        variant="outline"
-                                        value={form.data.type}
-                                        onValueChange={(v) =>
-                                            v &&
-                                            form.setData(
-                                                'type',
-                                                v as 'drawn' | 'typed',
-                                            )
-                                        }
-                                    >
-                                        <ToggleGroupItem value="drawn">
-                                            {t('Draw')}
-                                        </ToggleGroupItem>
-                                        <ToggleGroupItem value="typed">
-                                            {t('Type')}
-                                        </ToggleGroupItem>
-                                    </ToggleGroup>
-                                    {form.data.type === 'drawn' ? (
-                                        <SignaturePad
-                                            onChange={(png) =>
-                                                form.setData('image', png)
-                                            }
-                                        />
-                                    ) : (
-                                        <Input
-                                            aria-label={t('Your full name')}
-                                            value={form.data.typed_name}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'typed_name',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            className="font-serif text-xl italic"
-                                        />
+                                    {!signedOn && (
+                                        <>
+                                            <ToggleGroup
+                                                type="single"
+                                                variant="outline"
+                                                value={form.data.type}
+                                                onValueChange={(v) =>
+                                                    v &&
+                                                    form.setData(
+                                                        'type',
+                                                        v as 'drawn' | 'typed',
+                                                    )
+                                                }
+                                            >
+                                                <ToggleGroupItem value="drawn">
+                                                    {t('Draw')}
+                                                </ToggleGroupItem>
+                                                <ToggleGroupItem value="typed">
+                                                    {t('Type')}
+                                                </ToggleGroupItem>
+                                            </ToggleGroup>
+                                            {form.data.type === 'drawn' ? (
+                                                <SignaturePad
+                                                    onChange={(png) =>
+                                                        form.setData(
+                                                            'image',
+                                                            png,
+                                                        )
+                                                    }
+                                                />
+                                            ) : (
+                                                <Input
+                                                    aria-label={t(
+                                                        'Your full name',
+                                                    )}
+                                                    value={form.data.typed_name}
+                                                    onChange={(e) =>
+                                                        form.setData(
+                                                            'typed_name',
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    className="font-serif text-xl italic"
+                                                />
+                                            )}
+                                            <InputError
+                                                message={
+                                                    errors.image ??
+                                                    errors.typed_name
+                                                }
+                                            />
+                                        </>
                                     )}
-                                    <InputError
-                                        message={
-                                            errors.image ?? errors.typed_name
-                                        }
-                                    />
                                     <label className="flex items-start gap-2 text-sm">
                                         <Checkbox
                                             checked={form.data.consent}
@@ -273,9 +320,14 @@ export default function SignPage({
                                             className="mt-0.5"
                                         />
                                         <span>
-                                            {t(
-                                                'I have read the document and agree to sign it electronically. My electronic signature has the same effect as my handwritten one.',
-                                            )}
+                                            {signedOn
+                                                ? t(
+                                                      'I confirm this is the agreement I signed on :date.',
+                                                      { date: signedOn },
+                                                  )
+                                                : t(
+                                                      'I have read the document and agree to sign it electronically. My electronic signature has the same effect as my handwritten one.',
+                                                  )}
                                         </span>
                                     </label>
                                     <InputError message={errors.consent} />
@@ -290,7 +342,9 @@ export default function SignPage({
                                                 !form.data.consent
                                             }
                                         >
-                                            {t('Sign')}
+                                            {signedOn
+                                                ? t('Confirm')
+                                                : t('Sign')}
                                         </Button>
                                         <Button
                                             type="button"
@@ -299,7 +353,9 @@ export default function SignPage({
                                                 setDeclining((v) => !v)
                                             }
                                         >
-                                            {t('Decline')}
+                                            {signedOn
+                                                ? t('This is not my agreement')
+                                                : t('Decline')}
                                         </Button>
                                     </div>
                                 </CardContent>
@@ -317,7 +373,9 @@ export default function SignPage({
                                 className="grid gap-2"
                             >
                                 <Label htmlFor="reason">
-                                    {t('Why are you declining?')}
+                                    {signedOn
+                                        ? t('What is different?')
+                                        : t('Why are you declining?')}
                                 </Label>
                                 <Input
                                     id="reason"
@@ -336,7 +394,9 @@ export default function SignPage({
                                         variant="destructive"
                                         disabled={decline.processing}
                                     >
-                                        {t('Decline to sign')}
+                                        {signedOn
+                                            ? t('Tell the sender')
+                                            : t('Decline to sign')}
                                     </Button>
                                 </div>
                             </form>
