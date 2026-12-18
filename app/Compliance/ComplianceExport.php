@@ -24,8 +24,35 @@ final class ComplianceExport
 {
     use Localizable;
 
-    /** Decrypted contents are held in memory while the ZIP is written. */
-    public const MAX_BYTES = 150 * 1024 * 1024;
+    /** Largest pack served at once (sum of the files, before compression). */
+    public const MAX_BYTES = 500 * 1024 * 1024;
+
+    /** Leftovers older than this are removed by sweep() (hourly). */
+    public const MAX_AGE_SECONDS = 3600;
+
+    /** Private working folder (not the system temp, not the documents disk). */
+    public static function directory(): string
+    {
+        $dir = storage_path('app/compliance-exports');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0700, true);
+        }
+
+        return $dir;
+    }
+
+    /** Removes packs and parts a crashed or aborted request left behind. */
+    public static function sweep(): int
+    {
+        $removed = 0;
+        foreach (glob(self::directory().'/*') ?: [] as $file) {
+            if (is_file($file) && filemtime($file) < time() - self::MAX_AGE_SECONDS && @unlink($file)) {
+                $removed++;
+            }
+        }
+
+        return $removed;
+    }
 
     public function __construct(private ComplianceReport $report, private PersonDocuments $documents) {}
 
@@ -50,7 +77,7 @@ final class ComplianceExport
             throw ValidationException::withMessages(['password' => __('The pack is too large to download at once.')]);
         }
 
-        $path = tempnam(sys_get_temp_dir(), 'onse-kyc-');
+        $path = tempnam(self::directory(), 'pack-');
         if ($path === false) {
             throw new RuntimeException('No temporary file');
         }
@@ -61,8 +88,16 @@ final class ComplianceExport
         if ($password !== null) {
             $zip->setPassword($password);
         }
-        $add = function (string $name, string $contents) use ($zip, $password) {
-            $zip->addFromString($name, $contents);
+        // Each decrypted file goes to its own private temp file (the ZIP reads
+        // them on close), so memory holds one document at a time.
+        $parts = [];
+        $add = function (string $name, string $contents) use ($zip, $password, &$parts) {
+            $part = tempnam(self::directory(), 'part-');
+            if ($part === false || file_put_contents($part, $contents) === false) {
+                throw new RuntimeException('Cannot write a temporary file');
+            }
+            $parts[] = $part;
+            $zip->addFile($part, $name);
             if ($password !== null && ! $zip->setEncryptionName($name, ZipArchive::EM_AES_256)) {
                 throw new RuntimeException('AES-256 ZIP encryption is not available');
             }
@@ -99,14 +134,27 @@ final class ComplianceExport
             @unlink($path);
 
             throw $e;
+        } finally {
+            foreach ($parts as $part) {
+                @unlink($part);
+            }
         }
 
+        // One line for the record; each person concerned gets their own line
+        // naming only their files, so nobody reads who else is in the pack.
         Audit::log('compliance_exported', $entity, [
             'entity_id' => $entity->id,
-            'person_ids' => array_values(array_unique($docs->whereIn('id', $exported)->pluck('person_id')->map(fn ($v) => (int) $v)->all())),
-            'document_ids' => $exported,
+            'documents' => count($exported),
             'encrypted' => $password !== null,
         ], $user, 'compliance');
+        foreach ($docs->whereIn('id', $exported)->groupBy('person_id') as $personId => $theirs) {
+            Audit::log('compliance_exported', $entity, [
+                'entity_id' => $entity->id,
+                'person_ids' => [(int) $personId],
+                'document_ids' => $theirs->pluck('id')->map(fn ($v) => (int) $v)->values()->all(),
+                'encrypted' => $password !== null,
+            ], $user, 'compliance');
+        }
 
         return $path;
     }

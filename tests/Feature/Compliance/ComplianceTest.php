@@ -4,6 +4,7 @@ namespace Tests\Feature\Compliance;
 
 use App\Actions\Holding\DeleteEntity;
 use App\Audit\ActivityRecord;
+use App\Compliance\ComplianceExport;
 use App\Compliance\ComplianceSettings;
 use App\Compliance\Parties;
 use App\Enums\SystemRole;
@@ -17,6 +18,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Notifications\ComplianceDocumentsRequested;
 use App\Notifications\PersonDocumentExpiring;
+use App\People\ProfileCompleteness;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
@@ -138,6 +140,43 @@ class ComplianceTest extends TestCase
         $this->assertSame([$this->other->id], app(Parties::class)->entityIdsOf($this->dave->id));
     }
 
+    public function test_diamond_holdings_stay_linear_and_keep_a_few_example_chains(): void
+    {
+        // 18 layers of two companies, each holding half of both below: 2^18 paths.
+        $target = Entity::factory()->create();
+        $below = [$target];
+        for ($layer = 0; $layer < 18; $layer++) {
+            $above = [Entity::factory()->create(), Entity::factory()->create()];
+            foreach ($below as $company) {
+                foreach ($above as $holder) {
+                    $this->own($company, entity: $holder, percent: '50');
+                }
+            }
+            $below = $above;
+        }
+        foreach ($below as $top) {
+            $this->own($top, person: $this->dave, percent: '100');
+        }
+        app()->forgetScopedInstances();
+
+        $start = microtime(true);
+        $dave = collect(app(Parties::class)->of($target->id))->firstWhere('personId', $this->dave->id);
+        $this->assertLessThan(5, microtime(true) - $start);
+        $this->assertNotNull($dave);
+        $this->assertTrue($dave->isOwner);
+        $this->assertSame('100.00', $dave->sharePercent());
+        $this->assertCount(Parties::MAX_CHAINS, $dave->chains);
+    }
+
+    public function test_files_kept_for_a_company_never_feed_hr_flows(): void
+    {
+        $this->document($this->carol, 'passport', ['entity_id' => $this->opco->id, 'number' => 'SECRET123']);
+
+        $identity = collect(ProfileCompleteness::for($this->carol)['items'])->firstWhere('key', 'identity_document');
+        $this->assertFalse($identity['done']);
+        $this->assertSame(0, $this->carol->documents()->general()->count());
+    }
+
     public function test_hr_sees_identity_papers_but_never_money_documents_or_company_files(): void
     {
         $hr = $this->userWith(['people.view', 'people.manage'], $this->opco);
@@ -257,6 +296,12 @@ class ComplianceTest extends TestCase
             'type' => 'source_of_funds', 'entity_id' => $this->other->id, 'file' => UploadedFile::fake()->createWithContent('x.pdf', '%PDF x'),
         ])->assertForbidden();
 
+        // What compliance put on their file is not theirs to remove.
+        $byCompliance = $this->document($this->alice, 'bank_reference', ['entity_id' => $this->opco->id, 'uploaded_by_id' => $owner->id]);
+        $this->actingAs($alice)->delete(route('persons.documents.destroy', $byCompliance))->assertForbidden();
+        $this->actingAs($alice)->delete(route('persons.documents.destroy', $doc))->assertSessionHasNoErrors();
+        $doc = $this->document($this->alice, 'passport', ['uploaded_by_id' => $alice->id]);
+
         // An owner who is the person can't verify their own either.
         $this->alice->forceFill(['user_id' => $owner->id])->save();
         $this->actingAs($owner)->post(route('persons.documents.verify', $doc->fresh()))->assertForbidden();
@@ -309,10 +354,14 @@ class ComplianceTest extends TestCase
         $this->assertSame('%PDF passport of Carol Director', $zip->getFromName('01 Carol Director/passport-'.$passport->id.'.pdf'));
         $zip->close();
 
-        $log = ActivityRecord::query()->where('event', 'compliance_exported')->firstOrFail();
-        $this->assertSame('compliance', $log->area);
-        $this->assertSame([$passport->id], $log->properties['document_ids']);
-        $this->assertFalse($log->properties['encrypted']);
+        // A summary line, plus one per person naming only their own files.
+        $logs = ActivityRecord::query()->where('event', 'compliance_exported')->orderBy('id')->get();
+        $this->assertSame(['compliance', 'compliance'], $logs->pluck('area')->all());
+        $this->assertSame(1, $logs[0]->properties['documents']);
+        $this->assertArrayNotHasKey('document_ids', $logs[0]->properties->toArray());
+        $this->assertSame([$passport->id], $logs[1]->properties['document_ids']);
+        $this->assertFalse($logs[1]->properties['encrypted']);
+        $this->assertSame([], glob(storage_path('app/compliance-exports/part-*')) ?: [], 'decrypted parts are removed');
 
         // With a password every entry is AES-256 and unreadable without it.
         $response = $this->actingAs($viewer)->post(route('holding.entities.compliance.export', $this->opco), ['password' => 'correct horse battery'])->assertOk();
@@ -328,6 +377,20 @@ class ComplianceTest extends TestCase
         $this->actingAs($viewer)->postJson(route('holding.entities.compliance.export', $this->opco), ['password' => 'short'])->assertUnprocessable();
         $this->actingAs($this->userWith(['entities.view', 'compliance.view'], $this->other))
             ->post(route('holding.entities.compliance.export', $this->opco))->assertForbidden();
+    }
+
+    public function test_the_sweep_removes_only_stale_export_leftovers(): void
+    {
+        $dir = ComplianceExport::directory();
+        file_put_contents($old = $dir.'/pack-old', 'x');
+        touch($old, time() - ComplianceExport::MAX_AGE_SECONDS - 60);
+        file_put_contents($fresh = $dir.'/pack-fresh', 'x');
+
+        $this->assertSame(1, ComplianceExport::sweep());
+        $this->assertFileDoesNotExist($old);
+        $this->assertFileExists($fresh);
+        unlink($fresh);
+        $this->assertSame('700', substr(sprintf('%o', fileperms($dir)), -3));
     }
 
     public function test_reminders_go_to_the_person_and_compliance_managers_once(): void
@@ -366,9 +429,12 @@ class ComplianceTest extends TestCase
         ])->assertSessionHasErrors(['ubo_threshold', 'officer.1']);
     }
 
-    public function test_hr_gets_compliance_and_a_company_with_kept_files_cannot_be_deleted(): void
+    public function test_hr_needs_the_compliance_role_and_a_company_with_kept_files_cannot_be_deleted(): void
     {
-        $this->assertTrue(DB::table('role_permissions')->where('role_id', Role::findByName(SystemRole::Hr)->id)->where('permission', 'compliance.manage')->exists());
+        $hr = Role::findByName(SystemRole::Hr)->id;
+        $compliance = Role::findByName(SystemRole::Compliance)->id;
+        $this->assertFalse(DB::table('role_permissions')->where('role_id', $hr)->where('permission', 'like', 'compliance.%')->exists());
+        $this->assertTrue(DB::table('role_permissions')->where('role_id', $compliance)->where('permission', 'compliance.manage')->exists());
 
         $this->document($this->alice, 'source_of_funds', ['entity_id' => $this->other->id]);
         $this->assertNotNull(app(DeleteEntity::class)->blocker($this->other));

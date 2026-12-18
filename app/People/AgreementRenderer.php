@@ -456,7 +456,7 @@ final class AgreementRenderer
      */
     private static function idDocument(Person $person): ?string
     {
-        $doc = $person->documents()->get()
+        $doc = $person->documents()->general()->get()
             ->filter(fn (PersonDocument $d) => $d->type->provesIdentity() && ! $d->isExpired() && filled($d->number))
             ->sortBy(fn (PersonDocument $d) => [$d->type === PersonDocumentType::Passport ? 0 : 1, $d->verified_at === null ? 1 : 0])
             ->first();

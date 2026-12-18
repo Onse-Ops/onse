@@ -48,6 +48,9 @@ class ComplianceController extends Controller
         $password = isset($data['password']) && $data['password'] !== '' ? $data['password'] : null;
 
         $path = $export->build($user, $entity, $password);
+        // Gone after sending, also when the client disconnects or the worker
+        // dies mid-send (and the hourly sweep catches anything left).
+        register_shutdown_function(fn () => is_file($path) && @unlink($path));
         $name = 'compliance-'.Str::slug($entity->code ?: $entity->name).'-'.now()->toDateString().'.zip';
 
         return response()->download($path, $name, [

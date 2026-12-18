@@ -32,7 +32,7 @@ final class Onboarding
 
         $profile = ProfileCompleteness::for($person);
 
-        $ids = $person->documents()->get()->filter(fn (PersonDocument $d) => $d->type->provesIdentity() && ! $d->isExpired());
+        $ids = $person->documents()->general()->get()->filter(fn (PersonDocument $d) => $d->type->provesIdentity() && ! $d->isExpired());
         $identity = $ids->isEmpty() ? 'missing' : ($ids->contains(fn (PersonDocument $d) => $d->verified_at !== null) ? 'verified' : 'unverified');
 
         $payout = $person->payout_pending !== null ? 'pending' : (self::filled($person->payout_details) ? 'approved' : 'missing');

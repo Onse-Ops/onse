@@ -12,8 +12,10 @@ return new class extends Migration
      * - a person's document may concern one company (source of funds for an
      *   investment in it) and carry a short description;
      * - expiry reminders for person documents, re-armed with a new date;
-     * - document requests sent to a person from a company's Compliance tab;
-     * - the HR system role gets compliance.view/manage, as new installs do.
+     * - document requests sent to a person from a company's Compliance tab.
+     *
+     * Nobody gets compliance permissions here: the seeder adds the system
+     * role "compliance" (assign it, or grant the permissions to a role).
      */
     public function up(): void
     {
@@ -35,13 +37,6 @@ return new class extends Migration
             $table->timestamps();
             $table->index(['entity_id', 'person_id', 'created_at']);
         });
-
-        $hr = DB::table('roles')->where('name', 'hr')->where('is_system', true)->value('id');
-        if ($hr !== null) {
-            foreach (['compliance.view', 'compliance.manage'] as $permission) {
-                DB::table('role_permissions')->insertOrIgnore(['role_id' => $hr, 'permission' => $permission]);
-            }
-        }
     }
 
     public function down(): void

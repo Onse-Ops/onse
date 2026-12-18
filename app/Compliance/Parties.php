@@ -21,6 +21,15 @@ final class Parties
     /** Ownership chains are acyclic (SaveOwnership); this is only a backstop. */
     private const MAX_DEPTH = 25;
 
+    /** Example chains kept per person (for display); the share counts them all. */
+    public const MAX_CHAINS = 5;
+
+    /** @var array<string, array<int, array<int, array{share: BigRational, direct: BigRational, chains: list<list<int>>}>>> */
+    private array $shares = [];
+
+    /** @var array<string, array<int, list<int>>> */
+    private array $companiesOf = [];
+
     /** @var array<string, array<int, list<array{entity: int|null, person: int|null, units: int}>>> date => owned entity => holders */
     private array $holders = [];
 
@@ -51,17 +60,14 @@ final class Parties
             $party($officer->person_id)->officers[] = $officer;
         }
 
-        /** @var array<int, Party> $owners */
-        $owners = [];
-        $this->walk($day, $entityId, $entityId, BigRational::one(), [], $owners);
         $threshold = BigRational::of(ComplianceSettings::uboThreshold())->dividedBy(100);
-        foreach ($owners as $personId => $found) {
-            if ($found->share->isGreaterThanOrEqualTo($threshold)) {
+        foreach ($this->sharesOf($day, $entityId) as $personId => $found) {
+            if ($found['share']->isGreaterThanOrEqualTo($threshold)) {
                 $p = $party($personId);
                 $p->isOwner = true;
-                $p->share = $found->share;
-                $p->directShare = $found->directShare;
-                $p->chains = $found->chains;
+                $p->share = $found['share'];
+                $p->directShare = $found['direct'];
+                $p->chains = $found['chains'];
             }
         }
 
@@ -80,6 +86,9 @@ final class Parties
     {
         $date ??= CarbonImmutable::today();
         $day = $date->toDateString();
+        if (isset($this->companiesOf[$day][$personId])) {
+            return $this->companiesOf[$day][$personId];
+        }
 
         $ids = EntityOfficer::query()->activeOn($date)->where('person_id', $personId)->pluck('entity_id')->map(fn ($v) => (int) $v)->all();
 
@@ -120,7 +129,7 @@ final class Parties
             }
         }
 
-        return array_values(array_unique($ids));
+        return $this->companiesOf[$day][$personId] = array_values(array_unique($ids));
     }
 
     public function isParty(int $personId, int $entityId, ?CarbonImmutable $date = null): bool
@@ -135,28 +144,50 @@ final class Parties
     }
 
     /**
-     * @param  list<int>  $chain  companies from the holder's side down to $entityId (exclusive)
-     * @param  array<int, Party>  $owners
+     * Every person's effective share of a company, with a few example chains.
+     * Memoised per company (the graph is acyclic), so diamonds of holdings
+     * cost one pass per company, not one per path.
+     *
+     * @param  array<int, true>  $visiting  backstop against cycles
+     * @return array<int, array{share: BigRational, direct: BigRational, chains: list<list<int>>}>
      */
-    private function walk(string $day, int $target, int $entityId, BigRational $factor, array $chain, array &$owners): void
+    private function sharesOf(string $day, int $entityId, array $visiting = []): array
     {
-        if (count($chain) > self::MAX_DEPTH) {
-            return;
+        if (isset($this->shares[$day][$entityId])) {
+            return $this->shares[$day][$entityId];
         }
+        if (isset($visiting[$entityId]) || count($visiting) > self::MAX_DEPTH) {
+            return [];
+        }
+        $visiting[$entityId] = true;
 
+        $result = [];
         foreach ($this->holdersOn($day)[$entityId] ?? [] as $holder) {
-            $share = $factor->multipliedBy(BigRational::of($holder['units'])->dividedBy(SaveOwnership::FULL));
+            $part = BigRational::of($holder['units'])->dividedBy(SaveOwnership::FULL);
             if ($holder['person'] !== null) {
-                $owner = $owners[$holder['person']] ??= new Party($holder['person']);
-                $owner->share = $owner->share->plus($share);
-                if ($chain === []) {
-                    $owner->directShare = $owner->directShare->plus($share);
+                $this->add($result, $holder['person'], $part, $part, []);
+            } elseif ($holder['entity'] !== null) {
+                foreach ($this->sharesOf($day, $holder['entity'], $visiting) as $personId => $above) {
+                    $chains = array_map(fn (array $chain) => [...$chain, $holder['entity']], $above['chains']);
+                    $this->add($result, $personId, $above['share']->multipliedBy($part), BigRational::zero(), $chains);
                 }
-                $owner->chains[] = $chain;
-            } elseif ($holder['entity'] !== null && $holder['entity'] !== $target && ! in_array($holder['entity'], $chain, true)) {
-                $this->walk($day, $target, $holder['entity'], $share, [$holder['entity'], ...$chain], $owners);
             }
         }
+
+        return $this->shares[$day][$entityId] = $result;
+    }
+
+    /**
+     * @param  array<int, array{share: BigRational, direct: BigRational, chains: list<list<int>>}>  $result
+     * @param  list<list<int>>  $chains
+     */
+    private function add(array &$result, int $personId, BigRational $share, BigRational $direct, array $chains): void
+    {
+        $entry = $result[$personId] ?? ['share' => BigRational::zero(), 'direct' => BigRational::zero(), 'chains' => []];
+        $entry['share'] = $entry['share']->plus($share);
+        $entry['direct'] = $entry['direct']->plus($direct);
+        $entry['chains'] = array_slice([...$entry['chains'], ...($chains === [] ? [[]] : $chains)], 0, self::MAX_CHAINS);
+        $result[$personId] = $entry;
     }
 
     /** @return array<int, list<array{entity: int|null, person: int|null, units: int}>> */

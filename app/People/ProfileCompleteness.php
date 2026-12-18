@@ -16,7 +16,7 @@ final class ProfileCompleteness
      */
     public static function for(Person $person): array
     {
-        $hasIdentity = $person->documents()->get()->contains(
+        $hasIdentity = $person->documents()->general()->get()->contains(
             fn (PersonDocument $d) => $d->type->provesIdentity() && ! $d->isExpired(),
         );
         $hasPayout = self::filled($person->payout_details) || self::filled($person->payout_pending);

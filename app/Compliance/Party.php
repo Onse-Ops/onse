@@ -22,7 +22,8 @@ final class Party
 
     /**
      * Companies between the person and this company, one list per chain,
-     * from the person's side ([] = held directly).
+     * from the person's side ([] = held directly). At most
+     * Parties::MAX_CHAINS examples; the share counts every chain.
      *
      * @var list<list<int>>
      */

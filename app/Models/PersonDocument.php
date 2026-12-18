@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PersonDocumentType;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -52,6 +53,17 @@ class PersonDocument extends Model
     public function person(): BelongsTo
     {
         return $this->belongsTo(Person::class);
+    }
+
+    /**
+     * Not kept for one company: what HR flows (onboarding, profile progress,
+     * agreement merge fields) may rely on.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeGeneral(Builder $query): void
+    {
+        $query->whereNull('entity_id');
     }
 
     /** @return BelongsTo<Entity, $this> */

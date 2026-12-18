@@ -14,7 +14,8 @@ use App\People\PeopleAccess;
  * Who may see and handle a person's documents. The one place that decides,
  * for the person page, the portal and the Compliance tab alike:
  *
- * - the person: sees all of their own, uploads, removes unverified ones;
+ * - the person: sees all of their own, uploads, removes unverified ones
+ *   they uploaded themselves;
  * - people.manage (HR) for the person: identity and address papers, as
  *   before, but never money documents or files kept for one company;
  * - compliance.view in a company where the person is an officer or
@@ -92,10 +93,14 @@ final class ComplianceAccess
         return self::throughCompliance($user, $person, $document->entity_id, Permission::ComplianceManage);
     }
 
+    /**
+     * Managers remove documents; the person only unverified ones they
+     * uploaded themselves (never what compliance or HR put on their file).
+     */
     public static function canDelete(User $user, PersonDocument $document): bool
     {
         return self::canManageDocument($user, $document)
-            || (PeopleAccess::isSelf($user, $document->person) && $document->verified_at === null);
+            || (PeopleAccess::isSelf($user, $document->person) && $document->verified_at === null && $document->uploaded_by_id === $user->id);
     }
 
     /** Sees at least some of the person's documents (the list on the person page). */
