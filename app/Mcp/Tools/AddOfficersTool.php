@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Compliance\DirectorAccess;
 use App\Enums\OfficerRole;
 use App\Enums\Permission;
 use App\Mcp\Support\Resolve;
@@ -30,6 +31,8 @@ class AddOfficersTool extends BatchTool
             'effective_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:effective_from'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        DirectorAccess::check($user, $entity, [...$data, 'person_id' => $person->id]);
 
         return ['id' => $entity->officers()->create([...$data, 'person_id' => $person->id])->id];
     }

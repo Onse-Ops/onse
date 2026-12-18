@@ -21,11 +21,12 @@ final class ComplianceSettings
     private const DEFAULTS = [
         'ubo_threshold' => 25,
         'address_max_age_months' => 3,
+        'directors_manage' => true,
         self::OFFICER => ['identity', 'proof_of_address'],
         self::OWNER => ['identity', 'proof_of_address', 'source_of_funds'],
     ];
 
-    /** @return array{ubo_threshold: int, address_max_age_months: int|null, officer: list<string>, owner: list<string>} */
+    /** @return array{ubo_threshold: int, address_max_age_months: int|null, directors_manage: bool, officer: list<string>, owner: list<string>} */
     public static function all(): array
     {
         $stored = Settings::get(self::KEY);
@@ -37,20 +38,28 @@ final class ComplianceSettings
         return [
             'ubo_threshold' => is_int($threshold) && $threshold >= 1 && $threshold <= 100 ? $threshold : self::DEFAULTS['ubo_threshold'],
             'address_max_age_months' => is_int($age) && $age >= 1 && $age <= 36 ? $age : null,
+            'directors_manage' => ($stored['directors_manage'] ?? self::DEFAULTS['directors_manage']) === true,
             self::OFFICER => self::keys($stored[self::OFFICER] ?? self::DEFAULTS[self::OFFICER]),
             self::OWNER => self::keys($stored[self::OWNER] ?? self::DEFAULTS[self::OWNER]),
         ];
     }
 
-    /** @param array{ubo_threshold: int, address_max_age_months: int|null, officer: list<string>, owner: list<string>} $values */
+    /** @param array{ubo_threshold: int, address_max_age_months: int|null, directors_manage: bool, officer: list<string>, owner: list<string>} $values */
     public static function save(array $values): void
     {
         Settings::set(self::KEY, [
             'ubo_threshold' => $values['ubo_threshold'],
             'address_max_age_months' => $values['address_max_age_months'],
+            'directors_manage' => $values['directors_manage'],
             self::OFFICER => self::keys($values[self::OFFICER]),
             self::OWNER => self::keys($values[self::OWNER]),
         ]);
+    }
+
+    /** Active directors handle the compliance files of their company (UserAccess). */
+    public static function directorsManage(): bool
+    {
+        return self::all()['directors_manage'];
     }
 
     /** A person holding at least this share (directly or through companies) is a beneficial owner. */

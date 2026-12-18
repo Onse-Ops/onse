@@ -7,6 +7,7 @@ use App\Audit\ActivityRecord;
 use App\Compliance\ComplianceExport;
 use App\Compliance\ComplianceSettings;
 use App\Compliance\Parties;
+use App\Enums\Permission;
 use App\Enums\SystemRole;
 use App\Models\ComplianceRequest;
 use App\Models\Entity;
@@ -420,9 +421,9 @@ class ComplianceTest extends TestCase
         $global = $this->userWith(['compliance.manage']);
         $this->actingAs($global)->get(route('compliance.settings.edit'))->assertOk();
         $this->actingAs($global)->put(route('compliance.settings.update'), [
-            'ubo_threshold' => 10, 'address_max_age_months' => null, 'officer' => ['identity'], 'owner' => ['identity', 'source_of_wealth'],
+            'ubo_threshold' => 10, 'address_max_age_months' => null, 'directors_manage' => false, 'officer' => ['identity'], 'owner' => ['identity', 'source_of_wealth'],
         ])->assertSessionHasNoErrors();
-        $this->assertSame(['ubo_threshold' => 10, 'address_max_age_months' => null, 'officer' => ['identity'], 'owner' => ['identity', 'source_of_wealth']], ComplianceSettings::all());
+        $this->assertSame(['ubo_threshold' => 10, 'address_max_age_months' => null, 'directors_manage' => false, 'officer' => ['identity'], 'owner' => ['identity', 'source_of_wealth']], ComplianceSettings::all());
 
         $this->actingAs($global)->put(route('compliance.settings.update'), [
             'ubo_threshold' => 0, 'officer' => ['identity', 'nonsense'], 'owner' => [],
@@ -435,9 +436,84 @@ class ComplianceTest extends TestCase
         $compliance = Role::findByName(SystemRole::Compliance)->id;
         $this->assertFalse(DB::table('role_permissions')->where('role_id', $hr)->where('permission', 'like', 'compliance.%')->exists());
         $this->assertTrue(DB::table('role_permissions')->where('role_id', $compliance)->where('permission', 'compliance.manage')->exists());
+        $finance = Role::findByName(SystemRole::Finance)->id;
+        $this->assertTrue(DB::table('role_permissions')->where('role_id', $finance)->where('permission', 'compliance.manage')->exists());
 
         $this->document($this->alice, 'source_of_funds', ['entity_id' => $this->other->id]);
         $this->assertNotNull(app(DeleteEntity::class)->blocker($this->other));
+    }
+
+    public function test_an_active_director_handles_their_own_company_only_while_in_office(): void
+    {
+        $carol = $this->loginFor($this->carol);
+        $access = fn () => $carol->fresh()->access();
+
+        $this->assertTrue($access()->can(Permission::ComplianceManage, $this->opco));
+        $this->assertTrue($access()->can(Permission::EntitiesView, $this->opco));
+        $this->assertFalse($access()->can(Permission::ComplianceManage, $this->holdco));
+        $this->assertFalse($access()->can(Permission::ComplianceManage)); // never global: no settings
+        $this->assertFalse($access()->can(Permission::PeopleManage, $this->opco));
+        $this->actingAs($carol)->get(route('holding.entities.show', $this->opco))
+            ->assertInertia(fn ($page) => $page->where('compliance.canManage', true));
+        $this->actingAs($carol)->get(route('compliance.settings.edit'))->assertForbidden();
+
+        // A director still can't verify their own papers.
+        $own = $this->document($this->carol, 'passport');
+        $this->actingAs($carol)->post(route('persons.documents.verify', $own))->assertForbidden();
+
+        // Other officer roles don't count; nor does an ended office.
+        EntityOfficer::query()->create(['entity_id' => $this->holdco->id, 'person_id' => $this->carol->id, 'role' => 'secretary', 'can_sign' => false, 'effective_from' => '2020-01-01']);
+        $this->assertFalse($access()->can(Permission::ComplianceView, $this->holdco));
+        EntityOfficer::query()->where('entity_id', $this->opco->id)->update(['effective_to' => now()->subDay()->toDateString()]);
+        $this->assertFalse($access()->can(Permission::ComplianceView, $this->opco));
+        $this->actingAs($carol->fresh())->get(route('holding.entities.show', $this->opco))->assertForbidden();
+    }
+
+    public function test_a_company_manager_cannot_appoint_a_director_with_a_login_to_get_compliance(): void
+    {
+        $manager = $this->userWith(['entities.view', 'entities.manage', 'people.view'], $this->opco);
+        $self = Person::factory()->create(['user_id' => $manager->id]);
+        $noLogin = Person::factory()->create();
+        $appoint = fn (User $by, Person $p, string $role = 'director') => $this->actingAs($by)->post(route('holding.entities.officers.store', $this->opco), [
+            'person_id' => $p->id, 'role' => $role, 'can_sign' => false, 'effective_from' => '2024-01-01',
+        ]);
+
+        $appoint($manager, $self)->assertSessionHasErrors('person_id');
+        $this->assertFalse($manager->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+        // Other roles, or people without a login, are fine.
+        $appoint($manager, $self, 'secretary')->assertSessionHasNoErrors();
+        $appoint($manager, $noLogin)->assertSessionHasNoErrors();
+
+        // Turning someone's secretary record into a director is a grant too;
+        // so is reopening an ended directorship. Editing notes is not.
+        $record = EntityOfficer::query()->where('person_id', $self->id)->firstOrFail();
+        $edit = fn (User $by, EntityOfficer $o, array $changes) => $this->actingAs($by)->put(route('holding.entities.officers.update', [$this->opco, $o]), [
+            'person_id' => $o->person_id, 'role' => $o->role->value, 'can_sign' => false,
+            'effective_from' => $o->effective_from->toDateString(), 'effective_to' => $o->effective_to?->toDateString(), ...$changes,
+        ]);
+        $edit($manager, $record, ['role' => 'director'])->assertSessionHasErrors('person_id');
+
+        $carol = $this->loginFor($this->carol);
+        $carolRecord = EntityOfficer::query()->where('person_id', $this->carol->id)->firstOrFail();
+        $edit($manager, $carolRecord, ['notes' => 'board meeting'])->assertSessionHasNoErrors();
+        $edit($manager, $carolRecord, ['effective_to' => '2025-01-01'])->assertSessionHasNoErrors();
+        $edit($manager, $carolRecord->fresh(), ['effective_to' => null])->assertSessionHasErrors('person_id');
+
+        // Someone who handles compliance there may.
+        $officer = $this->userWith(['entities.view', 'entities.manage', 'people.view', 'compliance.manage'], $this->opco);
+        $appoint($officer, $self)->assertSessionHasNoErrors();
+        $this->assertTrue($manager->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+    }
+
+    public function test_director_access_can_be_turned_off_and_needs_an_active_login(): void
+    {
+        $carol = $this->loginFor($this->carol);
+        ComplianceSettings::save([...ComplianceSettings::all(), 'directors_manage' => false]);
+        $this->assertFalse($carol->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+
+        ComplianceSettings::save([...ComplianceSettings::all(), 'directors_manage' => true]);
+        $carol->forceFill(['is_active' => false])->save();
+        $this->assertFalse($carol->fresh()->access()->can(Permission::ComplianceView, $this->opco));
     }
 
     public function test_inactive_users_see_nothing(): void

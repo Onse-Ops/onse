@@ -35,6 +35,7 @@ class ComplianceSettingsController extends Controller
         $data = $request->validate([
             'ubo_threshold' => ['required', 'integer', 'min:1', 'max:100'],
             'address_max_age_months' => ['nullable', 'integer', 'min:1', 'max:36'],
+            'directors_manage' => ['required', 'boolean'],
             'officer' => ['present', 'array'],
             'officer.*' => ['string', $keys],
             'owner' => ['present', 'array'],
@@ -45,6 +46,7 @@ class ComplianceSettingsController extends Controller
         ComplianceSettings::save([
             'ubo_threshold' => (int) $data['ubo_threshold'],
             'address_max_age_months' => isset($data['address_max_age_months']) ? (int) $data['address_max_age_months'] : null,
+            'directors_manage' => (bool) $data['directors_manage'],
             'officer' => array_values($data['officer']),
             'owner' => array_values($data['owner']),
         ]);
