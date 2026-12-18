@@ -16,8 +16,10 @@ return [
     'default' => env('FILESYSTEM_DISK', 'local'),
 
     /*
-    | Private disk for business documents (agreements, receipts, payslips).
-    | "local" in development, "s3" in production. Never a public disk.
+    | Private disk for business documents (agreements, receipts, payslips,
+    | ID scans, company records, logos). "local" keeps them in the storage
+    | volume; "s3" in a bucket (AWS or S3-compatible: R2, MinIO, Hetzner…).
+    | Never a public disk. Move existing files with `documents:move`.
     */
     'documents' => env('DOCUMENTS_DISK', 'local'),
 
@@ -53,16 +55,22 @@ return [
             'report' => false,
         ],
 
+        // Documents are private: objects are written without a public ACL and
+        // served only through the app. A failed write throws (a document that
+        // silently didn't reach the bucket is lost). AWS_ROOT puts every file
+        // under a prefix, so several instances can share one bucket.
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
             'secret' => env('AWS_SECRET_ACCESS_KEY'),
-            'region' => env('AWS_DEFAULT_REGION'),
+            'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
             'bucket' => env('AWS_BUCKET'),
+            'root' => trim((string) env('AWS_ROOT', ''), '/'),
             'url' => env('AWS_URL'),
-            'endpoint' => env('AWS_ENDPOINT'),
-            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
-            'throw' => false,
+            'endpoint' => env('AWS_ENDPOINT') ?: null,
+            'use_path_style_endpoint' => (bool) env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'visibility' => 'private',
+            'throw' => true,
             'report' => false,
         ],
 

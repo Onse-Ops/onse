@@ -11,7 +11,7 @@ Operations control panel for a single holding group: legal entities, double-entr
 - `npm run check:fix` — lint + format frontend (vite-plus)
 - `php artisan wayfinder:generate --with-form` after changing routes (generated `resources/js/{routes,actions,wayfinder}` are gitignored)
 - Unit tests use `vite-plus/test`; PHPUnit 12 needs attributes (`#[DataProvider]`), not docblock annotations
-- Docker: `docker compose up --build` → app :8180, Postgres :5446, Redis :6393; `--profile sso` adds a local Authentik on :9000
+- Docker: `docker compose up --build` → app :8180, Postgres :5446, Redis :6393; `--profile sso` adds a local Authentik on :9000; `--profile s3` a MinIO on :9100 (set `DOCUMENTS_DISK=s3`)
 
 ## Architecture
 
@@ -51,6 +51,8 @@ Operations control panel for a single holding group: legal entities, double-entr
 - **Docker**: one FrankenPHP image (`Dockerfile`, PHP pinned), `CONTAINER_MODE` = app | queue | scheduler | all (all three in one container: entrypoint restarts the background queue/scheduler loops). `GET /health` (`Support\Health\HealthCheck`, outside the web group): status for anyone, version + checks with `HEALTH_TOKEN`; the scheduler writes a heartbeat every minute. The frontend stage builds on the PHP image because the Wayfinder Vite plugin runs artisan. The app container migrates and runs the idempotent `DatabaseSeeder` (system roles + `ADMIN_EMAIL` owner; demo data only with `SEED_DEMO_DATA=true`, never in production). Production requires `APP_KEY`; set `TRUSTED_PROXIES` behind a proxy.
 
 ## Conventions
+
+- Files go on the documents disk (`config('filesystems.documents')`, `DOCUMENTS_DISK` = local | s3), never a fixed disk or a local path: it may be a private S3 bucket (`throw` on, so a failed write raises). Serve them through an authorised route (`->response()`/`->download()`), never a public or temporary URL. `documents:copy {to}` moves an instance's files and repoints `attachments.disk`/`agreements.disk`; a new table that stores its disk must be added there.
 
 - User-typed search goes through `App\Support\Like::orWhereContains()` (escapes `%`/`_`, case-insensitive) — never interpolate a search term into LIKE.
 - Ownership-graph writes take `Support\Holding\HoldingLock::acquire()` (Postgres advisory lock) inside their transaction.
