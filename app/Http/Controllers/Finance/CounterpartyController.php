@@ -9,6 +9,7 @@ use App\Enums\CounterpartyKind;
 use App\Enums\EntityStatus;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Models\Agreement;
 use App\Models\Counterparty;
 use App\Models\CounterpartyDocument;
 use App\Models\Entity;
@@ -113,6 +114,23 @@ class CounterpartyController extends Controller
             ->orderBy('name')->get(['id', 'name'])
             ->map(fn (Entity $e) => ['id' => $e->id, 'name' => $e->name])->values()->all();
 
+        // Contracts with them: agreements of the companies where the viewer manages agreements.
+        $agreementEntities = $user->access()->entityIdsWith(Permission::AgreementsManage);
+        $agreements = $user->access()->canAnywhere(Permission::AgreementsManage)
+            ? Agreement::query()->with('entity:id,name')
+                ->where('counterparty_id', $counterparty->id)
+                ->when($agreementEntities !== null, fn ($q) => $q->whereIn('entity_id', $agreementEntities))
+                ->orderByDesc('updated_at')->limit(100)->get()
+                ->map(fn (Agreement $a) => [
+                    'id' => $a->id,
+                    'title' => $a->title,
+                    'entity' => $a->entity->name,
+                    'status' => $a->status->value,
+                    'statusLabel' => $a->status->label(),
+                    'expiryDate' => $a->expiry_date?->toDateString(),
+                ])->values()->all()
+            : [];
+
         return Inertia::render('finance/counterparties/show', [
             'counterparty' => [
                 'id' => $counterparty->id,
@@ -135,6 +153,9 @@ class CounterpartyController extends Controller
             'kinds' => CounterpartyKind::options(),
             'countries' => IsoCodes::countries(),
             'canEdit' => $user->access()->canAnywhere(Permission::FinancePost),
+            'agreements' => $agreements,
+            // A new contract needs a company where the viewer manages agreements.
+            'canCreateAgreement' => $counterparty->archived_at === null && $user->access()->canAnywhere(Permission::AgreementsManage),
         ]);
     }
 

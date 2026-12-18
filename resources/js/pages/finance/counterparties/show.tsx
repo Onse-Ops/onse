@@ -1,5 +1,5 @@
-import { Head } from '@inertiajs/react';
-import { Pencil } from 'lucide-react';
+import { Head, Link } from '@inertiajs/react';
+import { Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { FilesCard, type FileRow } from '@/components/documents/files-card';
@@ -9,12 +9,19 @@ import {
 } from '@/components/finance/counterparty-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { useTrans } from '@/hooks/use-trans';
-import { countryName } from '@/lib/intl';
+import { countryName, formatDate } from '@/lib/intl';
 import counterparties from '@/routes/finance/counterparties';
+import agreementRoutes from '@/routes/people/agreements';
 
 type Option = { value: string; label: string };
 
@@ -29,6 +36,15 @@ type Props = {
     kinds: Option[];
     countries: string[];
     canEdit: boolean;
+    agreements: {
+        id: number;
+        title: string;
+        entity: string;
+        status: string;
+        statusLabel: string;
+        expiryDate: string | null;
+    }[];
+    canCreateAgreement: boolean;
 };
 
 /**
@@ -43,6 +59,8 @@ export default function CounterpartyShow({
     kinds,
     countries,
     canEdit,
+    agreements,
+    canCreateAgreement,
 }: Props) {
     const { t, locale } = useTrans();
     const [company, setCompany] = useState<number | null>(
@@ -128,6 +146,74 @@ export default function CounterpartyShow({
                         </dl>
                     </CardContent>
                 </Card>
+
+                {(canCreateAgreement || agreements.length > 0) && (
+                    <Card>
+                        <CardHeader className="flex flex-row items-start justify-between gap-4">
+                            <div className="grid gap-1.5">
+                                <CardTitle>{t('Agreements')}</CardTitle>
+                                <CardDescription>
+                                    {t(
+                                        'Contracts signed through Onse. Once everyone has signed, the signed PDF is filed below.',
+                                    )}
+                                </CardDescription>
+                            </div>
+                            {canCreateAgreement && (
+                                <Button size="sm" asChild>
+                                    <Link
+                                        href={agreementRoutes.create({
+                                            query: { counterparty: c.id },
+                                        })}
+                                    >
+                                        <Plus />
+                                        {t('New contract')}
+                                    </Link>
+                                </Button>
+                            )}
+                        </CardHeader>
+                        <CardContent>
+                            {agreements.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">
+                                    {t('No agreements.')}
+                                </p>
+                            ) : (
+                                <ul className="divide-y text-sm">
+                                    {agreements.map((a) => (
+                                        <li
+                                            key={a.id}
+                                            className="flex flex-wrap items-center justify-between gap-2 py-2"
+                                        >
+                                            <div className="min-w-0">
+                                                <Link
+                                                    href={agreementRoutes.show(
+                                                        a.id,
+                                                    )}
+                                                    className="font-medium hover:underline"
+                                                >
+                                                    {a.title}
+                                                </Link>
+                                                <div className="text-xs text-muted-foreground">
+                                                    {a.entity}
+                                                    {a.expiryDate &&
+                                                        ` · ${t('until :date', { date: formatDate(a.expiryDate, locale) })}`}
+                                                </div>
+                                            </div>
+                                            <Badge
+                                                variant={
+                                                    a.status === 'signed'
+                                                        ? 'secondary'
+                                                        : 'outline'
+                                                }
+                                            >
+                                                {a.statusLabel}
+                                            </Badge>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
 
                 <FilesCard
                     title={t('Contracts and documents')}

@@ -20,11 +20,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { useTrans } from '@/hooks/use-trans';
 import agreements from '@/routes/people/agreements';
 import entityRoutes from '@/routes/holding/entities';
+import counterpartyRoutes from '@/routes/finance/counterparties';
 import persons from '@/routes/persons';
 import { Combobox } from '@/components/ui/combobox';
 
 type Signer = {
-    role: 'employee' | 'company';
+    // counterparty: their contact, typed as name + email.
+    role: 'employee' | 'company' | 'counterparty';
     person_id: number | null;
     name: string;
     email: string;
@@ -34,7 +36,8 @@ type Props = {
     agreement: {
         id: number;
         entityId: number;
-        personId: number;
+        personId: number | null;
+        counterpartyId: number | null;
         engagementId: number | null;
         compensationId: number | null;
         templateId: number | null;
@@ -56,6 +59,8 @@ type Props = {
         legalName: string;
         email: string | null;
     } | null;
+    counterparty: CounterpartyOption | null;
+    counterparties: CounterpartyOption[];
     entities: { id: number; code: string; name: string }[];
     types: { value: string; label: string }[];
     templates: { id: number; name: string; type: string; fills: string[] }[];
@@ -74,9 +79,45 @@ type Props = {
     }[];
 };
 
+type CounterpartyOption = { id: number; name: string; email: string | null };
+
+type Party = 'person' | 'counterparty';
+
+/** Default signers: the other side first, then (chosen) the company. */
+function defaultSigners(
+    party: Party,
+    person: Props['person'],
+    counterparty: CounterpartyOption | null,
+): Signer[] {
+    if (party === 'counterparty') {
+        return [
+            {
+                role: 'counterparty',
+                person_id: null,
+                name: '',
+                email: counterparty?.email ?? '',
+            },
+            { role: 'company', person_id: null, name: '', email: '' },
+        ];
+    }
+
+    return person?.email
+        ? [
+              {
+                  role: 'employee',
+                  person_id: person.id,
+                  name: person.legalName,
+                  email: person.email,
+              },
+          ]
+        : [];
+}
+
 export default function AgreementForm({
     agreement,
     person,
+    counterparty,
+    counterparties,
     entities,
     types,
     templates,
@@ -84,9 +125,15 @@ export default function AgreementForm({
     signatories,
 }: Props) {
     const { t } = useTrans();
+    const initialParty: Party =
+        agreement?.counterpartyId || (!agreement && counterparty)
+            ? 'counterparty'
+            : 'person';
     const form = useForm<{
+        party: Party;
         entity_id: string;
         person_id: string;
+        counterparty_id: string;
         engagement_id: string;
         compensation_id: string;
         template_id: string;
@@ -108,7 +155,11 @@ export default function AgreementForm({
                 entities[0]?.id ??
                 '',
         ),
+        party: initialParty,
         person_id: String(agreement?.personId ?? person?.id ?? ''),
+        counterparty_id: String(
+            agreement?.counterpartyId ?? counterparty?.id ?? '',
+        ),
         engagement_id: agreement?.engagementId
             ? String(agreement.engagementId)
             : String(engagements[0]?.id ?? ''),
@@ -118,7 +169,11 @@ export default function AgreementForm({
         template_id: agreement?.templateId
             ? String(agreement.templateId)
             : String(templates[0]?.id ?? ''),
-        type: agreement?.type ?? 'employment_contract',
+        type:
+            agreement?.type ??
+            (initialParty === 'counterparty'
+                ? 'service_agreement'
+                : 'employment_contract'),
         title: agreement?.title ?? '',
         effective_date: agreement?.effectiveDate ?? '',
         expiry_date: agreement?.expiryDate ?? '',
@@ -136,17 +191,19 @@ export default function AgreementForm({
               : 'text',
         signers:
             agreement?.signers ??
-            (person?.email
-                ? [
-                      {
-                          role: 'employee',
-                          person_id: person.id,
-                          name: person.legalName,
-                          email: person.email,
-                      },
-                  ]
-                : []),
+            defaultSigners(initialParty, person, counterparty),
     });
+    const withCounterparty = form.data.party === 'counterparty';
+    const chosenCounterparty =
+        counterparties.find(
+            (c) => String(c.id) === form.data.counterparty_id,
+        ) ??
+        (counterparty && String(counterparty.id) === form.data.counterparty_id
+            ? counterparty
+            : null);
+    const partyName = withCounterparty
+        ? chosenCounterparty?.name
+        : person?.name;
     const errors = form.errors as Record<string, string | undefined>;
     const bodyLocked = agreement?.bodyLocked ?? false;
     const entityEngagements = engagements.filter(
@@ -167,10 +224,14 @@ export default function AgreementForm({
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
-        form.transform((d) => ({
+        form.transform(({ party, ...d }) => ({
             ...d,
-            engagement_id: d.engagement_id || null,
-            compensation_id: d.compensation_id || null,
+            person_id: party === 'person' ? d.person_id || null : null,
+            counterparty_id:
+                party === 'counterparty' ? d.counterparty_id || null : null,
+            engagement_id: party === 'person' ? d.engagement_id || null : null,
+            compensation_id:
+                party === 'person' ? d.compensation_id || null : null,
             template_id: d.source === 'template' ? d.template_id || null : null,
             body_html: d.source === 'text' ? d.body_html : null,
             fields: Object.fromEntries(
@@ -212,8 +273,8 @@ export default function AgreementForm({
                 <PageHeader
                     title={agreement ? agreement.title : t('New agreement')}
                     description={
-                        person
-                            ? t('For :name', { name: person.name })
+                        partyName
+                            ? t('For :name', { name: partyName })
                             : undefined
                     }
                 />
@@ -232,6 +293,87 @@ export default function AgreementForm({
                             />
                             <InputError message={errors.title} />
                         </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="party">{t('Agreement with')}</Label>
+                            <NativeSelect
+                                id="party"
+                                value={form.data.party}
+                                disabled={!!agreement}
+                                onChange={(e) => {
+                                    const party = e.target.value as Party;
+                                    form.setData((d) => ({
+                                        ...d,
+                                        party,
+                                        engagement_id: '',
+                                        compensation_id: '',
+                                        signers: defaultSigners(
+                                            party,
+                                            person,
+                                            chosenCounterparty,
+                                        ),
+                                    }));
+                                }}
+                            >
+                                <option value="person">{t('Person')}</option>
+                                <option value="counterparty">
+                                    {t('Counterparty')}
+                                </option>
+                            </NativeSelect>
+                        </div>
+                        {withCounterparty ? (
+                            <div className="grid gap-2">
+                                <Label htmlFor="counterparty_id">
+                                    {t('Counterparty')}
+                                </Label>
+                                <Combobox
+                                    id="counterparty_id"
+                                    value={form.data.counterparty_id}
+                                    disabled={!!agreement}
+                                    placeholder={t('Choose a counterparty')}
+                                    onChange={(v) => {
+                                        const next = counterparties.find(
+                                            (c) => String(c.id) === v,
+                                        );
+                                        form.setData((d) => ({
+                                            ...d,
+                                            counterparty_id: v,
+                                            // Their email prefills an untouched signer.
+                                            signers: d.signers.map((s) =>
+                                                s.role === 'counterparty' &&
+                                                s.email ===
+                                                    (chosenCounterparty?.email ??
+                                                        '')
+                                                    ? {
+                                                          ...s,
+                                                          email:
+                                                              next?.email ?? '',
+                                                      }
+                                                    : s,
+                                            ),
+                                        }));
+                                    }}
+                                    options={counterparties.map((c) => ({
+                                        value: String(c.id),
+                                        label: c.name,
+                                    }))}
+                                />
+                                <InputError message={errors.counterparty_id} />
+                            </div>
+                        ) : (
+                            <div className="grid gap-2">
+                                <Label>{t('Person')}</Label>
+                                {person ? (
+                                    <div className="text-sm">{person.name}</div>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        {t(
+                                            'Create an agreement from a person’s page.',
+                                        )}
+                                    </p>
+                                )}
+                                <InputError message={errors.person_id} />
+                            </div>
+                        )}
                         <div className="grid gap-2">
                             <Label htmlFor="type">{t('Type')}</Label>
                             <NativeSelect
@@ -274,57 +416,63 @@ export default function AgreementForm({
                             />
                             <InputError message={errors.entity_id} />
                         </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="engagement_id">
-                                {t('Engagement')}
-                            </Label>
-                            <Combobox
-                                id="engagement_id"
-                                value={
-                                    form.data.engagement_id == null
-                                        ? ''
-                                        : String(form.data.engagement_id)
-                                }
-                                onChange={(v) =>
-                                    form.setData((d) => ({
-                                        ...d,
-                                        engagement_id: v,
-                                        compensation_id: '',
-                                    }))
-                                }
-                                clearable
-                                clearLabel={t('None')}
-                                placeholder={t('None')}
-                                options={entityEngagements.map((e) => ({
-                                    value: String(e.id),
-                                    label: e.title,
-                                }))}
-                            />
-                            <InputError message={errors.engagement_id} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="compensation_id">
-                                {t('Pay referenced')}
-                            </Label>
-                            <NativeSelect
-                                id="compensation_id"
-                                value={form.data.compensation_id}
-                                onChange={(e) =>
-                                    form.setData(
-                                        'compensation_id',
-                                        e.target.value,
-                                    )
-                                }
-                            >
-                                <option value="">{t('None')}</option>
-                                {(engagement?.compensations ?? []).map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                        {c.label}
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                            <InputError message={errors.compensation_id} />
-                        </div>
+                        {!withCounterparty && (
+                            <div className="grid gap-2">
+                                <Label htmlFor="engagement_id">
+                                    {t('Engagement')}
+                                </Label>
+                                <Combobox
+                                    id="engagement_id"
+                                    value={
+                                        form.data.engagement_id == null
+                                            ? ''
+                                            : String(form.data.engagement_id)
+                                    }
+                                    onChange={(v) =>
+                                        form.setData((d) => ({
+                                            ...d,
+                                            engagement_id: v,
+                                            compensation_id: '',
+                                        }))
+                                    }
+                                    clearable
+                                    clearLabel={t('None')}
+                                    placeholder={t('None')}
+                                    options={entityEngagements.map((e) => ({
+                                        value: String(e.id),
+                                        label: e.title,
+                                    }))}
+                                />
+                                <InputError message={errors.engagement_id} />
+                            </div>
+                        )}
+                        {!withCounterparty && (
+                            <div className="grid gap-2">
+                                <Label htmlFor="compensation_id">
+                                    {t('Pay referenced')}
+                                </Label>
+                                <NativeSelect
+                                    id="compensation_id"
+                                    value={form.data.compensation_id}
+                                    onChange={(e) =>
+                                        form.setData(
+                                            'compensation_id',
+                                            e.target.value,
+                                        )
+                                    }
+                                >
+                                    <option value="">{t('None')}</option>
+                                    {(engagement?.compensations ?? []).map(
+                                        (c) => (
+                                            <option key={c.id} value={c.id}>
+                                                {c.label}
+                                            </option>
+                                        ),
+                                    )}
+                                </NativeSelect>
+                                <InputError message={errors.compensation_id} />
+                            </div>
+                        )}
                         <div className="grid gap-2">
                             <Label htmlFor="effective_date">
                                 {t('Effective from')}
@@ -506,23 +654,64 @@ export default function AgreementForm({
                                             i,
                                             e.target.value === 'employee'
                                                 ? personSigner()
-                                                : {
-                                                      role: 'company',
-                                                      person_id: null,
-                                                      name: '',
-                                                      email: '',
-                                                  },
+                                                : e.target.value ===
+                                                    'counterparty'
+                                                  ? {
+                                                        role: 'counterparty',
+                                                        person_id: null,
+                                                        name: '',
+                                                        email:
+                                                            chosenCounterparty?.email ??
+                                                            '',
+                                                    }
+                                                  : {
+                                                        role: 'company',
+                                                        person_id: null,
+                                                        name: '',
+                                                        email: '',
+                                                    },
                                         )
                                     }
                                 >
-                                    <option value="employee">
-                                        {t('Person')}
-                                    </option>
+                                    {withCounterparty ? (
+                                        <option value="counterparty">
+                                            {t('Counterparty')}
+                                        </option>
+                                    ) : (
+                                        <option value="employee">
+                                            {t('Person')}
+                                        </option>
+                                    )}
                                     <option value="company">
                                         {t('Company')}
                                     </option>
                                 </NativeSelect>
-                                {s.role === 'employee' ? (
+                                {s.role === 'counterparty' ? (
+                                    // Their contact: whoever signs for them, by name and email.
+                                    <>
+                                        <Input
+                                            aria-label={t('Name')}
+                                            placeholder={t('Full name')}
+                                            value={s.name}
+                                            onChange={(e) =>
+                                                setSigner(i, {
+                                                    name: e.target.value,
+                                                })
+                                            }
+                                        />
+                                        <Input
+                                            type="email"
+                                            aria-label={t('Email')}
+                                            placeholder={t('Email')}
+                                            value={s.email}
+                                            onChange={(e) =>
+                                                setSigner(i, {
+                                                    email: e.target.value,
+                                                })
+                                            }
+                                        />
+                                    </>
+                                ) : s.role === 'employee' ? (
                                     // Always the agreement's person, by legal name.
                                     <>
                                         <div className="truncate text-sm">
@@ -620,7 +809,8 @@ export default function AgreementForm({
                                     className="sm:col-span-4"
                                     message={
                                         errors[`signers.${i}.email`] ??
-                                        errors[`signers.${i}.name`]
+                                        errors[`signers.${i}.name`] ??
+                                        errors[`signers.${i}.role`]
                                     }
                                 />
                             </div>
@@ -668,9 +858,11 @@ export default function AgreementForm({
                             href={
                                 agreement
                                     ? agreements.show(agreement.id)
-                                    : person
-                                      ? persons.show(person.id)
-                                      : agreements.index()
+                                    : withCounterparty && counterparty
+                                      ? counterpartyRoutes.show(counterparty.id)
+                                      : person
+                                        ? persons.show(person.id)
+                                        : agreements.index()
                             }
                         >
                             {t('Cancel')}

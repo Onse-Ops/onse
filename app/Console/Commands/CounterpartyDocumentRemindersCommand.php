@@ -24,6 +24,8 @@ class CounterpartyDocumentRemindersCommand extends Command
     public function handle(): int
     {
         $expiring = CounterpartyDocument::query()->with(['entity', 'counterparty'])
+            // Filed copies of agreements: the agreement's own reminder covers them.
+            ->whereNull('agreement_id')
             ->whereNull('expiry_reminded_at')->whereNotNull('expires_on')
             ->whereDate('expires_on', '>=', now()->toDateString())
             ->whereDate('expires_on', '<=', now()->addDays(self::DAYS_AHEAD)->toDateString())

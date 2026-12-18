@@ -46,7 +46,7 @@ final class AgreementDocuments
     /** Final artifact once everyone has signed. */
     public function generateSigned(Agreement $agreement): void
     {
-        $agreement->loadMissing(['signers', 'events.signer', 'entity', 'person', 'recorder']);
+        $agreement->loadMissing(['signers', 'events.signer', 'entity', 'person', 'counterparty', 'recorder']);
         $view = $agreement->isGenerated() ? 'agreements.document' : 'agreements.certificate';
         $pdf = SafePdf::view($view, [
             'agreement' => $agreement,

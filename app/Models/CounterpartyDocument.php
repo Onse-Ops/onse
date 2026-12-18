@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $counterparty_id
  * @property int $entity_id
+ * @property int|null $agreement_id the signed agreement this copy was filed from
  * @property CounterpartyDocumentType $type
  * @property string|null $title
  * @property CarbonImmutable|null $issued_on
@@ -54,6 +55,12 @@ class CounterpartyDocument extends Model
     public function entity(): BelongsTo
     {
         return $this->belongsTo(Entity::class);
+    }
+
+    /** @return BelongsTo<Agreement, $this> */
+    public function agreement(): BelongsTo
+    {
+        return $this->belongsTo(Agreement::class);
     }
 
     /** @return BelongsTo<User, $this> */

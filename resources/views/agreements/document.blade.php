@@ -26,7 +26,7 @@
         <div class="signatures">
             @foreach ($signers as $signer)
                 <div class="signature">
-                    <div class="muted">{{ $signer->role === 'company' ? $agreement->entity->legal_name ?? $agreement->entity->name : 'Signed' }}</div>
+                    <div class="muted">{{ match ($signer->role) { 'company' => $agreement->entity->legal_name ?? $agreement->entity->name, 'counterparty' => $agreement->counterparty?->name ?? 'Signed', default => 'Signed' } }}</div>
                     @if ($signer->signature_type === 'drawn' && $signer->signature_image)
                         <img src="{{ $signer->signature_image }}" alt="">
                     @else

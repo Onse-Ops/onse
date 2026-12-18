@@ -59,4 +59,10 @@ class Counterparty extends Model
     {
         return $this->hasMany(CounterpartyDocument::class);
     }
+
+    /** @return HasMany<Agreement, $this> */
+    public function agreements(): HasMany
+    {
+        return $this->hasMany(Agreement::class);
+    }
 }

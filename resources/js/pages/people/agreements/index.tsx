@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/table';
 import { useTrans } from '@/hooks/use-trans';
 import { formatDate } from '@/lib/intl';
+import counterparties from '@/routes/finance/counterparties';
 import agreements from '@/routes/people/agreements';
 import templates from '@/routes/people/templates';
 import persons from '@/routes/persons';
@@ -24,7 +25,8 @@ type Row = {
     id: number;
     title: string;
     type: string;
-    person: { id: number; name: string };
+    person: { id: number; name: string } | null;
+    counterparty: { id: number; name: string } | null;
     entity: string;
     status: string;
     statusLabel: string;
@@ -69,7 +71,9 @@ export default function AgreementsIndex({
                     }
                 />
                 <p className="text-sm text-muted-foreground">
-                    {t('Create an agreement from a person’s page.')}
+                    {t(
+                        'Create an agreement from a person’s or a counterparty’s page.',
+                    )}
                 </p>
                 <FilterChips
                     label={t('Status')}
@@ -88,7 +92,7 @@ export default function AgreementsIndex({
                         <TableHeader>
                             <TableRow>
                                 <TableHead>{t('Agreement')}</TableHead>
-                                <TableHead>{t('Person')}</TableHead>
+                                <TableHead>{t('Party')}</TableHead>
                                 <TableHead>{t('Signatures')}</TableHead>
                                 <TableHead>{t('Status')}</TableHead>
                             </TableRow>
@@ -120,12 +124,25 @@ export default function AgreementsIndex({
                                         </div>
                                     </TableCell>
                                     <TableCell>
-                                        <Link
-                                            href={persons.show(a.person.id)}
-                                            className="hover:underline"
-                                        >
-                                            {a.person.name}
-                                        </Link>
+                                        {a.person ? (
+                                            <Link
+                                                href={persons.show(a.person.id)}
+                                                className="hover:underline"
+                                            >
+                                                {a.person.name}
+                                            </Link>
+                                        ) : (
+                                            a.counterparty && (
+                                                <Link
+                                                    href={counterparties.show(
+                                                        a.counterparty.id,
+                                                    )}
+                                                    className="hover:underline"
+                                                >
+                                                    {a.counterparty.name}
+                                                </Link>
+                                            )
+                                        )}
                                     </TableCell>
                                     <TableCell className="tabular-nums">
                                         {a.signed}/{a.signers}

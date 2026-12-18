@@ -45,6 +45,7 @@ final class AgreementRenderer
         'entity.name', 'entity.legal_name', 'entity.legal_form', 'entity.registration_number', 'entity.tax_id', 'entity.address', 'entity.country',
         'entity.governing_law', 'entity.courts', 'entity.email', 'entity.website',
         'signatory.name', 'signatory.title', 'signatory.email',
+        'counterparty.name', 'counterparty.tax_id', 'counterparty.address', 'counterparty.country', 'counterparty.email',
         'payout.crypto_address', 'payout.crypto_network', 'payout.iban', 'payout.bank_name',
         'engagement.title', 'engagement.department', 'engagement.start_date', 'engagement.end_date', 'engagement.probation_end', 'engagement.type',
         'compensation.amount', 'compensation.currency', 'compensation.period', 'compensation.effective_from',
@@ -220,7 +221,8 @@ final class AgreementRenderer
     public static function withheldFor(User $user, Agreement $agreement): array
     {
         return [
-            ...(PeopleAccess::can($user, $agreement->person, Permission::PeopleManage) ? [] : self::SENSITIVE),
+            // A counterparty agreement has no personal details to withhold.
+            ...($agreement->person === null || PeopleAccess::can($user, $agreement->person, Permission::PeopleManage) ? [] : self::SENSITIVE),
             ...($user->can(Permission::CompensationView->value, $agreement->entity_id) ? [] : self::PAY),
         ];
     }
@@ -353,6 +355,9 @@ final class AgreementRenderer
      */
     private function pastAmounts(Agreement $agreement): array
     {
+        if ($agreement->person_id === null) {
+            return [];
+        }
         $amounts = Compensation::query()
             ->whereHas('engagement', fn ($q) => $q->where('person_id', $agreement->person_id)->where('entity_id', $agreement->entity_id))
             ->get(['amount', 'currency_code'])
@@ -376,11 +381,17 @@ final class AgreementRenderer
     /** @return array<string, string|null> */
     private function englishValues(Agreement $agreement): array
     {
-        $agreement->loadMissing(['person', 'entity', 'engagement', 'compensation', 'signers']);
+        $agreement->loadMissing(['person', 'counterparty', 'entity', 'engagement', 'compensation', 'signers']);
+        // One party or the other: the absent side's fields stay empty (and
+        // visible as merge fields, so a wrong template is noticed).
         $p = $agreement->person;
+        $cp = $agreement->counterparty;
+        if ($cp !== null) {
+            $p = null;
+        }
         $e = $agreement->entity;
-        $g = $agreement->engagement;
-        $c = $agreement->compensation;
+        $g = $cp === null ? $agreement->engagement : null;
+        $c = $cp === null ? $agreement->compensation : null;
         // Who signs for the company: the first company signer.
         $signatory = $agreement->signers->sortBy('position')->first(fn (AgreementSigner $s) => $s->role === 'company');
         // Approved payout details only, never a pending request.
@@ -388,15 +399,20 @@ final class AgreementRenderer
         $network = is_string($payout['crypto_network'] ?? null) ? $payout['crypto_network'] : null;
 
         return [
-            'person.legal_name' => $p->legal_name,
-            'person.preferred_name' => $p->preferred_name ?? $p->legal_name,
-            'person.email' => $p->email,
-            'person.address' => $p->address,
-            'person.tax_id' => $p->tax_id,
-            'person.citizenship' => self::countryName($p->citizenship),
-            'person.tax_residency' => self::countryName($p->tax_residency),
-            'person.date_of_birth' => $p->date_of_birth,
-            'person.id_document' => self::idDocument($p),
+            'person.legal_name' => $p?->legal_name,
+            'person.preferred_name' => $p->preferred_name ?? $p?->legal_name,
+            'person.email' => $p?->email,
+            'person.address' => $p?->address,
+            'person.tax_id' => $p?->tax_id,
+            'person.citizenship' => self::countryName($p?->citizenship),
+            'person.tax_residency' => self::countryName($p?->tax_residency),
+            'person.date_of_birth' => $p?->date_of_birth,
+            'person.id_document' => $p !== null ? self::idDocument($p) : null,
+            'counterparty.name' => $cp?->name,
+            'counterparty.tax_id' => $cp?->tax_id,
+            'counterparty.address' => $cp?->address,
+            'counterparty.country' => self::countryName($cp?->country),
+            'counterparty.email' => $cp?->email,
             'entity.name' => $e->name,
             'entity.legal_name' => $e->legal_name ?? $e->name,
             'entity.legal_form' => $e->legal_form,
