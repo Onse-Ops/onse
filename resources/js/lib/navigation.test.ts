@@ -47,6 +47,10 @@ describe('navigation', () => {
         expect(
             locate(sections, '/finance/transactions/12', 'bills')?.page.title,
         ).toBe('All');
+        // A counterparty and its contracts sit with invoices and bills.
+        expect(locate(sections, '/finance/counterparties/7')?.section.key).toBe(
+            'invoices',
+        );
         expect(locate(sections, '/equity')?.section.key).toBe('entities');
         expect(locate(sections, '/finance/wallets/inbox')?.section.key).toBe(
             'inbox',
