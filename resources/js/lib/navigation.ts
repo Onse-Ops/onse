@@ -161,6 +161,12 @@ export function buildNavigation(
                     href: bills.index(),
                     tab: 'bills',
                 },
+                // Vendors and customers with their contracts; agreement
+                // managers keep contracts there too.
+                !!(can['finance.view'] || can['agreements.manage']) && {
+                    title: t('Counterparties'),
+                    href: counterparties.index(),
+                },
                 !!can['finance.post'] && {
                     title: t('Settings'),
                     href: invoices.settings(),
@@ -360,11 +366,6 @@ export function buildNavigation(
             !!can['finance.view'] && {
                 title: t('P&L structure'),
                 href: pnl.structure(),
-                group: 'books',
-            },
-            !!(can['finance.view'] || can['agreements.manage']) && {
-                title: t('Counterparties'),
-                href: counterparties.index(),
                 group: 'books',
             },
             !!can['finance.view'] && {
