@@ -42,6 +42,7 @@ import financeSettings from '@/routes/finance/settings';
 import transactions from '@/routes/finance/transactions';
 import wallets from '@/routes/finance/wallets';
 import walletRules from '@/routes/finance/wallets/rules';
+import complianceSettings from '@/routes/compliance/settings';
 import { structure } from '@/routes/holding';
 import entities from '@/routes/holding/entities';
 import entityFields from '@/routes/holding/fields';
@@ -344,6 +345,11 @@ export function buildNavigation(
             !!can['entities.manage:global'] && {
                 title: t('Company fields'),
                 href: entityFields.index(),
+                group: 'company',
+            },
+            !!can['compliance.manage:global'] && {
+                title: t('Compliance'),
+                href: complianceSettings.edit(),
                 group: 'company',
             },
             !!can['finance.view'] && {

@@ -12,6 +12,7 @@ use App\Models\BankImportRow;
 use App\Models\BudgetVersion;
 use App\Models\CalendarEvent;
 use App\Models\Compensation;
+use App\Models\ComplianceRequest;
 use App\Models\Counterparty;
 use App\Models\Currency;
 use App\Models\Engagement;
@@ -60,7 +61,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class AuditScope
 {
-    public const AREAS = ['finance', 'payroll', 'people', 'holding', 'equity', 'budgets', 'admin', 'auth'];
+    public const AREAS = ['finance', 'payroll', 'people', 'compliance', 'holding', 'equity', 'budgets', 'admin', 'auth'];
 
     /** Area by subject class. */
     private const AREA_BY_CLASS = [
@@ -74,6 +75,7 @@ final class AuditScope
         Person::class => 'people', PersonDocument::class => 'people', Engagement::class => 'people', Compensation::class => 'people',
         Agreement::class => 'people', AgreementSigner::class => 'people', AgreementTemplate::class => 'people',
         TimeOffRequest::class => 'people', Holiday::class => 'people', CalendarEvent::class => 'people',
+        ComplianceRequest::class => 'compliance',
         Entity::class => 'holding', EntityField::class => 'holding', EntityGroup::class => 'holding', EntityOfficer::class => 'holding', EntityOwnership::class => 'holding',
         EquityPlan::class => 'equity', EquityGrant::class => 'equity', EquityEvent::class => 'equity',
         BudgetVersion::class => 'budgets', PnlLine::class => 'budgets',
@@ -81,7 +83,7 @@ final class AuditScope
     ];
 
     /** Older rows were written under these log names. */
-    private const AREA_BY_LOG = ['rbac' => 'admin', 'equity' => 'equity', 'people' => 'people', 'payroll' => 'payroll', 'finance' => 'finance', 'auth' => 'auth', 'admin' => 'admin'];
+    private const AREA_BY_LOG = ['rbac' => 'admin', 'compliance' => 'compliance', 'equity' => 'equity', 'people' => 'people', 'payroll' => 'payroll', 'finance' => 'finance', 'auth' => 'auth', 'admin' => 'admin'];
 
     /** Events that are about signing in and account security. */
     private const AUTH_EVENTS = ['login', 'logout', 'login_failed', 'api_token_created', 'api_token_revoked', 'password_changed', 'password_reset',
@@ -122,7 +124,7 @@ final class AuditScope
             AccountingPeriod::class, EquityPlan::class, GlAccount::class, RecurringTemplate::class,
             Wallet::class, WalletRule::class, JournalEntry::class, Invoice::class, TaxRate::class => [$a('entity_id'), [], []],
             MoneyAccount::class => [$a('entity_id'), [], [$a('person_id')]],
-            Engagement::class, EntityOfficer::class, Agreement::class, TimeOffRequest::class => [$a('entity_id'), [$a('person_id')], []],
+            Engagement::class, EntityOfficer::class, Agreement::class, TimeOffRequest::class, ComplianceRequest::class => [$a('entity_id'), [$a('person_id')], []],
             Holiday::class, CalendarEvent::class => [$a('entity_id'), [], []],
             EntityOwnership::class => [$a('entity_id'), [$a('owner_person_id')], []],
             Person::class => [null, [(int) $s->getKey()], []],

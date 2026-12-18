@@ -13,6 +13,7 @@ enum SystemRole: string
     case Hr = 'hr';
     case Manager = 'manager';
     case Auditor = 'auditor';
+    case Compliance = 'compliance';
     case Employee = 'employee';
 
     public function label(): string
@@ -23,6 +24,7 @@ enum SystemRole: string
             self::Hr => 'HR',
             self::Manager => 'Entity manager',
             self::Auditor => 'Auditor',
+            self::Compliance => 'Compliance',
             self::Employee => 'Employee',
         };
     }
@@ -35,6 +37,7 @@ enum SystemRole: string
             self::Hr => 'People, agreements and signing. No salary amounts unless granted.',
             self::Manager => 'Day-to-day finance and budgets within their entity.',
             self::Auditor => 'Read-only access to books, people and the audit log.',
+            self::Compliance => 'KYC files of officers and beneficial owners, incl. source of funds.',
             self::Employee => 'Self-service portal only.',
         };
     }
@@ -66,6 +69,13 @@ enum SystemRole: string
                 Permission::FinanceView, Permission::FinancePost,
                 Permission::PeopleView,
                 Permission::BudgetView, Permission::BudgetEdit,
+            ],
+            // Money documents (source of funds/wealth) stay out of HR unless
+            // someone is given this role as well.
+            self::Compliance => [
+                Permission::EntitiesView,
+                Permission::PeopleView,
+                Permission::ComplianceView, Permission::ComplianceManage,
             ],
             self::Auditor => [
                 Permission::EntitiesView,

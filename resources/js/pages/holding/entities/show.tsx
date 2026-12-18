@@ -11,6 +11,10 @@ import {
     type CustomFieldValue,
 } from '@/components/holding/custom-fields';
 import {
+    ComplianceTab,
+    type ComplianceData,
+} from '@/components/compliance/compliance-tab';
+import {
     EntityDocumentsCard,
     type EntityDocumentRow,
 } from '@/components/holding/entity-documents-card';
@@ -115,6 +119,7 @@ type Props = {
     documents: EntityDocumentRow[];
     documentTypes: { value: string; label: string }[];
     notes: EntityNoteRow[];
+    compliance: ComplianceData | null;
 };
 
 type PaysWith = {
@@ -169,6 +174,7 @@ export default function EntityShow({
     documents,
     documentTypes,
     notes,
+    compliance,
 }: Props) {
     const { t, locale } = useTrans();
 
@@ -190,6 +196,16 @@ export default function EntityShow({
         { key: 'officers', label: t('Officers'), count: officers.length },
         { key: 'documents', label: t('Documents'), count: documents.length },
         { key: 'notes', label: t('Notes'), count: notes.length },
+        ...(compliance
+            ? [
+                  {
+                      key: 'compliance',
+                      label: t('Compliance'),
+                      count: compliance.parties.filter((p) => p.status !== 'ok')
+                          .length,
+                  },
+              ]
+            : []),
         ...(paysWith || peoplePolicy
             ? [{ key: 'people', label: t('People and pay') }]
             : []),
@@ -755,6 +771,13 @@ export default function EntityShow({
                         entityId={entity.id}
                         notes={notes}
                         canAdd={canManage}
+                    />
+                )}
+
+                {tab === 'compliance' && compliance && (
+                    <ComplianceTab
+                        entity={{ id: entity.id, name: entity.name }}
+                        data={compliance}
                     />
                 )}
 

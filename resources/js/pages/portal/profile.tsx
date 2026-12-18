@@ -61,6 +61,8 @@ type Props = {
     payoutOptions: PayoutOptions;
     documents: PersonDocumentRow[];
     documentTypes: DocumentType[];
+    /** Companies that asked for documents still missing. */
+    requested: { company: string; items: string[] }[];
     countries: string[];
     profile: ProfileSummary;
     step: Step;
@@ -470,6 +472,7 @@ function DocumentsStep({
     documentTypes,
     countries,
     profile,
+    requested,
 }: Props) {
     const { t } = useTrans();
     const hasIdentity = profile.items.find(
@@ -478,6 +481,16 @@ function DocumentsStep({
 
     return (
         <div className="flex flex-col gap-6">
+            {requested.map((r) => (
+                <Alert key={r.company}>
+                    <AlertDescription>
+                        {t(':company asks for: :items.', {
+                            company: r.company,
+                            items: r.items.join(', '),
+                        })}
+                    </AlertDescription>
+                </Alert>
+            ))}
             {!hasIdentity && (
                 <Alert>
                     <AlertDescription>
@@ -492,9 +505,8 @@ function DocumentsStep({
                 documents={documents}
                 types={documentTypes}
                 countries={countries}
-                canVerify={false}
                 description={t(
-                    'Files are encrypted. Only you and the people team can open them.',
+                    'Files are encrypted. Only you, the people team and the compliance team of your companies can open them.',
                 )}
             />
             <StepNav back="tax" next="payout" submit={false} />

@@ -68,6 +68,7 @@ class HandleInertiaRequests extends Middleware
                     'entities.manage:global' => $user->access()->can(Permission::EntitiesManage),
                     'people.view:global' => $user->access()->can(Permission::PeopleView),
                     'agreements.manage:global' => $user->access()->can(Permission::AgreementsManage),
+                    'compliance.manage:global' => $user->access()->can(Permission::ComplianceManage),
                     // The people calendar: anyone with a person record, or who reads people.
                     'calendar' => PeopleCalendar::canOpen($user),
                 ] : [],

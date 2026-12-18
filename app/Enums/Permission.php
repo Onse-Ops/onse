@@ -35,6 +35,10 @@ enum Permission: string
     case PayrollApprove = 'payroll.approve';
     case PayrollPay = 'payroll.pay';
 
+    /** KYC files of a company's officers and beneficial owners (Compliance tab). */
+    case ComplianceView = 'compliance.view';
+    case ComplianceManage = 'compliance.manage';
+
     case EquityView = 'equity.view';
     case EquityManage = 'equity.manage';
 
@@ -84,6 +88,8 @@ enum Permission: string
             self::PayrollPrepare => __('Prepare payroll'),
             self::PayrollApprove => __('Approve payroll'),
             self::PayrollPay => __('Pay payroll'),
+            self::ComplianceView => __('View compliance files'),
+            self::ComplianceManage => __('Manage compliance files'),
             self::EquityView => __('View equity'),
             self::EquityManage => __('Manage equity'),
             self::BudgetView => __('View budgets'),
@@ -106,6 +112,7 @@ enum Permission: string
             'compensation' => __('Compensation'),
             'agreements' => __('Agreements'),
             'payroll' => __('Payroll'),
+            'compliance' => __('Compliance'),
             'equity' => __('Equity'),
             'budget' => __('Budgets'),
             'reports' => __('Reports'),
