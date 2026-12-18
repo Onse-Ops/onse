@@ -351,4 +351,18 @@ class CounterpartyAgreementTest extends TestCase
             }
         }
     }
+
+    public function test_creating_in_another_company_is_refused_before_signers_are_checked(): void
+    {
+        // A manager of another company learns nothing about who may sign here.
+        $other = Entity::factory()->create();
+        $manager = $this->userWith(['agreements.manage', 'people.view'], $other);
+
+        foreach ([$this->owner->email, 'nobody@example.com'] as $email) {
+            $this->actingAs($manager)->post(route('people.agreements.store'), $this->payload([
+                'signers' => [['role' => 'company', 'name' => 'x', 'email' => $email]],
+            ]))->assertForbidden()->assertSessionDoesntHaveErrors();
+        }
+        $this->assertSame(0, Agreement::query()->count());
+    }
 }

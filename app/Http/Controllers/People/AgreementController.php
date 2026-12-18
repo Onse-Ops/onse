@@ -99,7 +99,6 @@ class AgreementController extends Controller
         /** @var User $user */
         $user = $request->user();
         $data = $this->validated($request);
-        Gate::authorize(Permission::AgreementsManage->value, (int) $data['entity_id']);
         $person = filled($data['person_id'] ?? null) ? Person::query()->whereKey($data['person_id'])->firstOrFail() : null;
 
         $agreement = DB::transaction(function () use ($data, $request, $documents, $user, $person) {
@@ -494,6 +493,9 @@ class AgreementController extends Controller
         }
         /** @var User $user */
         $user = $request->user();
+        // Before any check on people, signers or counterparties: their errors
+        // must not tell someone about a company they cannot manage.
+        Gate::forUser($user)->authorize(Permission::AgreementsManage->value, (int) $data['entity_id']);
         $entityId = (int) $data['entity_id'];
 
         if (filled($data['counterparty_id'] ?? null)) {
