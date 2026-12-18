@@ -3,10 +3,13 @@
 namespace App\Counterparties;
 
 use App\Audit\Audit;
+use App\Enums\AgreementStatus;
 use App\Enums\CounterpartyDocumentType;
+use App\Models\Agreement;
 use App\Models\Counterparty;
 use App\Models\CounterpartyDocument;
 use App\Models\User;
+use App\People\AgreementDocuments;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
@@ -82,6 +85,60 @@ final class CounterpartyDocuments
         }
     }
 
+    /**
+     * File a signed counterparty agreement in the counterparty's documents:
+     * the final PDF of a generated contract, or the uploaded PDF itself (its
+     * signature certificate stays on the agreement). Idempotent: an agreement
+     * is filed once (also backed by a unique index on agreement_id).
+     * $actor null = completed by the last signer through their link.
+     */
+    public function fileAgreement(Agreement $agreement, ?User $actor = null): ?CounterpartyDocument
+    {
+        $documents = app(AgreementDocuments::class);
+
+        return DB::transaction(function () use ($agreement, $actor, $documents): ?CounterpartyDocument {
+            // Serialises concurrent filings of the same agreement.
+            /** @var Agreement|null $agreement */
+            $agreement = Agreement::query()->with('counterparty')->whereKey($agreement->id)->lockForUpdate()->first();
+            if ($agreement === null || $agreement->counterparty === null || $agreement->status !== AgreementStatus::Signed) {
+                return null;
+            }
+            if (CounterpartyDocument::query()->where('agreement_id', $agreement->id)->exists()) {
+                return null;
+            }
+
+            $source = $agreement->isGenerated() ? $agreement->signed_path : $agreement->document_path;
+            $contents = $source !== null ? $documents->disk($agreement)->get($source) : null;
+            if ($contents === null || $contents === '') {
+                return null;
+            }
+
+            $path = 'counterparties/'.$agreement->counterparty->id.'/documents/'.Str::random(40).'.enc';
+            $this->disk()->put($path, Crypt::encryptString($contents));
+            // A rolled-back filing must not leave its file behind.
+            DB::afterRollBack(fn () => $this->disk()->delete($path));
+
+            $document = CounterpartyDocument::query()->create([
+                'counterparty_id' => $agreement->counterparty->id,
+                'entity_id' => $agreement->entity_id,
+                'agreement_id' => $agreement->id,
+                'type' => CounterpartyDocumentType::Contract->value,
+                'title' => mb_substr($agreement->title, 0, 160),
+                'issued_on' => ($agreement->signed_on ?? $agreement->completed_at)?->toDateString(),
+                'expires_on' => $agreement->expiry_date?->toDateString(),
+                'path' => $path,
+                'original_name' => str($agreement->title)->slug()->limit(60, '')->append('-signed.pdf')->toString(),
+                'mime' => 'application/pdf',
+                'size' => strlen($contents),
+                'uploaded_by_id' => $actor?->id,
+            ]);
+
+            $this->audit('document_uploaded', $actor, $document, ['agreement_id' => $agreement->id]);
+
+            return $document;
+        });
+    }
+
     public function contents(CounterpartyDocument $document): string
     {
         return Crypt::decryptString((string) $this->disk()->get($document->path));
@@ -113,7 +170,7 @@ final class CounterpartyDocuments
     }
 
     /** @param  array<string, mixed>  $extra */
-    private function audit(string $event, User $actor, CounterpartyDocument $document, array $extra = []): void
+    private function audit(string $event, ?User $actor, CounterpartyDocument $document, array $extra = []): void
     {
         Audit::log($event, $document->counterparty, [
             'entity_id' => $document->entity_id,
@@ -121,7 +178,7 @@ final class CounterpartyDocuments
             'type' => $document->type->value,
             'name' => $document->displayName(),
             ...$extra,
-        ], $actor, 'finance');
+        ], $actor, 'finance', anonymous: $actor === null);
     }
 
     private function disk(): Filesystem

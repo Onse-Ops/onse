@@ -3,6 +3,7 @@
 namespace App\People;
 
 use App\Audit\Audit;
+use App\Counterparties\CounterpartyDocuments;
 use App\Enums\AgreementStatus;
 use App\Ledger\LedgerException;
 use App\Models\Agreement;
@@ -37,6 +38,7 @@ final class Signing
     public function __construct(
         private readonly AgreementDocuments $documents,
         private readonly AgreementRenderer $renderer,
+        private readonly CounterpartyDocuments $counterpartyDocuments,
     ) {}
 
     public function send(Agreement $agreement, User $user): Agreement
@@ -112,6 +114,10 @@ final class Signing
             if ($signers->isEmpty()) {
                 throw new LedgerException(__('Add at least one signer.'), 'signers');
             }
+            if ($askPerson && $agreement->isWithCounterparty()) {
+                // Nobody on the other side has a login or a person record to confirm with.
+                throw new LedgerException(__('A counterparty agreement cannot ask for a confirmation. Record it as signed.'), 'ask_person');
+            }
             if ($askPerson && ! $signers->contains('role', 'employee')) {
                 throw new LedgerException(__('Add the person as a signer to ask them to confirm.'), 'signers');
             }
@@ -143,7 +149,7 @@ final class Signing
 
             if (! $askPerson) {
                 // Nobody is asked anything: no mails about it either.
-                return $this->complete($agreement, notify: false);
+                return $this->complete($agreement, notify: false, actor: $user);
             }
 
             $agreement->forceFill(['status' => AgreementStatus::Sent])->save();
@@ -336,11 +342,26 @@ final class Signing
         });
     }
 
-    private function complete(Agreement $agreement, bool $notify = true): Agreement
+    /** @param  User|null  $actor  who recorded it; null when the last signer completed it */
+    private function complete(Agreement $agreement, bool $notify = true, ?User $actor = null): Agreement
     {
         $agreement->forceFill(['status' => AgreementStatus::Signed, 'completed_at' => now()])->save();
         $this->event($agreement, null, 'completed', null);
         $this->documents->generateSigned($agreement->fresh());
+        if ($agreement->isWithCounterparty()) {
+            // Filed with the counterparty's papers once the signature is committed.
+            $id = $agreement->id;
+            DB::afterCommit(function () use ($id, $actor) {
+                try {
+                    if ($signed = Agreement::query()->find($id)) {
+                        $this->counterpartyDocuments->fileAgreement($signed, $actor);
+                    }
+                } catch (\Throwable $e) {
+                    // The agreement is signed either way; the copy can be filed by hand.
+                    report($e);
+                }
+            });
+        }
         if (! $notify) {
             return $agreement->fresh();
         }

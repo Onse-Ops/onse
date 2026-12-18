@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $agreement_id
  * @property int $position
- * @property string $role employee | company
+ * @property string $role employee (the agreement's person) | company (for our entity) | counterparty (for the other company, typed name + email)
  * @property int|null $person_id
  * @property int|null $user_id
  * @property string $name

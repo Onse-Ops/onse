@@ -11,6 +11,7 @@ use App\Models\Agreement;
 use App\Models\AgreementSigner;
 use App\Models\AgreementTemplate;
 use App\Models\Compensation;
+use App\Models\Counterparty;
 use App\Models\Engagement;
 use App\Models\Entity;
 use App\Models\EntityOfficer;
@@ -47,7 +48,7 @@ class AgreementController extends Controller
         $status = AgreementStatus::tryFrom((string) $request->query('status'));
 
         return Inertia::render('people/agreements/index', [
-            'agreements' => Agreement::query()->with(['person:id,legal_name,preferred_name', 'entity:id,code', 'signers'])
+            'agreements' => Agreement::query()->with(['person:id,legal_name,preferred_name', 'counterparty:id,name', 'entity:id,code', 'signers'])
                 ->when($ids !== null, fn ($q) => $q->whereIn('entity_id', $ids))
                 ->when($current && $user->can(Permission::AgreementsManage->value, $current), fn ($q) => $q->where('entity_id', $current->id))
                 ->when($status, fn ($q, $s) => $q->where('status', $s))
@@ -57,7 +58,7 @@ class AgreementController extends Controller
                     'id' => $a->id,
                     'title' => $a->title,
                     'type' => $a->type->label(),
-                    'person' => ['id' => $a->person_id, 'name' => $a->person->displayName()],
+                    ...self::party($a),
                     'entity' => $a->entity->code,
                     'status' => $a->status->value,
                     'statusLabel' => self::statusLabel($a),
@@ -80,10 +81,15 @@ class AgreementController extends Controller
         if ($person !== null && ! PeopleAccess::can($user, $person, Permission::PeopleView)) {
             $person = null;
         }
+        // ?counterparty=ID: a contract with a vendor or customer (from its page).
+        $counterparty = $person === null && $request->filled('counterparty')
+            ? Counterparty::query()->active()->whereKey($request->integer('counterparty'))->first()
+            : null;
 
         return Inertia::render('people/agreements/form', [
             'agreement' => null,
-            'person' => $person ? ['id' => $person->id, 'name' => $person->displayName(), 'legalName' => $person->legal_name, 'email' => $person->email] : null,
+            'person' => $person ? self::personProps($person) : null,
+            'counterparty' => $counterparty ? self::counterpartyProps($counterparty) : null,
             ...$this->formOptions($user, $person),
         ]);
     }
@@ -94,7 +100,7 @@ class AgreementController extends Controller
         $user = $request->user();
         $data = $this->validated($request);
         Gate::authorize(Permission::AgreementsManage->value, (int) $data['entity_id']);
-        $person = Person::query()->whereKey($data['person_id'])->firstOrFail();
+        $person = filled($data['person_id'] ?? null) ? Person::query()->whereKey($data['person_id'])->firstOrFail() : null;
 
         $agreement = DB::transaction(function () use ($data, $request, $documents, $user, $person) {
             $agreement = Agreement::query()->create([...$this->attributes($data), 'created_by' => $user->id]);
@@ -118,7 +124,7 @@ class AgreementController extends Controller
         $canManage = $user->can(Permission::AgreementsManage->value, $agreement->entity_id);
         abort_unless($canManage || $this->isOwnSentAgreement($user, $agreement), 403);
 
-        $agreement->load(['person', 'entity', 'engagement', 'signers', 'events.signer', 'creator:id,name', 'recorder:id,name']);
+        $agreement->load(['person', 'counterparty', 'entity', 'engagement', 'signers', 'events.signer', 'creator:id,name', 'recorder:id,name']);
 
         return Inertia::render('people/agreements/show', [
             'agreement' => [
@@ -128,7 +134,7 @@ class AgreementController extends Controller
                 'typeLabel' => $agreement->type->label(),
                 'status' => $agreement->status->value,
                 'statusLabel' => self::statusLabel($agreement),
-                'person' => ['id' => $agreement->person->id, 'name' => $agreement->person->displayName()],
+                ...self::party($agreement),
                 'entity' => ['id' => $agreement->entity->id, 'code' => $agreement->entity->code, 'name' => $agreement->entity->name],
                 'signedOn' => $agreement->signed_on?->toDateString(),
                 'recordedBy' => $agreement->recorder?->name,
@@ -175,7 +181,7 @@ class AgreementController extends Controller
         /** @var User $user */
         $user = $request->user();
         $this->authorizeDraft($user, $agreement);
-        $agreement->load('signers', 'person');
+        $agreement->load('signers', 'person', 'counterparty');
         // The text may hold pay or personal details filled by someone with
         // more rights: this viewer gets it masked and cannot change it.
         $withheld = AgreementRenderer::withheldFor($user, $agreement);
@@ -187,6 +193,7 @@ class AgreementController extends Controller
                 'id' => $agreement->id,
                 'entityId' => $agreement->entity_id,
                 'personId' => $agreement->person_id,
+                'counterpartyId' => $agreement->counterparty_id,
                 'engagementId' => $agreement->engagement_id,
                 'compensationId' => $agreement->compensation_id,
                 'templateId' => $agreement->template_id,
@@ -202,7 +209,8 @@ class AgreementController extends Controller
                 'hasUpload' => ! $agreement->isGenerated() && $agreement->document_path !== null,
                 'signers' => $agreement->signers->map(fn (AgreementSigner $s) => ['role' => $s->role, 'person_id' => $s->person_id, 'name' => $s->name, 'email' => $s->email])->values(),
             ],
-            'person' => ['id' => $agreement->person->id, 'name' => $agreement->person->displayName(), 'legalName' => $agreement->person->legal_name, 'email' => $agreement->person->email],
+            'person' => $agreement->person ? self::personProps($agreement->person) : null,
+            'counterparty' => $agreement->counterparty ? self::counterpartyProps($agreement->counterparty) : null,
             ...$this->formOptions($user, $agreement->person, $agreement->entity_id),
         ]);
     }
@@ -222,13 +230,14 @@ class AgreementController extends Controller
             // The text holds details this user cannot see: it stays as it is
             // (a new upload still replaces it), and so do the records it was filled from.
             unset($data['body_html']);
-            $data = [...$data, 'template_id' => $agreement->template_id, 'person_id' => $agreement->person_id, 'engagement_id' => $agreement->engagement_id, 'compensation_id' => $agreement->compensation_id, 'keep_body' => true];
+            $data = [...$data, 'template_id' => $agreement->template_id, 'person_id' => $agreement->person_id, 'counterparty_id' => $agreement->counterparty_id, 'engagement_id' => $agreement->engagement_id, 'compensation_id' => $agreement->compensation_id, 'keep_body' => true];
         }
 
         $this->assertTextMatchesLinks($agreement, $data, $request, $renderer);
 
         DB::transaction(function () use ($agreement, $data, $request, $documents) {
             $agreement->update($this->attributes($data));
+            $agreement->load('person');
             $this->syncSigners($agreement, $data['signers'] ?? [], $agreement->person);
             $this->applyDocument($agreement, $data, $request, $documents);
         });
@@ -270,7 +279,7 @@ class AgreementController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $agreement->status === AgreementStatus::Signed
             ? __('Recorded as signed.')
-            : __('Recorded. :name is asked to confirm it.', ['name' => $agreement->person->displayName()])]);
+            : __('Recorded. :name is asked to confirm it.', ['name' => $agreement->partyName()])]);
 
         return back();
     }
@@ -354,6 +363,31 @@ class AgreementController extends Controller
         ]);
     }
 
+    /**
+     * Who the agreement is with, for the pages: a person or a counterparty.
+     *
+     * @return array{person: array{id: int, name: string}|null, counterparty: array{id: int, name: string}|null}
+     */
+    private static function party(Agreement $agreement): array
+    {
+        return [
+            'person' => $agreement->person ? ['id' => $agreement->person->id, 'name' => $agreement->person->displayName()] : null,
+            'counterparty' => $agreement->counterparty ? ['id' => $agreement->counterparty->id, 'name' => $agreement->counterparty->name] : null,
+        ];
+    }
+
+    /** @return array{id: int, name: string, legalName: string, email: string|null} */
+    private static function personProps(Person $person): array
+    {
+        return ['id' => $person->id, 'name' => $person->displayName(), 'legalName' => $person->legal_name, 'email' => $person->email];
+    }
+
+    /** @return array{id: int, name: string, email: string|null} */
+    private static function counterpartyProps(Counterparty $counterparty): array
+    {
+        return ['id' => $counterparty->id, 'name' => $counterparty->name, 'email' => $counterparty->email];
+    }
+
     /** A recorded agreement still open waits for the person's confirmation, not a signature. */
     private static function statusLabel(Agreement $agreement): string
     {
@@ -363,7 +397,8 @@ class AgreementController extends Controller
     /** The person sees their agreements once sent (drafts are HR's work in progress). */
     private function isOwnSentAgreement(User $user, Agreement $agreement): bool
     {
-        return $agreement->status !== AgreementStatus::Draft && PeopleAccess::isSelf($user, $agreement->person);
+        // A counterparty agreement has no person: nobody sees it as their own.
+        return $agreement->status !== AgreementStatus::Draft && $agreement->person !== null && PeopleAccess::isSelf($user, $agreement->person);
     }
 
     /** The stored text reveals details this user may not see. */
@@ -413,7 +448,9 @@ class AgreementController extends Controller
     {
         $data = $request->validate([
             'entity_id' => ['required', 'integer', 'exists:entities,id'],
-            'person_id' => ['required', 'integer', 'exists:persons,id'],
+            // With a person or with a counterparty, never both.
+            'person_id' => ['nullable', 'required_without:counterparty_id', 'prohibits:counterparty_id', 'integer', 'exists:persons,id'],
+            'counterparty_id' => ['nullable', 'required_without:person_id', 'integer', 'exists:counterparties,id'],
             'engagement_id' => ['nullable', 'integer', 'exists:engagements,id'],
             'compensation_id' => ['nullable', 'integer', 'exists:compensations,id'],
             'template_id' => ['nullable', 'integer', 'exists:agreement_templates,id'],
@@ -428,7 +465,7 @@ class AgreementController extends Controller
             'fields.*' => ['nullable', 'string', 'max:1000'],
             'document' => ['nullable', 'file', 'mimes:pdf', 'max:20480'],
             'signers' => ['array', 'max:10'],
-            'signers.*.role' => ['required', Rule::in(['employee', 'company'])],
+            'signers.*.role' => ['required', Rule::in(['employee', 'company', 'counterparty'])],
             'signers.*.person_id' => ['nullable', 'integer', 'exists:persons,id'],
             'signers.*.name' => ['required', 'string', 'max:255'],
             'signers.*.email' => ['required', 'email', 'max:255'],
@@ -455,6 +492,18 @@ class AgreementController extends Controller
         if ($agreement !== null && (int) $data['entity_id'] !== $agreement->entity_id) {
             throw ValidationException::withMessages(['entity_id' => __('A draft stays in its entity.')]);
         }
+        /** @var User $user */
+        $user = $request->user();
+        $entityId = (int) $data['entity_id'];
+
+        if (filled($data['counterparty_id'] ?? null)) {
+            return $this->validatedForCounterparty($data, $agreement, $entityId);
+        }
+        if ($agreement !== null && $agreement->isWithCounterparty()) {
+            throw ValidationException::withMessages(['person_id' => __('A draft stays with its counterparty.')]);
+        }
+        $data['counterparty_id'] = null;
+
         // Engagement and pay must belong to this person and entity.
         if (filled($data['engagement_id'] ?? null) && ! Engagement::query()->whereKey($data['engagement_id'])->where('person_id', $data['person_id'])->where('entity_id', $data['entity_id'])->exists()) {
             throw ValidationException::withMessages(['engagement_id' => __('Choose an engagement of this person in this entity.')]);
@@ -462,9 +511,6 @@ class AgreementController extends Controller
         if (filled($data['compensation_id'] ?? null) && ! Compensation::query()->whereKey($data['compensation_id'])->where('engagement_id', $data['engagement_id'] ?? 0)->exists()) {
             throw ValidationException::withMessages(['compensation_id' => __('Choose pay of the selected engagement.')]);
         }
-        /** @var User $user */
-        $user = $request->user();
-        $entityId = (int) $data['entity_id'];
         $person = Person::query()->whereKey($data['person_id'])->firstOrFail();
 
         // The author must see the person, and the person must belong to the entity.
@@ -479,7 +525,48 @@ class AgreementController extends Controller
         // Signers are who the records say, not what was typed: the link and
         // code go to the stored address, the certificate shows the stored name.
         foreach ($data['signers'] ?? [] as $i => $signer) {
+            if ($signer['role'] === 'counterparty') {
+                throw ValidationException::withMessages(["signers.$i.role" => __('Only a counterparty agreement has signers for the other company.')]);
+            }
             $data['signers'][$i] = $this->resolveSigner($entityId, $person, $signer, $i);
+        }
+
+        return $data;
+    }
+
+    /**
+     * A contract with a vendor or customer: no person, engagement or pay.
+     * Our side signs as usual; their side signs by name and email.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function validatedForCounterparty(array $data, ?Agreement $agreement, int $entityId): array
+    {
+        if ($agreement !== null && ! $agreement->isWithCounterparty()) {
+            throw ValidationException::withMessages(['counterparty_id' => __('A draft stays with its person.')]);
+        }
+        $counterparty = Counterparty::query()->whereKey($data['counterparty_id'])->firstOrFail();
+        if ($counterparty->archived_at !== null) {
+            throw ValidationException::withMessages(['counterparty_id' => __('This counterparty is archived.')]);
+        }
+        if (filled($data['engagement_id'] ?? null)) {
+            throw ValidationException::withMessages(['engagement_id' => __('An agreement with a counterparty has no engagement.')]);
+        }
+        if (filled($data['compensation_id'] ?? null)) {
+            throw ValidationException::withMessages(['compensation_id' => __('An agreement with a counterparty has no pay.')]);
+        }
+        $data['person_id'] = null;
+        $data['engagement_id'] = null;
+        $data['compensation_id'] = null;
+
+        foreach ($data['signers'] ?? [] as $i => $signer) {
+            $data['signers'][$i] = match ($signer['role']) {
+                // Their contact signs through the emailed link and code, as typed.
+                'counterparty' => ['role' => 'counterparty', 'person_id' => null, 'name' => trim((string) $signer['name']), 'email' => mb_strtolower(trim((string) $signer['email']))],
+                'company' => $this->resolveSigner($entityId, null, $signer, $i),
+                default => throw ValidationException::withMessages(["signers.$i.role" => __('A counterparty agreement is signed by our company and the counterparty.')]),
+            };
         }
 
         return $data;
@@ -489,9 +576,12 @@ class AgreementController extends Controller
      * @param  array<string, mixed>  $signer
      * @return array{role: string, person_id: int|null, name: string, email: string}
      */
-    private function resolveSigner(int $entityId, Person $person, array $signer, int $i): array
+    private function resolveSigner(int $entityId, ?Person $person, array $signer, int $i): array
     {
-        if ($signer['role'] === 'employee') {
+        if ($signer['role'] !== 'company') {
+            if ($person === null) {
+                throw ValidationException::withMessages(["signers.$i.role" => __('A counterparty agreement is signed by our company and the counterparty.')]);
+            }
             if (blank($person->email)) {
                 throw ValidationException::withMessages(["signers.$i.email" => __('Add an email address to :name first.', ['name' => $person->displayName()])]);
             }
@@ -524,7 +614,7 @@ class AgreementController extends Controller
      */
     private function attributes(array $data): array
     {
-        return collect($data)->only(['entity_id', 'person_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential', 'fields'])->all();
+        return collect($data)->only(['entity_id', 'person_id', 'counterparty_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential', 'fields'])->all();
     }
 
     /** @param array<string, mixed> $data */
@@ -562,12 +652,12 @@ class AgreementController extends Controller
     /**
      * @param  list<array<string, mixed>>  $signers
      */
-    private function syncSigners(Agreement $agreement, array $signers, Person $person): void
+    private function syncSigners(Agreement $agreement, array $signers, ?Person $person): void
     {
         $agreement->signers()->delete();
 
         // Default: the person signs first, then (optionally) the company.
-        if ($signers === [] && filled($person->email)) {
+        if ($signers === [] && $person !== null && filled($person->email)) {
             $signers = [['role' => 'employee', 'person_id' => $person->id, 'name' => $person->legal_name, 'email' => $person->email]];
         }
 
@@ -601,6 +691,9 @@ class AgreementController extends Controller
                         ? $e->compensations->map(fn (Compensation $c) => ['id' => $c->id, 'label' => (string) BigDecimal::of($c->amount)->strippedOfTrailingZeros().' '.$c->currency_code.' '.$c->period->label().' · '.$c->effective_from->toDateString()])->values()
                         : [],
                 ])->values() : [],
+            // Vendors and customers a contract may be with (their email prefills their signer).
+            'counterparties' => Counterparty::query()->active()->orderBy('name')->get(['id', 'name', 'email'])
+                ->map(fn (Counterparty $c) => self::counterpartyProps($c))->values(),
             'signatories' => $this->signatories(array_values($entities->map(fn (Entity $e) => $e->id)->all())),
         ];
     }

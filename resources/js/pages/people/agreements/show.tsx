@@ -31,6 +31,7 @@ import {
 import { useTrans } from '@/hooks/use-trans';
 import { formatDateTime } from '@/lib/format';
 import { formatDate } from '@/lib/intl';
+import counterparties from '@/routes/finance/counterparties';
 import agreements from '@/routes/people/agreements';
 import persons from '@/routes/persons';
 
@@ -42,7 +43,8 @@ type Props = {
         typeLabel: string;
         status: string;
         statusLabel: string;
-        person: { id: number; name: string };
+        person: { id: number; name: string } | null;
+        counterparty: { id: number; name: string } | null;
         entity: { id: number; code: string; name: string };
         signedOn: string | null;
         recordedBy: string | null;
@@ -188,12 +190,22 @@ export default function AgreementShow({ agreement: a, canManage }: Props) {
                     >
                         {a.statusLabel}
                     </Badge>
-                    <Link
-                        href={persons.show(a.person.id)}
-                        className="hover:underline"
-                    >
-                        {a.person.name}
-                    </Link>
+                    {a.person && (
+                        <Link
+                            href={persons.show(a.person.id)}
+                            className="hover:underline"
+                        >
+                            {a.person.name}
+                        </Link>
+                    )}
+                    {a.counterparty && (
+                        <Link
+                            href={counterparties.show(a.counterparty.id)}
+                            className="hover:underline"
+                        >
+                            {a.counterparty.name}
+                        </Link>
+                    )}
                     {a.engagement && (
                         <span className="text-muted-foreground">
                             {a.engagement}
@@ -271,7 +283,14 @@ export default function AgreementShow({ agreement: a, canManage }: Props) {
                                             <span className="text-xs text-muted-foreground">
                                                 {s.role === 'company'
                                                     ? t('for the company')
-                                                    : ''}
+                                                    : s.role === 'counterparty'
+                                                      ? t('for :name', {
+                                                            name:
+                                                                a.counterparty
+                                                                    ?.name ??
+                                                                '',
+                                                        })
+                                                      : ''}
                                             </span>
                                             <div className="text-xs text-muted-foreground">
                                                 {s.email}
@@ -480,7 +499,8 @@ function RecordDialog({ id, person }: { id: number; person: string | null }) {
                         message={
                             errors.agreement ??
                             errors.document ??
-                            errors.signers
+                            errors.signers ??
+                            errors.ask_person
                         }
                     />
                     <DialogFooter>

@@ -14,7 +14,8 @@ use Spatie\Activitylog\Support\LogOptions;
 /**
  * @property int $id
  * @property int $entity_id
- * @property int $person_id
+ * @property int|null $person_id the person this agreement is with; null for a counterparty agreement
+ * @property int|null $counterparty_id the vendor / customer company this agreement is with; null for a person agreement
  * @property int|null $engagement_id
  * @property int|null $compensation_id
  * @property int|null $template_id
@@ -52,11 +53,11 @@ class Agreement extends Model
     {
         return LogOptions::defaults()->useLogName('people')
             // Status moves are logged as their own events (sent, signed, voided).
-            ->logOnly(['title', 'type', 'effective_date', 'expiry_date', 'auto_renew', 'engagement_id', 'compensation_id', 'template_id'])
+            ->logOnly(['title', 'type', 'counterparty_id', 'effective_date', 'expiry_date', 'auto_renew', 'engagement_id', 'compensation_id', 'template_id'])
             ->logOnlyDirty()->dontLogEmptyChanges();
     }
 
-    protected $fillable = ['entity_id', 'person_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential', 'body_html', 'fields', 'created_by'];
+    protected $fillable = ['entity_id', 'person_id', 'counterparty_id', 'engagement_id', 'compensation_id', 'template_id', 'type', 'title', 'effective_date', 'expiry_date', 'auto_renew', 'sequential', 'body_html', 'fields', 'created_by'];
 
     protected $attributes = ['status' => 'draft', 'sequential' => true, 'auto_renew' => false];
 
@@ -90,6 +91,28 @@ class Agreement extends Model
     public function person(): BelongsTo
     {
         return $this->belongsTo(Person::class);
+    }
+
+    /** @return BelongsTo<Counterparty, $this> */
+    public function counterparty(): BelongsTo
+    {
+        return $this->belongsTo(Counterparty::class);
+    }
+
+    /** With a counterparty (a company), not a person: no portal, no personal merge fields. */
+    public function isWithCounterparty(): bool
+    {
+        return $this->counterparty_id !== null;
+    }
+
+    /** Who the agreement is with: the person's display name or the counterparty's name. */
+    public function partyName(): string
+    {
+        if ($this->counterparty_id !== null) {
+            return (string) $this->counterparty?->name;
+        }
+
+        return (string) $this->person?->displayName();
     }
 
     /** @return BelongsTo<Engagement, $this> */
