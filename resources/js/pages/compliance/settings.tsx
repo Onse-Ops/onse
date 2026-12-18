@@ -20,6 +20,7 @@ import complianceSettings from '@/routes/compliance/settings';
 type Settings = {
     ubo_threshold: number;
     address_max_age_months: number | null;
+    directors_manage: boolean;
     officer: string[];
     owner: string[];
 };
@@ -44,6 +45,7 @@ export default function ComplianceSettings({
             settings.address_max_age_months === null
                 ? ''
                 : String(settings.address_max_age_months),
+        directors_manage: settings.directors_manage,
         officer: settings.officer,
         owner: settings.owner,
     });
@@ -133,6 +135,38 @@ export default function ComplianceSettings({
                             <InputError
                                 message={form.errors.address_max_age_months}
                             />
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t('Who handles the files')}</CardTitle>
+                        <CardDescription>
+                            {t(
+                                'Roles with the compliance permissions (Settings → Roles) handle the files of their companies. By default: Compliance and Finance.',
+                            )}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="flex items-start gap-3">
+                            <Checkbox
+                                id="directors-manage"
+                                checked={form.data.directors_manage}
+                                onCheckedChange={(v) =>
+                                    form.setData('directors_manage', v === true)
+                                }
+                            />
+                            <div className="grid gap-1">
+                                <Label htmlFor="directors-manage">
+                                    {t('Directors handle their own company')}
+                                </Label>
+                                <p className="text-sm text-muted-foreground">
+                                    {t(
+                                        'A user linked to an active director of a company can see it and handle its compliance files, while the office lasts. No role needed.',
+                                    )}
+                                </p>
+                            </div>
                         </div>
                     </CardContent>
                 </Card>

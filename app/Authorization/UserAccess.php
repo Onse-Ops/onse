@@ -2,6 +2,8 @@
 
 namespace App\Authorization;
 
+use App\Compliance\ComplianceSettings;
+use App\Enums\OfficerRole;
 use App\Enums\Permission;
 use App\Enums\SystemRole;
 use App\Models\Entity;
@@ -20,6 +22,9 @@ use Illuminate\Support\Facades\DB;
  * - Inactive users have no permissions at all.
  * - An integration's service user holds only what its abilities map to, in
  *   its entities (or all of them); never through roles, never owner.
+ * - A person who is an active director of a company handles its compliance
+ *   files (and sees the company), unless Settings → Compliance turns it off:
+ *   granted by the officer record, not by a role, and gone when it ends.
  */
 final class UserAccess
 {
@@ -70,7 +75,40 @@ final class UserAccess
             }
         }
 
+        foreach (self::directorships($user) as $entityId) {
+            foreach (self::DIRECTOR_PERMISSIONS as $permission) {
+                $byEntity[$entityId][$permission->value] = true;
+            }
+        }
+
         return new self($isOwner, $global, $byEntity);
+    }
+
+    /** What an active director holds in their own company. */
+    public const DIRECTOR_PERMISSIONS = [Permission::EntitiesView, Permission::ComplianceView, Permission::ComplianceManage];
+
+    /**
+     * Companies where the user's person is an active director today.
+     *
+     * @return list<int>
+     */
+    private static function directorships(User $user): array
+    {
+        if (! ComplianceSettings::directorsManage()) {
+            return [];
+        }
+        $today = now()->toDateString();
+
+        $ids = DB::table('entity_officers')
+            ->join('persons', 'persons.id', '=', 'entity_officers.person_id')
+            ->where('persons.user_id', $user->id)
+            ->whereNull('persons.archived_at')
+            ->where('entity_officers.role', OfficerRole::Director->value)
+            ->whereDate('entity_officers.effective_from', '<=', $today)
+            ->where(fn ($q) => $q->whereNull('entity_officers.effective_to')->orWhereDate('entity_officers.effective_to', '>=', $today))
+            ->distinct()->pluck('entity_officers.entity_id')->all();
+
+        return array_values(array_map(intval(...), $ids));
     }
 
     private static function forIntegration(User $user): self

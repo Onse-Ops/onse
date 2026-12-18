@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Holding;
 
+use App\Compliance\DirectorAccess;
 use App\Enums\OfficerRole;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
@@ -19,7 +20,9 @@ class OfficerController extends Controller
     {
         Gate::authorize(Permission::EntitiesManage->value, $entity);
 
-        $entity->officers()->create($this->validated($request));
+        $data = $this->validated($request);
+        DirectorAccess::check($request->user(), $entity, $data);
+        $entity->officers()->create($data);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Officer added.')]);
 
@@ -31,7 +34,9 @@ class OfficerController extends Controller
         Gate::authorize(Permission::EntitiesManage->value, $entity);
         abort_unless($officer->entity_id === $entity->id, 404);
 
-        $officer->update($this->validated($request, $officer));
+        $data = $this->validated($request, $officer);
+        DirectorAccess::check($request->user(), $entity, $data, $officer);
+        $officer->update($data);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Officer saved.')]);
 
