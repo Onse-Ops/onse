@@ -92,7 +92,7 @@ class EquityController extends Controller
                 ? Person::query()->whereNull('archived_at')->relatedToEntities([$entity->id])->orderBy('legal_name')->get()->map(fn (Person $p) => ['id' => $p->id, 'name' => $p->displayName()])
                 : [],
             'agreements' => $entity && $user->can(Permission::EquityManage->value, $entity)
-                ? Agreement::query()->where('entity_id', $entity->id)->where('status', AgreementStatus::Signed->value)->orderByDesc('id')->get(['id', 'title', 'person_id'])
+                ? Agreement::query()->where('entity_id', $entity->id)->whereNotNull('person_id')->where('status', AgreementStatus::Signed->value)->orderByDesc('id')->get(['id', 'title', 'person_id'])
                 : [],
             'canManage' => $entity !== null && $user->can(Permission::EquityManage->value, $entity),
         ]);

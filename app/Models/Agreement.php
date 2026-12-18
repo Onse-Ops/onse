@@ -161,4 +161,14 @@ class Agreement extends Model
     {
         return $this->body_html !== null;
     }
+
+    /**
+     * Copies filed in the counterparty's documents (counterparty agreements).
+     *
+     * @return HasMany<CounterpartyDocument, $this>
+     */
+    public function filedCopies(): HasMany
+    {
+        return $this->hasMany(CounterpartyDocument::class);
+    }
 }

@@ -54,6 +54,10 @@ final class Signing
             if ($signers->isEmpty()) {
                 throw new LedgerException(__('Add at least one signer.'), 'signers');
             }
+            if ($agreement->isWithCounterparty() && ! $signers->contains(fn ($s) => $s->role === 'counterparty')) {
+                // Otherwise our side alone would "sign" a contract filed as theirs.
+                throw new LedgerException(__('Add someone from the counterparty to sign.'), 'signers');
+            }
 
             if ($agreement->body_html !== null && $this->renderer->unresolved($agreement->body_html) !== []) {
                 // Merge fields typed into the text (or left for someone with

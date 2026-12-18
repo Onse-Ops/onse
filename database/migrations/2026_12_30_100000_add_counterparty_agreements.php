@@ -21,8 +21,9 @@ return new class extends Migration
 
         Schema::table('counterparty_documents', function (Blueprint $table) {
             $table->foreignId('agreement_id')->nullable()->after('entity_id')->constrained()->nullOnDelete();
-            // One filed copy per agreement (filing is idempotent).
-            $table->unique('agreement_id');
+            // Filed copies of an agreement (the contract, and for an uploaded
+            // one its signature certificate); fileAgreement is idempotent.
+            $table->index('agreement_id');
         });
 
         if (DB::getDriverName() === 'pgsql') {
@@ -37,7 +38,7 @@ return new class extends Migration
         }
 
         Schema::table('counterparty_documents', function (Blueprint $table) {
-            $table->dropUnique(['agreement_id']);
+            $table->dropIndex(['agreement_id']);
             $table->dropConstrainedForeignId('agreement_id');
         });
 

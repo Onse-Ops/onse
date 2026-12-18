@@ -176,6 +176,36 @@ class CounterpartyAgreementTest extends TestCase
         // Filing again changes nothing.
         $this->assertNull(app(CounterpartyDocuments::class)->fileAgreement($agreement));
         $this->assertSame(1, CounterpartyDocument::query()->count());
+
+        // Finance reads the filed copy, but only agreement managers change it.
+        $finance = $this->userWith(['finance.view', 'finance.post'], $this->entity);
+        $this->actingAs($finance)->get(route('finance.counterparties.documents.show', $doc))->assertOk();
+        $this->actingAs($finance)->delete(route('finance.counterparties.documents.destroy', $doc))->assertForbidden();
+        $this->actingAs($finance)->put(route('finance.counterparties.documents.update', $doc), ['type' => 'other'])->assertForbidden();
+        $legal = $this->userWith(['agreements.manage'], $this->entity);
+        $this->actingAs($legal)->delete(route('finance.counterparties.documents.destroy', $doc))->assertSessionHasNoErrors();
+        $this->assertSame(0, CounterpartyDocument::query()->count());
+
+        // A removed (or never filed) copy can be filed again.
+        $this->artisan('counterparties:file-agreements')->assertSuccessful();
+        $this->assertSame($agreement->id, CounterpartyDocument::query()->sole()->agreement_id);
+        $this->artisan('counterparties:file-agreements')->assertSuccessful();
+        $this->assertSame(1, CounterpartyDocument::query()->count());
+
+        // The agreement's own reminder covers the filed copy.
+        Notification::fake();
+        CounterpartyDocument::query()->update(['expires_on' => now()->addDays(5)->toDateString()]);
+        $this->artisan('counterparties:document-reminders')->expectsOutputToContain('0 documents');
+    }
+
+    public function test_a_counterparty_contract_needs_someone_from_their_side_to_sign(): void
+    {
+        $agreement = $this->draft(['signers' => [
+            ['role' => 'company', 'person_id' => $this->director->id, 'name' => 'x', 'email' => 'dan@example.com'],
+        ]]);
+
+        $this->actingAs($this->owner)->post(route('people.agreements.send', $agreement))->assertSessionHasErrors('signers');
+        $this->assertSame('draft', $agreement->fresh()->status->value);
     }
 
     public function test_recorded_counterparty_agreement_is_filed_and_cannot_ask_for_confirmation(): void
@@ -191,11 +221,13 @@ class CounterpartyAgreementTest extends TestCase
         $this->assertSame('signed', $agreement->fresh()->status->value);
         Notification::assertNotSentTo(new AnonymousNotifiable, SignatureRequested::class);
 
-        $doc = CounterpartyDocument::query()->sole();
+        // The uploaded contract, plus its signature certificate.
+        $this->assertSame(['contract', 'other'], CounterpartyDocument::query()->orderBy('id')->get()->map(fn ($d) => $d->type->value)->all());
+        $doc = CounterpartyDocument::query()->where('type', 'contract')->sole();
         $this->assertSame($agreement->id, $doc->agreement_id);
         $this->assertSame($this->owner->id, $doc->uploaded_by_id);
         $this->assertSame('2026-01-15', $doc->issued_on?->toDateString());
-        // An uploaded contract is filed as the uploaded PDF itself.
+        // The contract is the uploaded PDF itself.
         $this->assertSame('%PDF-1.4 signed with Acme', app(CounterpartyDocuments::class)->contents($doc));
     }
 

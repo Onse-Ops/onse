@@ -87,9 +87,9 @@ final class CounterpartyDocuments
 
     /**
      * File a signed counterparty agreement in the counterparty's documents:
-     * the final PDF of a generated contract, or the uploaded PDF itself (its
-     * signature certificate stays on the agreement). Idempotent: an agreement
-     * is filed once (also backed by a unique index on agreement_id).
+     * the final PDF of a generated contract, or the uploaded PDF with its
+     * signature certificate. Idempotent: an agreement is filed once (under a
+     * row lock on the agreement). Returns the contract's copy.
      * $actor null = completed by the last signer through their link.
      */
     public function fileAgreement(Agreement $agreement, ?User $actor = null): ?CounterpartyDocument
@@ -107,33 +107,45 @@ final class CounterpartyDocuments
                 return null;
             }
 
-            $source = $agreement->isGenerated() ? $agreement->signed_path : $agreement->document_path;
-            $contents = $source !== null ? $documents->disk($agreement)->get($source) : null;
-            if ($contents === null || $contents === '') {
-                return null;
+            // A generated contract's final PDF carries its signatures; an
+            // uploaded one is filed with its signature certificate beside it.
+            $slug = str($agreement->title)->slug()->limit(60, '')->toString();
+            $files = $agreement->isGenerated()
+                ? [[$agreement->signed_path, CounterpartyDocumentType::Contract, $agreement->title, $slug.'-signed.pdf']]
+                : [
+                    [$agreement->document_path, CounterpartyDocumentType::Contract, $agreement->title, $slug.'.pdf'],
+                    [$agreement->signed_path, CounterpartyDocumentType::Other, __(':title, signature certificate', ['title' => $agreement->title], 'en'), $slug.'-certificate.pdf'],
+                ];
+
+            $document = null;
+            foreach ($files as [$source, $type, $title, $name]) {
+                $contents = $source !== null ? $documents->disk($agreement)->get($source) : null;
+                if ($contents === null || $contents === '') {
+                    continue;
+                }
+
+                $path = 'counterparties/'.$agreement->counterparty->id.'/documents/'.Str::random(40).'.enc';
+                $this->disk()->put($path, Crypt::encryptString($contents));
+                // A rolled-back filing must not leave its file behind.
+                DB::afterRollBack(fn () => $this->disk()->delete($path));
+
+                $filed = CounterpartyDocument::query()->create([
+                    'counterparty_id' => $agreement->counterparty->id,
+                    'entity_id' => $agreement->entity_id,
+                    'agreement_id' => $agreement->id,
+                    'type' => $type->value,
+                    'title' => mb_substr($title, 0, 160),
+                    'issued_on' => ($agreement->signed_on ?? $agreement->completed_at)?->toDateString(),
+                    'expires_on' => $type === CounterpartyDocumentType::Contract ? $agreement->expiry_date?->toDateString() : null,
+                    'path' => $path,
+                    'original_name' => $name,
+                    'mime' => 'application/pdf',
+                    'size' => strlen($contents),
+                    'uploaded_by_id' => $actor?->id,
+                ]);
+                $this->audit('document_uploaded', $actor, $filed, ['agreement_id' => $agreement->id]);
+                $document ??= $filed;
             }
-
-            $path = 'counterparties/'.$agreement->counterparty->id.'/documents/'.Str::random(40).'.enc';
-            $this->disk()->put($path, Crypt::encryptString($contents));
-            // A rolled-back filing must not leave its file behind.
-            DB::afterRollBack(fn () => $this->disk()->delete($path));
-
-            $document = CounterpartyDocument::query()->create([
-                'counterparty_id' => $agreement->counterparty->id,
-                'entity_id' => $agreement->entity_id,
-                'agreement_id' => $agreement->id,
-                'type' => CounterpartyDocumentType::Contract->value,
-                'title' => mb_substr($agreement->title, 0, 160),
-                'issued_on' => ($agreement->signed_on ?? $agreement->completed_at)?->toDateString(),
-                'expires_on' => $agreement->expiry_date?->toDateString(),
-                'path' => $path,
-                'original_name' => str($agreement->title)->slug()->limit(60, '')->append('-signed.pdf')->toString(),
-                'mime' => 'application/pdf',
-                'size' => strlen($contents),
-                'uploaded_by_id' => $actor?->id,
-            ]);
-
-            $this->audit('document_uploaded', $actor, $document, ['agreement_id' => $agreement->id]);
 
             return $document;
         });

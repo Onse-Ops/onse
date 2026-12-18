@@ -24,8 +24,16 @@ final class CounterpartyDocumentAccess
         return self::holdsAny($user, self::READ, $document->entity_id);
     }
 
+    /**
+     * A copy filed from a signed agreement is the agreement's record: finance
+     * reads it, but only agreement managers rename or remove it.
+     */
     public static function canManage(User $user, CounterpartyDocument $document): bool
     {
+        if ($document->agreement_id !== null) {
+            return $user->access()->can(Permission::AgreementsManage, $document->entity_id);
+        }
+
         return self::canManageFor($user, $document->entity_id);
     }
 
