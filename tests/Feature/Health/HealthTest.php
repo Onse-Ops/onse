@@ -6,6 +6,7 @@ use App\Support\Health\HealthCheck;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class HealthTest extends TestCase
@@ -51,7 +52,20 @@ class HealthTest extends TestCase
             ->assertJsonPath('checks.database.ok', true)
             ->assertJsonPath('checks.cache.ok', true)
             ->assertJsonPath('checks.scheduler.last_run_seconds_ago', 0)
-            ->assertJsonPath('checks.queue.failed_24h', 1);
+            ->assertJsonPath('checks.queue.failed_24h', 1)
+            ->assertJsonPath('checks.storage.ok', true)
+            ->assertJsonPath('checks.storage.disk', config('filesystems.documents'));
+    }
+
+    public function test_an_unreachable_documents_disk_fails_the_check(): void
+    {
+        config(['onse.health_token' => 'secret-token', 'filesystems.documents' => 'broken']);
+        Storage::shouldReceive('disk')->with('broken')->andThrow(new \RuntimeException('no bucket'));
+
+        $this->getJson('/health', ['Authorization' => 'Bearer secret-token'])
+            ->assertStatus(503)
+            ->assertJsonPath('checks.storage.ok', false)
+            ->assertJsonPath('checks.storage.error', 'RuntimeException');
     }
 
     public function test_a_stale_scheduler_fails_the_check(): void

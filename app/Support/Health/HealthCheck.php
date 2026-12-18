@@ -5,11 +5,12 @@ namespace App\Support\Health;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
  * Is this instance working, not just running: database, cache, a scheduler
- * that ran recently, and the queue. Read by `/health` for monitors (and the
+ * that ran recently, the queue and the documents disk. Read by `/health` for monitors (and the
  * hosted control plane); the scheduler leaves its heartbeat every minute.
  */
 class HealthCheck
@@ -34,6 +35,7 @@ class HealthCheck
             'cache' => $this->cache(),
             'scheduler' => $this->scheduler(),
             'queue' => $this->queue(),
+            'storage' => $this->storage(),
         ];
 
         return [
@@ -101,6 +103,27 @@ class HealthCheck
             ];
         } catch (Throwable $e) {
             return ['ok' => false, 'error' => class_basename($e)];
+        }
+    }
+
+    /**
+     * The documents disk answers. A listing (not an object lookup) so a
+     * missing bucket or wrong credentials fail: S3 answers 404 for a missing
+     * object and a missing bucket alike.
+     *
+     * @return array<string, mixed>
+     */
+    private function storage(): array
+    {
+        $name = (string) config('filesystems.documents');
+
+        try {
+            $start = hrtime(true);
+            Storage::disk($name)->directoryExists('health');
+
+            return ['ok' => true, 'disk' => $name, 'ms' => round((hrtime(true) - $start) / 1e6, 1)];
+        } catch (Throwable $e) {
+            return ['ok' => false, 'disk' => $name, 'error' => class_basename($e)];
         }
     }
 }

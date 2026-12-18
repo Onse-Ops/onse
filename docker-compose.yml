@@ -41,6 +41,15 @@ x-app: &app
         AUTHENTIK_CLIENT_ID: '${AUTHENTIK_CLIENT_ID:-}'
         AUTHENTIK_CLIENT_SECRET: '${AUTHENTIK_CLIENT_SECRET:-}'
         AUTHENTIK_REDIRECT_URI: http://localhost:8180/auth/authentik/callback
+        # Documents on S3: `docker compose --profile s3 up` and DOCUMENTS_DISK=s3
+        # in the host .env store them in the local MinIO below.
+        DOCUMENTS_DISK: '${DOCUMENTS_DISK:-local}'
+        AWS_ACCESS_KEY_ID: '${AWS_ACCESS_KEY_ID:-onse}'
+        AWS_SECRET_ACCESS_KEY: '${AWS_SECRET_ACCESS_KEY:-onse-secret}'
+        AWS_DEFAULT_REGION: '${AWS_DEFAULT_REGION:-us-east-1}'
+        AWS_BUCKET: '${AWS_BUCKET:-onse-documents}'
+        AWS_ENDPOINT: '${AWS_ENDPOINT:-http://minio:9000}'
+        AWS_USE_PATH_STYLE_ENDPOINT: '${AWS_USE_PATH_STYLE_ENDPOINT:-true}'
     extra_hosts:
         - 'host.docker.internal:host-gateway'
     volumes:
@@ -130,6 +139,36 @@ services:
             postgres:
                 condition: service_healthy
 
+    # --- Optional local S3 (docker compose --profile s3) --------------------
+    minio:
+        profiles: [s3]
+        image: minio/minio:latest
+        command: server /data --console-address :9001
+        environment:
+            MINIO_ROOT_USER: onse
+            MINIO_ROOT_PASSWORD: onse-secret
+        ports:
+            - '${ONSE_S3_PORT:-9100}:9000'
+            - '${ONSE_S3_CONSOLE_PORT:-9101}:9001'
+        volumes:
+            - s3data:/data
+        healthcheck:
+            test: ['CMD', 'mc', 'ready', 'local']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    minio-bucket:
+        profiles: [s3]
+        image: minio/mc:latest
+        depends_on:
+            minio:
+                condition: service_healthy
+        entrypoint: >-
+            sh -c "mc alias set local http://minio:9000 onse onse-secret &&
+            mc mb --ignore-existing local/onse-documents"
+
 volumes:
     storage:
     pgdata:
+    s3data:

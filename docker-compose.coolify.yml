@@ -72,6 +72,18 @@ x-app: &app
         # they can only when nobody else could. PAYOUT_SEAL_KEY defaults to one from APP_KEY.
         PAYOUT_SELF_APPROVAL: '${PAYOUT_SELF_APPROVAL:-false}'
         PAYOUT_SEAL_KEY: '${PAYOUT_SEAL_KEY:-}'
+        # Documents (agreements, receipts, ID scans, company records). Without
+        # DOCUMENTS_DISK=s3 they live in the `storage` volume. AWS_ENDPOINT and
+        # AWS_USE_PATH_STYLE_ENDPOINT=true for S3-compatible stores (R2, MinIO,
+        # Hetzner); AWS_ROOT puts this instance's files under a prefix.
+        DOCUMENTS_DISK: '${DOCUMENTS_DISK:-local}'
+        AWS_ACCESS_KEY_ID: '${AWS_ACCESS_KEY_ID:-}'
+        AWS_SECRET_ACCESS_KEY: '${AWS_SECRET_ACCESS_KEY:-}'
+        AWS_DEFAULT_REGION: '${AWS_DEFAULT_REGION:-us-east-1}'
+        AWS_BUCKET: '${AWS_BUCKET:-}'
+        AWS_ENDPOINT: '${AWS_ENDPOINT:-}'
+        AWS_USE_PATH_STYLE_ENDPOINT: '${AWS_USE_PATH_STYLE_ENDPOINT:-false}'
+        AWS_ROOT: '${AWS_ROOT:-}'
         # /health shows version and checks only with this bearer token.
         HEALTH_TOKEN: '${HEALTH_TOKEN:-}'
         # Login methods. Without Authentik configured, password login is always on.
