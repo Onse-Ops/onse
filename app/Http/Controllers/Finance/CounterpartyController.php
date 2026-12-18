@@ -3,12 +3,19 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Actions\SetArchived;
+use App\Counterparties\CounterpartyDocumentAccess;
+use App\Enums\CounterpartyDocumentType;
 use App\Enums\CounterpartyKind;
+use App\Enums\EntityStatus;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Models\Counterparty;
+use App\Models\CounterpartyDocument;
+use App\Models\Entity;
+use App\Models\User;
 use App\Support\IsoCodes;
 use App\Support\Like;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,14 +30,18 @@ class CounterpartyController extends Controller
 {
     public function index(Request $request): Response
     {
-        abort_unless($request->user()->access()->canAnywhere(Permission::FinanceView), 403);
+        // Agreement managers keep contracts here too (CounterpartyDocumentAccess).
+        abort_unless(CounterpartyDocumentAccess::canOpenCounterparties($request->user()), 403);
 
+        // Without finance anywhere (agreement managers): no internal notes,
+        // vendor-site logins or ledger activity.
+        $finance = $request->user()->access()->canAnywhere(Permission::FinanceView);
         $search = trim((string) $request->query('search', ''));
         $archived = $request->boolean('archived');
 
         return Inertia::render('finance/counterparties/index', [
             'counterparties' => Counterparty::query()
-                ->withCount('lines')
+                ->when($finance, fn ($q) => $q->withCount('lines'))
                 ->when($search !== '', fn ($q) => $q->where(fn ($w) => Like::orWhereContains($w, 'name', $search)))
                 ->when($archived, fn ($q) => $q->whereNotNull('archived_at'), fn ($q) => $q->whereNull('archived_at'))
                 ->orderBy('name')
@@ -46,15 +57,84 @@ class CounterpartyController extends Controller
                     'country' => $c->country,
                     'email' => $c->email,
                     'website' => $c->website,
-                    'login' => $c->login,
-                    'notes' => $c->notes,
+                    'login' => $finance ? $c->login : null,
+                    'notes' => $finance ? $c->notes : null,
                     'archived' => $c->archived_at !== null,
-                    'linesCount' => $c->lines_count,
+                    'linesCount' => $finance ? $c->lines_count : null,
                 ]),
             'filters' => ['search' => $search, 'archived' => $archived],
             'kinds' => CounterpartyKind::options(),
             'countries' => IsoCodes::countries(),
             'canManage' => $request->user()->access()->canAnywhere(Permission::FinancePost),
+        ]);
+    }
+
+    /**
+     * One counterparty: details and the papers of the companies the viewer
+     * has access to (each file belongs to one of ours).
+     */
+    public function show(Request $request, Counterparty $counterparty): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless(CounterpartyDocumentAccess::canOpenCounterparties($user), 403);
+
+        $readable = CounterpartyDocumentAccess::entityIds($user);
+        $writable = CounterpartyDocumentAccess::entityIds($user, CounterpartyDocumentAccess::WRITE);
+        $today = CarbonImmutable::today();
+
+        $documents = CounterpartyDocument::query()->with(['uploadedBy:id,name', 'entity:id,name'])
+            ->where('counterparty_id', $counterparty->id)
+            ->when($readable !== null, fn ($q) => $q->whereIn('entity_id', $readable))
+            ->orderByRaw('expires_on is null')->orderBy('type')->orderByDesc('issued_on')->orderByDesc('id')
+            ->get()
+            ->map(fn (CounterpartyDocument $d) => [
+                'id' => $d->id,
+                'context' => $d->entity->name,
+                'entityId' => $d->entity_id,
+                'canManage' => CounterpartyDocumentAccess::canManage($user, $d),
+                'type' => $d->type->value,
+                'typeLabel' => $d->type->label(),
+                'title' => $d->title,
+                'name' => $d->displayName(),
+                'issuedOn' => $d->issued_on?->toDateString(),
+                'expiresOn' => $d->expires_on?->toDateString(),
+                'expiresInDays' => $d->expires_on !== null ? (int) $today->diffInDays($d->expires_on, false) : null,
+                'originalName' => $d->original_name,
+                'size' => $d->size,
+                'uploadedBy' => $d->uploadedBy?->name,
+                'uploadedAt' => $d->created_at->toIso8601String(),
+                'url' => route('finance.counterparties.documents.show', $d),
+            ])->values()->all();
+
+        $companies = Entity::query()
+            ->when($writable !== null, fn ($q) => $q->whereIn('id', $writable))
+            ->where('status', '<>', EntityStatus::Liquidated->value)
+            ->orderBy('name')->get(['id', 'name'])
+            ->map(fn (Entity $e) => ['id' => $e->id, 'name' => $e->name])->values()->all();
+
+        return Inertia::render('finance/counterparties/show', [
+            'counterparty' => [
+                'id' => $counterparty->id,
+                'name' => $counterparty->name,
+                'kind' => $counterparty->kind->value,
+                'kindLabel' => $counterparty->kind->label(),
+                'taxId' => $counterparty->tax_id,
+                'address' => $counterparty->address,
+                'country' => $counterparty->country,
+                'email' => $counterparty->email,
+                'website' => $counterparty->website,
+                'login' => $user->access()->canAnywhere(Permission::FinanceView) ? $counterparty->login : null,
+                'notes' => $user->access()->canAnywhere(Permission::FinanceView) ? $counterparty->notes : null,
+                'archived' => $counterparty->archived_at !== null,
+            ],
+            'documents' => $documents,
+            'documentTypes' => CounterpartyDocumentType::options(),
+            // Companies the viewer may file papers for.
+            'companies' => $companies,
+            'kinds' => CounterpartyKind::options(),
+            'countries' => IsoCodes::countries(),
+            'canEdit' => $user->access()->canAnywhere(Permission::FinancePost),
         ]);
     }
 

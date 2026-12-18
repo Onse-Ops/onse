@@ -1,26 +1,14 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { action } from '@/lib/action';
 import { Archive, ArchiveRestore, Pencil, Plus } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
+import { CounterpartyDialog } from '@/components/finance/counterparty-dialog';
 import { Pagination } from '@/components/admin/pagination';
-import { CountrySelect } from '@/components/country-select';
-import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-    DialogTrigger,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
-import { NativeSelect } from '@/components/ui/native-select';
 import {
     Table,
     TableBody,
@@ -47,7 +35,8 @@ type Row = {
     login: string | null;
     notes: string | null;
     archived: boolean;
-    linesCount: number;
+    /** null without finance access. */
+    linesCount: number | null;
 };
 
 type Props = {
@@ -154,9 +143,12 @@ export default function Counterparties({
                             {page.data.map((c) => (
                                 <TableRow key={c.id}>
                                     <TableCell>
-                                        <span className="font-medium">
+                                        <Link
+                                            href={counterparties.show(c.id)}
+                                            className="font-medium hover:underline"
+                                        >
                                             {c.name}
-                                        </span>
+                                        </Link>
                                         {(c.email || c.website || c.login) && (
                                             <div className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
                                                 {c.website && (
@@ -195,7 +187,7 @@ export default function Counterparties({
                                         {c.taxId ?? '—'}
                                     </TableCell>
                                     <TableCell className="text-right tabular-nums">
-                                        {c.linesCount}
+                                        {c.linesCount ?? '—'}
                                     </TableCell>
                                     <TableCell className="text-right">
                                         {canManage && (
@@ -253,175 +245,6 @@ export default function Counterparties({
                 <Pagination page={page} />
             </div>
         </>
-    );
-}
-
-function CounterpartyDialog({
-    kinds,
-    countries,
-    counterparty,
-    trigger,
-}: {
-    kinds: Props['kinds'];
-    countries: string[];
-    counterparty?: Row;
-    trigger: React.ReactNode;
-}) {
-    const { t } = useTrans();
-    const [open, setOpen] = useState(false);
-    const form = useForm({
-        name: counterparty?.name ?? '',
-        kind: counterparty?.kind ?? 'vendor',
-        tax_id: counterparty?.taxId ?? '',
-        address: counterparty?.address ?? '',
-        country: counterparty?.country ?? '',
-        email: counterparty?.email ?? '',
-        website: counterparty?.website ?? '',
-        login: counterparty?.login ?? '',
-        notes: counterparty?.notes ?? '',
-    });
-
-    const submit = (e: FormEvent) => {
-        e.preventDefault();
-        const options = {
-            preserveScroll: true,
-            onSuccess: () => {
-                setOpen(false);
-                if (!counterparty) form.reset();
-            },
-        };
-        if (counterparty) {
-            form.put(counterparties.update.url(counterparty.id), options);
-        } else {
-            form.post(counterparties.store.url(), options);
-        }
-    };
-
-    return (
-        <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>{trigger}</DialogTrigger>
-            <DialogContent>
-                <form onSubmit={submit} className="grid gap-4">
-                    <DialogHeader>
-                        <DialogTitle>
-                            {counterparty
-                                ? counterparty.name
-                                : t('Add counterparty')}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <div className="grid gap-2 sm:col-span-2">
-                            <Label htmlFor="cp-name">{t('Name')}</Label>
-                            <Input
-                                id="cp-name"
-                                value={form.data.name}
-                                onChange={(e) =>
-                                    form.setData('name', e.target.value)
-                                }
-                                required
-                            />
-                            <InputError message={form.errors.name} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="cp-kind">{t('Kind')}</Label>
-                            <NativeSelect
-                                id="cp-kind"
-                                value={form.data.kind}
-                                onChange={(e) =>
-                                    form.setData('kind', e.target.value)
-                                }
-                            >
-                                {kinds.map((k) => (
-                                    <option key={k.value} value={k.value}>
-                                        {k.label}
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="cp-country">{t('Country')}</Label>
-                            <CountrySelect
-                                id="cp-country"
-                                codes={countries}
-                                value={form.data.country}
-                                onChange={(v) => form.setData('country', v)}
-                            />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="cp-tax">{t('Tax or VAT ID')}</Label>
-                            <Input
-                                id="cp-tax"
-                                value={form.data.tax_id}
-                                onChange={(e) =>
-                                    form.setData('tax_id', e.target.value)
-                                }
-                            />
-                        </div>
-                        <div className="grid gap-2 sm:col-span-2">
-                            <Label htmlFor="cp-address">
-                                {t('Billing address')}
-                            </Label>
-                            <Textarea
-                                id="cp-address"
-                                rows={2}
-                                value={form.data.address}
-                                onChange={(e) =>
-                                    form.setData('address', e.target.value)
-                                }
-                            />
-                            <InputError message={form.errors.address} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="cp-email">
-                                {t('Email address')}
-                            </Label>
-                            <Input
-                                id="cp-email"
-                                type="email"
-                                value={form.data.email}
-                                onChange={(e) =>
-                                    form.setData('email', e.target.value)
-                                }
-                            />
-                            <InputError message={form.errors.email} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="cp-website">{t('Website')}</Label>
-                            <Input
-                                id="cp-website"
-                                inputMode="url"
-                                placeholder="figma.com"
-                                value={form.data.website}
-                                onChange={(e) =>
-                                    form.setData('website', e.target.value)
-                                }
-                            />
-                            <InputError message={form.errors.website} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="cp-login">{t('Login')}</Label>
-                            <Input
-                                id="cp-login"
-                                autoComplete="off"
-                                placeholder={t(
-                                    'Email or username used on their site',
-                                )}
-                                value={form.data.login}
-                                onChange={(e) =>
-                                    form.setData('login', e.target.value)
-                                }
-                            />
-                            <InputError message={form.errors.login} />
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button type="submit" disabled={form.processing}>
-                            {t('Save')}
-                        </Button>
-                    </DialogFooter>
-                </form>
-            </DialogContent>
-        </Dialog>
     );
 }
 

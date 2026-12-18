@@ -53,4 +53,10 @@ class Counterparty extends Model
     {
         $query->whereNull('archived_at');
     }
+
+    /** @return HasMany<CounterpartyDocument, $this> */
+    public function documents(): HasMany
+    {
+        return $this->hasMany(CounterpartyDocument::class);
+    }
 }

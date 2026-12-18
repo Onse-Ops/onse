@@ -362,7 +362,7 @@ export function buildNavigation(
                 href: pnl.structure(),
                 group: 'books',
             },
-            !!can['finance.view'] && {
+            !!(can['finance.view'] || can['agreements.manage']) && {
                 title: t('Counterparties'),
                 href: counterparties.index(),
                 group: 'books',

@@ -14,10 +14,7 @@ import {
     ComplianceTab,
     type ComplianceData,
 } from '@/components/compliance/compliance-tab';
-import {
-    EntityDocumentsCard,
-    type EntityDocumentRow,
-} from '@/components/holding/entity-documents-card';
+import { FilesCard, type FileRow } from '@/components/documents/files-card';
 import {
     EntityNotesCard,
     type EntityNoteRow,
@@ -116,7 +113,7 @@ type Props = {
         type: string;
         value: CustomFieldValue;
     }[];
-    documents: EntityDocumentRow[];
+    documents: FileRow[];
     documentTypes: { value: string; label: string }[];
     notes: EntityNoteRow[];
     compliance: ComplianceData | null;
@@ -758,11 +755,21 @@ export default function EntityShow({
                 )}
 
                 {tab === 'documents' && (
-                    <EntityDocumentsCard
-                        entityId={entity.id}
+                    <FilesCard
+                        title={t('Documents')}
+                        description={t(
+                            'Certificate of incorporation, articles, register extracts and licences. Files are stored encrypted.',
+                        )}
+                        titlePlaceholder={t('e.g. Register extract 2026')}
                         documents={documents}
                         types={documentTypes}
                         canManage={canManage}
+                        endpoints={{
+                            store: entities.documents.store.url(entity.id),
+                            update: (id) => entities.documents.update.url(id),
+                            destroy: (id) => entities.documents.destroy.url(id),
+                        }}
+                        only={['documents']}
                     />
                 )}
 
