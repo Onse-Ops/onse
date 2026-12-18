@@ -32,7 +32,7 @@ enum SystemRole: string
         return match ($this) {
             self::Owner => 'Full access to everything. Can only be granted globally.',
             self::Finance => 'Books, wallets, payroll payments and budgets.',
-            self::Hr => 'People, agreements and signing. No salary amounts unless granted.',
+            self::Hr => 'People, agreements, signing and compliance files. No salary amounts unless granted.',
             self::Manager => 'Day-to-day finance and budgets within their entity.',
             self::Auditor => 'Read-only access to books, people and the audit log.',
             self::Employee => 'Self-service portal only.',
@@ -58,6 +58,8 @@ enum SystemRole: string
                 Permission::EntitiesView,
                 Permission::PeopleView, Permission::PeopleManage,
                 Permission::AgreementsManage,
+                // KYC of officers and owners, incl. source of funds.
+                Permission::ComplianceView, Permission::ComplianceManage,
                 // No payroll: runs show every salary (needs compensation.view).
                 Permission::EquityView,
             ],

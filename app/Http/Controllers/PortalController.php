@@ -2,8 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Compliance\ComplianceAccess;
+use App\Compliance\ComplianceRequests;
 use App\Enums\PayrollStatus;
-use App\Enums\PersonDocumentType;
 use App\Equity\Vesting;
 use App\Http\Controllers\People\PersonDocumentController;
 use App\Models\AgreementSigner;
@@ -163,7 +164,9 @@ class PortalController extends Controller
             ],
             'payoutOptions' => app(PaymentMethods::class)->forPerson($person),
             'documents' => PersonDocumentController::rows($user, $person),
-            'documentTypes' => PersonDocumentType::options(),
+            'documentTypes' => ComplianceAccess::uploadableTypes($user, $person),
+            // Companies that asked for documents (Compliance tab → Request documents).
+            'requested' => app(ComplianceRequests::class)->openFor($person),
             'countries' => IsoCodes::countries(),
             'profile' => ProfileCompleteness::for($person),
             'step' => in_array($request->query('step'), ['personal', 'tax', 'documents', 'payout', 'review'], true) ? $request->query('step') : 'personal',

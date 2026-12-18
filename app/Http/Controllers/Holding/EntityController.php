@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Holding;
 
 use App\Actions\Holding\DeleteEntity;
+use App\Compliance\ComplianceAccess;
+use App\Compliance\ComplianceReport;
 use App\Enums\EntityDocumentType;
 use App\Enums\EntityStatus;
 use App\Enums\OfficerRole;
 use App\Enums\Permission;
+use App\Enums\PersonDocumentType;
 use App\Http\Controllers\Controller;
 use App\Ledger\LedgerException;
 use App\Models\Entity;
@@ -92,7 +95,7 @@ class EntityController extends Controller
         ]);
     }
 
-    public function show(Request $request, Entity $entity, PaymentMethods $methods): Response
+    public function show(Request $request, Entity $entity, PaymentMethods $methods, ComplianceReport $compliance): Response
     {
         Gate::authorize(Permission::EntitiesView->value, $entity);
 
@@ -169,6 +172,12 @@ class EntityController extends Controller
             'documents' => self::documentRows($entity),
             'documentTypes' => EntityDocumentType::options(),
             'notes' => self::noteRows($user, $entity),
+            // Officers' and beneficial owners' KYC files (compliance.view only).
+            'compliance' => fn () => ComplianceAccess::canViewCompany($user, $entity) ? [
+                ...$compliance->build($user, $entity),
+                'documentTypes' => PersonDocumentType::options(),
+                'countries' => IsoCodes::countries(),
+            ] : null,
         ]);
     }
 

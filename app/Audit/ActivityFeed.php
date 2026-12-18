@@ -31,6 +31,7 @@ final class ActivityFeed
         'finance' => Permission::FinanceView,
         'payroll' => Permission::PayrollView,
         'people' => Permission::PeopleManage,
+        'compliance' => Permission::ComplianceView,
         'holding' => Permission::EntitiesView,
         'equity' => Permission::EquityView,
         'budgets' => Permission::BudgetView,

@@ -29,6 +29,8 @@ Schedule::command('recurring:run')->dailyAt('06:30')->timezone('Europe/Berlin')-
 // Company documents (licences, extracts…) expiring in the next 30 days.
 Schedule::command('entities:document-reminders')->dailyAt('09:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
 
+Schedule::command('compliance:reminders')->dailyAt('09:05')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
+
 Schedule::command('agreements:reminders')->dailyAt('09:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
 
 // Public demo instance: start again from fresh demo data every night.

@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Audit\ActivityRecord;
 use App\Audit\AuditTagger;
 use App\Authorization\GateRegistrar;
+use App\Compliance\Parties;
 use App\Ledger\Fx\CoinGeckoRates;
 use App\Ledger\Fx\EcbRates;
 use App\Ledger\Fx\ExchangeRates;
@@ -35,6 +36,7 @@ class AppServiceProvider extends ServiceProvider
     {
         // One rate cache per request / job.
         $this->app->scoped(ExchangeRates::class);
+        $this->app->scoped(Parties::class);
 
         $this->app->bind(FetchExchangeRates::class, fn () => new FetchExchangeRates([
             new EcbRates,

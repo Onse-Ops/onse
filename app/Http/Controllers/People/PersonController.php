@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\People;
 
 use App\Actions\SetArchived;
+use App\Compliance\ComplianceAccess;
 use App\Enums\EngagementType;
 use App\Enums\Permission;
-use App\Enums\PersonDocumentType;
 use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\Controller;
 use App\Models\Entity;
@@ -15,7 +15,6 @@ use App\Models\Person;
 use App\Models\User;
 use App\People\Onboarding;
 use App\People\PeopleAccess;
-use App\People\PersonDocuments;
 use App\People\PersonEngagementData;
 use App\People\ProfileCompleteness;
 use App\Support\CurrentEntity;
@@ -150,8 +149,8 @@ class PersonController extends Controller
                     'isActive' => $o->isActiveOn($today),
                 ]),
             ...app(PersonEngagementData::class)->forShow($user, $person),
-            'documents' => PersonDocuments::canView($user, $person) ? PersonDocumentController::rows($user, $person) : null,
-            'documentTypes' => PersonDocumentType::options(),
+            'documents' => ComplianceAccess::canViewSomeOf($user, $person) ? PersonDocumentController::rows($user, $person) : null,
+            'documentTypes' => ComplianceAccess::uploadableTypes($user, $person),
             'countries' => IsoCodes::countries(),
             'profile' => $canManage ? ProfileCompleteness::for($person) : null,
             'activity' => ActivityController::recent($user, $person->id, 8),

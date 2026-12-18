@@ -284,7 +284,6 @@ export default function PersonShow({
                         documents={documents}
                         types={documentTypes}
                         countries={countries}
-                        canVerify={canManage}
                     />
                 )}
 
