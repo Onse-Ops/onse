@@ -1,6 +1,14 @@
-import { useForm } from '@inertiajs/react';
-import { FileText, Pencil, Trash2, Upload } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { router, useForm } from '@inertiajs/react';
+import {
+    Check,
+    CircleAlert,
+    FileText,
+    Pencil,
+    Trash2,
+    Upload,
+} from 'lucide-react';
+import { useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +36,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useTrans } from '@/hooks/use-trans';
 import { action } from '@/lib/action';
 import { formatDate } from '@/lib/intl';
+import { cn } from '@/lib/utils';
 import entities from '@/routes/holding/entities';
 
 export type EntityDocumentRow = {
@@ -51,6 +60,29 @@ type Option = { value: string; label: string };
 
 /** Documents within this many days of expiry are flagged. */
 const SOON = 30;
+
+/** What the server takes (EntityDocumentController::store). */
+const EXTENSIONS = [
+    'pdf',
+    'jpg',
+    'jpeg',
+    'png',
+    'webp',
+    'heic',
+    'heif',
+    'doc',
+    'docx',
+    'xls',
+    'xlsx',
+    'odt',
+    'ods',
+    'txt',
+];
+const ACCEPT =
+    'application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,.doc,.docx,.xls,.xlsx,.odt,.ods,.txt';
+const MAX_BYTES = 20 * 1024 * 1024;
+/** Files per drop: uploads go one by one and the server allows 60 a minute. */
+const MAX_FILES = 20;
 
 /**
  * Company records: certificate of incorporation, articles, register
@@ -84,7 +116,8 @@ export function EntityDocumentsCard({
                     <DocumentDialog entityId={entityId} types={types} />
                 )}
             </CardHeader>
-            <CardContent>
+            <CardContent className="grid gap-4">
+                {canManage && <DropZone entityId={entityId} />}
                 {documents.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
                         {t('No documents yet.')}
@@ -109,9 +142,17 @@ export function EntityDocumentsCard({
                                         </a>
                                         <ExpiryBadge days={d.expiresInDays} />
                                     </div>
+                                    {canManage && (
+                                        <CategoryPicker
+                                            document={d}
+                                            types={types}
+                                        />
+                                    )}
                                     <div className="mt-0.5 text-xs break-words text-muted-foreground">
                                         {[
-                                            d.title && d.typeLabel,
+                                            !canManage &&
+                                                d.title &&
+                                                d.typeLabel,
                                             d.issuedOn &&
                                                 t('issued :date', {
                                                     date: formatDate(
@@ -351,7 +392,7 @@ function DocumentDialog({
                             <Input
                                 id="edoc-file"
                                 type="file"
-                                accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,.doc,.docx,.xls,.xlsx,.odt,.ods,.txt"
+                                accept={ACCEPT}
                                 onChange={(e) =>
                                     form.setData(
                                         'file',
@@ -372,5 +413,250 @@ function DocumentDialog({
                 </form>
             </DialogContent>
         </Dialog>
+    );
+}
+
+/**
+ * Sort a document into a category without opening the edit dialog: files
+ * dropped in a batch arrive as "Other".
+ */
+function CategoryPicker({
+    document,
+    types,
+}: {
+    document: EntityDocumentRow;
+    types: Option[];
+}) {
+    const { t } = useTrans();
+
+    return (
+        <NativeSelect
+            aria-label={t('Category')}
+            className={cn(
+                'mt-1 h-7 w-auto py-0 text-xs',
+                document.type === 'other' && 'text-muted-foreground',
+            )}
+            value={document.type}
+            onChange={(e) =>
+                action.put(entities.documents.update.url(document.id), {
+                    type: e.target.value,
+                    title: document.title ?? '',
+                    issued_on: document.issuedOn ?? '',
+                    expires_on: document.expiresOn ?? '',
+                })
+            }
+        >
+            {types.map((ty) => (
+                <option key={ty.value} value={ty.value}>
+                    {ty.label}
+                </option>
+            ))}
+        </NativeSelect>
+    );
+}
+
+type Queued = {
+    key: string;
+    file: File;
+    status: 'waiting' | 'uploading' | 'done' | 'failed';
+    error?: string;
+};
+
+/**
+ * Drop several files at once. Each goes up in its own request, one after
+ * another, so one bad file doesn't stop the rest and no request grows past
+ * the server's limit. They arrive as "Other", named after the file.
+ */
+function DropZone({ entityId }: { entityId: number }) {
+    const { t } = useTrans();
+    const input = useRef<HTMLInputElement>(null);
+    const [over, setOver] = useState(false);
+    const [queue, setQueue] = useState<Queued[]>([]);
+    const busy = queue.some(
+        (q) => q.status === 'waiting' || q.status === 'uploading',
+    );
+
+    const patch = (key: string, change: Partial<Queued>) =>
+        setQueue((items) =>
+            items.map((q) => (q.key === key ? { ...q, ...change } : q)),
+        );
+
+    const upload = (item: Queued) =>
+        new Promise<boolean>((resolve) => {
+            let ok = false;
+            patch(item.key, { status: 'uploading' });
+            router.post(
+                entities.documents.store.url(entityId),
+                { file: item.file, batch: 1 },
+                {
+                    forceFormData: true,
+                    preserveScroll: true,
+                    preserveState: true,
+                    only: ['documents'],
+                    onSuccess: () => {
+                        ok = true;
+                        patch(item.key, { status: 'done' });
+                    },
+                    onError: (errors) =>
+                        patch(item.key, {
+                            status: 'failed',
+                            error:
+                                Object.values(errors)[0] ??
+                                t('The upload failed.'),
+                        }),
+                    onHttpException: () => {
+                        patch(item.key, {
+                            status: 'failed',
+                            error: t('The upload failed.'),
+                        });
+
+                        return false;
+                    },
+                    onNetworkError: () => {
+                        patch(item.key, {
+                            status: 'failed',
+                            error: t('The upload failed.'),
+                        });
+
+                        return false;
+                    },
+                    onFinish: () => resolve(ok),
+                },
+            );
+        });
+
+    const add = async (files: File[]) => {
+        if (busy || files.length === 0) {
+            return;
+        }
+        if (files.length > MAX_FILES) {
+            toast.error(
+                t('Drop up to :count files at a time.', { count: MAX_FILES }),
+            );
+
+            return;
+        }
+
+        const items: Queued[] = files.map((file, i) => {
+            const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+            const error = !EXTENSIONS.includes(ext)
+                ? t('This kind of file is not accepted.')
+                : file.size > MAX_BYTES
+                  ? t('The file is larger than 20 MB.')
+                  : file.size === 0
+                    ? t('The file is empty.')
+                    : undefined;
+
+            return {
+                key: `${Date.now()}-${i}-${file.name}`,
+                file,
+                status: error ? 'failed' : 'waiting',
+                error,
+            };
+        });
+        setQueue(items);
+
+        let uploaded = 0;
+        for (const item of items.filter((q) => q.status === 'waiting')) {
+            if (await upload(item)) {
+                uploaded++;
+            }
+        }
+        const failed = items.length - uploaded;
+        if (failed === 0) {
+            toast.success(
+                t(':count documents uploaded. Set their categories below.', {
+                    count: uploaded,
+                }),
+            );
+        } else {
+            toast.error(
+                t(':done uploaded, :failed failed.', {
+                    done: uploaded,
+                    failed,
+                }),
+            );
+        }
+    };
+
+    const onDrop = (e: DragEvent) => {
+        e.preventDefault();
+        setOver(false);
+        void add(Array.from(e.dataTransfer.files));
+    };
+
+    return (
+        <div className="grid gap-2">
+            <div
+                role="button"
+                tabIndex={busy ? -1 : 0}
+                aria-disabled={busy}
+                onClick={() => !busy && input.current?.click()}
+                onKeyDown={(e) => {
+                    if (!busy && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        input.current?.click();
+                    }
+                }}
+                onDragOver={(e) => {
+                    e.preventDefault();
+                    setOver(true);
+                }}
+                onDragLeave={() => setOver(false)}
+                onDrop={onDrop}
+                className={cn(
+                    'flex cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    over && 'border-primary bg-muted',
+                    busy && 'cursor-progress opacity-70',
+                )}
+            >
+                <Upload className="size-5" />
+                <span className="font-medium text-foreground">
+                    {t('Drop files here or click to choose')}
+                </span>
+                <span>
+                    {t(
+                        'Up to :count files at once, 20 MB each. Set the category after the upload.',
+                        { count: MAX_FILES },
+                    )}
+                </span>
+                <input
+                    ref={input}
+                    type="file"
+                    multiple
+                    accept={ACCEPT}
+                    className="hidden"
+                    onChange={(e) => {
+                        void add(Array.from(e.target.files ?? []));
+                        e.target.value = '';
+                    }}
+                />
+            </div>
+            {queue.length > 0 && (
+                <ul className="grid gap-1 text-sm" aria-live="polite">
+                    {queue.map((q) => (
+                        <li key={q.key} className="flex items-center gap-2">
+                            {q.status === 'done' ? (
+                                <Check className="size-4 shrink-0 text-positive" />
+                            ) : q.status === 'failed' ? (
+                                <CircleAlert className="size-4 shrink-0 text-destructive" />
+                            ) : q.status === 'uploading' ? (
+                                <Spinner className="size-4 shrink-0" />
+                            ) : (
+                                <FileText className="size-4 shrink-0 text-muted-foreground" />
+                            )}
+                            <span className="min-w-0 truncate">
+                                {q.file.name}
+                            </span>
+                            {q.error && (
+                                <span className="text-xs text-destructive">
+                                    {q.error}
+                                </span>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
     );
 }

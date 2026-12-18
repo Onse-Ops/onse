@@ -3,6 +3,7 @@
 namespace App\Support\Holding;
 
 use App\Audit\Audit;
+use App\Enums\EntityDocumentType;
 use App\Models\Entity;
 use App\Models\EntityDocument;
 use App\Models\User;
@@ -36,8 +37,14 @@ final class EntityDocuments
         $this->disk()->put($path, Crypt::encryptString($contents));
 
         try {
+            $details = $this->details($data);
+            if ($details['title'] === null && $details['type'] === EntityDocumentType::Other->value) {
+                // Without a category or a name the file's own name tells them apart.
+                $stem = trim(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
+                $details['title'] = $stem !== '' ? mb_substr($stem, 0, 160) : null;
+            }
             $document = DB::transaction(fn () => $entity->documents()->create([
-                ...$this->details($data),
+                ...$details,
                 'path' => $path,
                 'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
                 'mime' => (string) ($file->getMimeType() ?? 'application/octet-stream'),

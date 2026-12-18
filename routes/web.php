@@ -91,7 +91,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('officers', [OfficerController::class, 'store'])->name('officers.store');
         Route::put('officers/{officer}', [OfficerController::class, 'update'])->name('officers.update');
         Route::delete('officers/{officer}', [OfficerController::class, 'destroy'])->name('officers.destroy');
-        Route::post('documents', [EntityDocumentController::class, 'store'])->middleware('throttle:30,1')->name('documents.store');
+        Route::post('documents', [EntityDocumentController::class, 'store'])->middleware('throttle:60,1')->name('documents.store');
         Route::post('notes', [EntityNoteController::class, 'store'])->name('notes.store');
     });
     Route::get('entity-documents/{document}', [EntityDocumentController::class, 'show'])->name('holding.entities.documents.show');
