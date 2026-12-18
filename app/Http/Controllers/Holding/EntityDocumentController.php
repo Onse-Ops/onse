@@ -58,6 +58,8 @@ class EntityDocumentController extends Controller
             'Content-Type' => $document->mime,
             'Content-Disposition' => ($inline ? 'inline' : 'attachment').'; filename="'.$fallback.'"; filename*=UTF-8\'\''.rawurlencode($document->original_name),
             'X-Content-Type-Options' => 'nosniff',
+            // Opened inline on our origin: no scripts, no forms, no requests.
+            'Content-Security-Policy' => "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
             'Cache-Control' => 'private, no-store',
         ]);
     }

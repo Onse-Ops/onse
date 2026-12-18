@@ -5,14 +5,17 @@ namespace App\Http\Controllers\Finance;
 use App\Counterparties\CounterpartyDocumentAccess;
 use App\Counterparties\CounterpartyDocuments;
 use App\Enums\CounterpartyDocumentType;
+use App\Enums\EntityStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Counterparty;
 use App\Models\CounterpartyDocument;
+use App\Models\Entity;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 /**
@@ -33,6 +36,12 @@ class CounterpartyDocumentController extends Controller
             'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp,heic,heif,doc,docx,xls,xlsx,odt,ods,txt', 'max:20480'],
         ]);
         abort_unless(CounterpartyDocumentAccess::canManageFor($user, (int) $data['entity_id']), 403);
+        if ($counterparty->archived_at !== null) {
+            throw ValidationException::withMessages(['file' => __('This counterparty is archived.')]);
+        }
+        if (Entity::query()->whereKey($data['entity_id'])->value('status') === EntityStatus::Liquidated) {
+            throw ValidationException::withMessages(['entity_id' => __('This company is liquidated.')]);
+        }
 
         $documents->store($user, $counterparty, $request->file('file'), $data);
         if (! $request->boolean('batch')) {
@@ -55,6 +64,8 @@ class CounterpartyDocumentController extends Controller
             'Content-Type' => $document->mime,
             'Content-Disposition' => ($inline ? 'inline' : 'attachment').'; filename="'.$fallback.'"; filename*=UTF-8\'\''.rawurlencode($document->original_name),
             'X-Content-Type-Options' => 'nosniff',
+            // Opened inline on our origin: no scripts, no forms, no requests.
+            'Content-Security-Policy' => "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
             'Cache-Control' => 'private, no-store',
         ]);
     }

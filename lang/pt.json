@@ -2282,6 +2282,8 @@
     "This cannot be undone.": "Esta ação não pode ser anulada.",
     "This cannot be undone. Only unused roles can be deleted.": "Esta ação não pode ser anulada. Só é possível eliminar funções não utilizadas.",
     "This company has no tax rates yet.": "Esta empresa ainda não tem taxas de imposto.",
+    "This company is liquidated.": "Esta empresa foi liquidada.",
+    "This counterparty is archived.": "Esta contraparte está arquivada.",
     "This deletes the draft with its amounts for every entity. It cannot be undone.": "Isto elimina o rascunho com os seus montantes para todas as empresas. Não pode ser anulado.",
     "This document contains pay or personal details you are not allowed to see.": "Este documento contém dados salariais ou pessoais que não tem permissão para ver.",
     "This document has payments. Partial credit notes are not supported yet; reverse the payments first.": "Este documento tem pagamentos. As notas de crédito parciais ainda não são suportadas; estorne primeiro os pagamentos.",

@@ -33,12 +33,15 @@ class CounterpartyController extends Controller
         // Agreement managers keep contracts here too (CounterpartyDocumentAccess).
         abort_unless(CounterpartyDocumentAccess::canOpenCounterparties($request->user()), 403);
 
+        // Without finance anywhere (agreement managers): no internal notes,
+        // vendor-site logins or ledger activity.
+        $finance = $request->user()->access()->canAnywhere(Permission::FinanceView);
         $search = trim((string) $request->query('search', ''));
         $archived = $request->boolean('archived');
 
         return Inertia::render('finance/counterparties/index', [
             'counterparties' => Counterparty::query()
-                ->withCount('lines')
+                ->when($finance, fn ($q) => $q->withCount('lines'))
                 ->when($search !== '', fn ($q) => $q->where(fn ($w) => Like::orWhereContains($w, 'name', $search)))
                 ->when($archived, fn ($q) => $q->whereNotNull('archived_at'), fn ($q) => $q->whereNull('archived_at'))
                 ->orderBy('name')
@@ -54,10 +57,10 @@ class CounterpartyController extends Controller
                     'country' => $c->country,
                     'email' => $c->email,
                     'website' => $c->website,
-                    'login' => $c->login,
-                    'notes' => $c->notes,
+                    'login' => $finance ? $c->login : null,
+                    'notes' => $finance ? $c->notes : null,
                     'archived' => $c->archived_at !== null,
-                    'linesCount' => $c->lines_count,
+                    'linesCount' => $finance ? $c->lines_count : null,
                 ]),
             'filters' => ['search' => $search, 'archived' => $archived],
             'kinds' => CounterpartyKind::options(),
@@ -121,8 +124,8 @@ class CounterpartyController extends Controller
                 'country' => $counterparty->country,
                 'email' => $counterparty->email,
                 'website' => $counterparty->website,
-                'login' => $counterparty->login,
-                'notes' => $counterparty->notes,
+                'login' => $user->access()->canAnywhere(Permission::FinanceView) ? $counterparty->login : null,
+                'notes' => $user->access()->canAnywhere(Permission::FinanceView) ? $counterparty->notes : null,
                 'archived' => $counterparty->archived_at !== null,
             ],
             'documents' => $documents,

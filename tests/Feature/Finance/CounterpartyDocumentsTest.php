@@ -69,7 +69,8 @@ class CounterpartyDocumentsTest extends TestCase
         $this->assertSame('%PDF-1.4 secret terms', Crypt::decryptString((string) $stored));
 
         $this->actingAs($finance)->get(route('finance.counterparties.documents.show', $doc))
-            ->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
 
         $log = ActivityRecord::query()->where('event', 'document_uploaded')->sole();
         $this->assertSame('finance', $log->area);
@@ -115,9 +116,14 @@ class CounterpartyDocumentsTest extends TestCase
 
         // Agreements managers, without finance, find counterparties and handle papers.
         $legal = $this->userWith(['agreements.manage'], $this->a);
-        $this->actingAs($legal)->get(route('finance.counterparties.index'))->assertOk();
+        $this->acme->forceFill(['notes' => 'pays late', 'login' => 'ops@us'])->save();
+        $this->actingAs($legal)->get(route('finance.counterparties.index'))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->where('counterparties.data.0.notes', null)
+                ->where('counterparties.data.0.login', null)->where('counterparties.data.0.linesCount', null));
         $this->actingAs($legal)->get(route('finance.counterparties.show', $this->acme))
-            ->assertInertia(fn (Assert $p) => $p->has('documents', 1)->where('canEdit', false));
+            ->assertInertia(fn (Assert $p) => $p->has('documents', 1)->where('canEdit', false)->where('counterparty.notes', null));
+        $this->actingAs($reader)->get(route('finance.counterparties.show', $this->acme))
+            ->assertInertia(fn (Assert $p) => $p->where('counterparty.notes', 'pays late'));
         $this->upload($legal, $this->a, ['type' => 'nda'])->assertSessionHasNoErrors();
         $this->actingAs($legal)->put(route('finance.counterparties.documents.update', $doc), ['type' => 'contract', 'title' => 'MSA'])->assertSessionHasNoErrors();
         $this->actingAs($legal)->delete(route('finance.counterparties.documents.destroy', $doc))->assertSessionHasNoErrors();
@@ -142,6 +148,17 @@ class CounterpartyDocumentsTest extends TestCase
 
         Notification::assertSentToTimes($alpha, CounterpartyDocumentExpiring::class, 1);
         Notification::assertNotSentTo([$beta, $reader], CounterpartyDocumentExpiring::class);
+    }
+
+    public function test_no_files_for_a_liquidated_company_or_an_archived_counterparty(): void
+    {
+        $finance = $this->userWith(['finance.view', 'finance.post'], $this->a);
+        $this->a->forceFill(['status' => 'liquidated'])->save();
+        $this->upload($finance, $this->a)->assertSessionHasErrors('entity_id');
+        $this->a->forceFill(['status' => 'active'])->save();
+        $this->acme->forceFill(['archived_at' => now()])->save();
+        $this->upload($finance, $this->a)->assertSessionHasErrors('file');
+        $this->assertSame(0, CounterpartyDocument::query()->count());
     }
 
     public function test_our_company_with_contracts_cannot_be_deleted_and_demo_blocks_uploads(): void

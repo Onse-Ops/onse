@@ -2282,6 +2282,8 @@
     "This cannot be undone.": "Це не можна скасувати.",
     "This cannot be undone. Only unused roles can be deleted.": "Це не можна скасувати. Видалити можна лише невикористану роль.",
     "This company has no tax rates yet.": "У цієї компанії ще немає податкових ставок.",
+    "This company is liquidated.": "Цю компанію ліквідовано.",
+    "This counterparty is archived.": "Цей контрагент в архіві.",
     "This deletes the draft with its amounts for every entity. It cannot be undone.": "Буде видалено чернетку з сумами для всіх компаній. Це не можна скасувати.",
     "This document contains pay or personal details you are not allowed to see.": "Цей документ містить дані про оплату чи особисті дані, які вам не дозволено бачити.",
     "This document has payments. Partial credit notes are not supported yet; reverse the payments first.": "За документом є оплати. Часткові кредит-ноти поки не підтримуються; спершу сторнуйте оплати.",

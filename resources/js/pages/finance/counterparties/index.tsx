@@ -35,7 +35,8 @@ type Row = {
     login: string | null;
     notes: string | null;
     archived: boolean;
-    linesCount: number;
+    /** null without finance access. */
+    linesCount: number | null;
 };
 
 type Props = {
@@ -186,7 +187,7 @@ export default function Counterparties({
                                         {c.taxId ?? '—'}
                                     </TableCell>
                                     <TableCell className="text-right tabular-nums">
-                                        {c.linesCount}
+                                        {c.linesCount ?? '—'}
                                     </TableCell>
                                     <TableCell className="text-right">
                                         {canManage && (

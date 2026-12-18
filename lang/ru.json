@@ -2282,6 +2282,8 @@
     "This cannot be undone.": "Это действие нельзя отменить.",
     "This cannot be undone. Only unused roles can be deleted.": "Это действие нельзя отменить. Удалить можно только неиспользуемые роли.",
     "This company has no tax rates yet.": "У этой компании пока нет налоговых ставок.",
+    "This company is liquidated.": "Эта компания ликвидирована.",
+    "This counterparty is archived.": "Этот контрагент в архиве.",
     "This deletes the draft with its amounts for every entity. It cannot be undone.": "Черновик будет удалён вместе с суммами для всех компаний. Это действие нельзя отменить.",
     "This document contains pay or personal details you are not allowed to see.": "Этот документ содержит данные об оплате или личные данные, которые вам нельзя видеть.",
     "This document has payments. Partial credit notes are not supported yet; reverse the payments first.": "По документу есть оплаты. Частичные кредит-ноты пока не поддерживаются; сначала сторнируйте оплаты.",
