@@ -26,6 +26,9 @@ class EntityDocumentController extends Controller
     {
         Gate::authorize(Permission::EntitiesManage->value, $entity);
 
+        // Dropped in a batch, a file comes without a category: it is "other"
+        // until someone sorts it (see EntityDocuments::store for its name).
+        $request->mergeIfMissing(['type' => EntityDocumentType::Other->value]);
         $data = $request->validate([
             ...$this->rules(),
             // Scans and office files; kept exactly as uploaded (encrypted).
@@ -35,7 +38,10 @@ class EntityDocumentController extends Controller
         /** @var User $user */
         $user = $request->user();
         $documents->store($user, $entity, $request->file('file'), $data);
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document uploaded.')]);
+        // A batch sends one file per request and says "done" itself.
+        if (! $request->boolean('batch')) {
+            Inertia::flash('toast', ['type' => 'success', 'message' => __('Document uploaded.')]);
+        }
 
         return back();
     }

@@ -87,6 +87,34 @@ class EntityRecordsTest extends TestCase
         $this->actingAs($outsider)->put(route('holding.entities.documents.update', $document), ['type' => 'other'])->assertForbidden();
     }
 
+    public function test_a_batch_file_arrives_uncategorised_named_after_the_file_without_a_toast(): void
+    {
+        $entity = Entity::factory()->create();
+        $manager = $this->userWith($entity, ['entities.view', 'entities.manage'], 'ent-manager');
+
+        $this->actingAs($manager)->post(route('holding.entities.documents.store', $entity), [
+            'file' => UploadedFile::fake()->createWithContent('Register extract 2026.pdf', '%PDF-1.4 extract'),
+            'batch' => 1,
+        ])->assertSessionHasNoErrors()->assertSessionMissing('inertia.flash_data');
+
+        $document = EntityDocument::query()->latest('id')->firstOrFail();
+        $this->assertSame('other', $document->type->value);
+        $this->assertSame('Register extract 2026', $document->title);
+
+        // Sorting it later keeps the name; a typed upload without a name gets none.
+        $this->actingAs($manager)->put(route('holding.entities.documents.update', $document), [
+            'type' => 'register_extract', 'title' => $document->title,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('register_extract', $document->fresh()?->type->value);
+        $this->assertNull($this->upload($manager, $entity)->title);
+        $this->assertNotEmpty(session('inertia.flash_data'), 'a single upload still says so');
+
+        // An empty type is still refused rather than defaulted.
+        $this->actingAs($manager)->post(route('holding.entities.documents.store', $entity), [
+            'type' => '', 'file' => UploadedFile::fake()->createWithContent('a.pdf', '%PDF-1.4 a'),
+        ])->assertSessionHasErrors('type');
+    }
+
     public function test_upload_validation(): void
     {
         $entity = Entity::factory()->create();
