@@ -14,6 +14,7 @@ use App\Http\Controllers\Equity\EquityController;
 use App\Http\Controllers\Finance\BankImportController;
 use App\Http\Controllers\Finance\ChartOfAccountsController;
 use App\Http\Controllers\Finance\CounterpartyController;
+use App\Http\Controllers\Finance\CounterpartyDocumentController;
 use App\Http\Controllers\Finance\DraftController;
 use App\Http\Controllers\Finance\ExchangeRateController;
 use App\Http\Controllers\Finance\FinanceSettingsController;
@@ -166,6 +167,11 @@ Route::middleware(['auth'])->group(function () {
         Route::post('counterparties', [CounterpartyController::class, 'store'])->name('counterparties.store');
         Route::put('counterparties/{counterparty}', [CounterpartyController::class, 'update'])->name('counterparties.update');
         Route::post('counterparties/{counterparty}/archive', [CounterpartyController::class, 'archive'])->name('counterparties.archive');
+        Route::get('counterparties/{counterparty}', [CounterpartyController::class, 'show'])->name('counterparties.show');
+        Route::post('counterparties/{counterparty}/documents', [CounterpartyDocumentController::class, 'store'])->middleware('throttle:60,1')->name('counterparties.documents.store');
+        Route::get('counterparty-documents/{document}', [CounterpartyDocumentController::class, 'show'])->name('counterparties.documents.show');
+        Route::put('counterparty-documents/{document}', [CounterpartyDocumentController::class, 'update'])->name('counterparties.documents.update');
+        Route::delete('counterparty-documents/{document}', [CounterpartyDocumentController::class, 'destroy'])->name('counterparties.documents.destroy');
 
         Route::get('reports/trial-balance', [ReportController::class, 'trialBalance'])->name('reports.trial-balance');
         Route::get('reports/statement', [ReportController::class, 'statement'])->name('reports.statement');

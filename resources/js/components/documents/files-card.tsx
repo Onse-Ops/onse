@@ -7,7 +7,13 @@ import {
     Trash2,
     Upload,
 } from 'lucide-react';
-import { useRef, useState, type DragEvent, type FormEvent } from 'react';
+import {
+    useRef,
+    useState,
+    type DragEvent,
+    type FormEvent,
+    type ReactNode,
+} from 'react';
 import { toast } from 'sonner';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import InputError from '@/components/input-error';
@@ -37,10 +43,13 @@ import { useTrans } from '@/hooks/use-trans';
 import { action } from '@/lib/action';
 import { formatDate } from '@/lib/intl';
 import { cn } from '@/lib/utils';
-import entities from '@/routes/holding/entities';
 
-export type EntityDocumentRow = {
+export type FileRow = {
     id: number;
+    /** Who else the file concerns (e.g. which of our companies), shown as a badge. */
+    context?: string | null;
+    /** Per-row override of the card's canManage. */
+    canManage?: boolean;
     type: string;
     typeLabel: string;
     title: string | null;
@@ -58,10 +67,25 @@ export type EntityDocumentRow = {
 
 type Option = { value: string; label: string };
 
+/** Where a card's files are written. */
+export type FileEndpoints = {
+    store: string;
+    update: (id: number) => string;
+    destroy: (id: number) => string;
+};
+
+type Upload = {
+    endpoints: FileEndpoints;
+    /** Extra fields sent with every upload (e.g. entity_id). */
+    data?: Record<string, string | number>;
+    /** Inertia props to reload after a batch upload. */
+    only: string[];
+};
+
 /** Documents within this many days of expiry are flagged. */
 const SOON = 30;
 
-/** What the server takes (EntityDocumentController::store). */
+/** What the servers take (EntityDocumentController, CounterpartyDocumentController). */
 const EXTENSIONS = [
     'pdf',
     'jpg',
@@ -85,124 +109,159 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_FILES = 20;
 
 /**
- * Company records: certificate of incorporation, articles, register
- * extracts, licences… Files are encrypted at rest.
+ * A list of encrypted files with a drop zone for several at once, sorted
+ * into types afterwards. Company records and counterparty contracts use it.
  */
-export function EntityDocumentsCard({
-    entityId,
+export function FilesCard({
+    title,
+    description,
+    titlePlaceholder,
     documents,
     types,
     canManage,
+    endpoints,
+    uploadData,
+    uploadControls,
+    only,
 }: {
-    entityId: number;
-    documents: EntityDocumentRow[];
+    title: string;
+    description: string;
+    titlePlaceholder: string;
+    documents: FileRow[];
     types: Option[];
+    /** May upload (rows may narrow it with their own canManage). */
     canManage: boolean;
+    endpoints: FileEndpoints;
+    uploadData?: Record<string, string | number>;
+    /** Shown above the drop zone, e.g. a company picker. */
+    uploadControls?: ReactNode;
+    only: string[];
 }) {
     const { t, locale } = useTrans();
+    const upload: Upload = { endpoints, data: uploadData, only };
 
     return (
         <Card>
             <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1.5">
-                    <CardTitle>{t('Documents')}</CardTitle>
-                    <CardDescription>
-                        {t(
-                            'Certificate of incorporation, articles, register extracts and licences. Files are stored encrypted.',
-                        )}
-                    </CardDescription>
+                    <CardTitle>{title}</CardTitle>
+                    <CardDescription>{description}</CardDescription>
                 </div>
                 {canManage && (
-                    <DocumentDialog entityId={entityId} types={types} />
+                    <DocumentDialog
+                        upload={upload}
+                        types={types}
+                        titlePlaceholder={titlePlaceholder}
+                    />
                 )}
             </CardHeader>
             <CardContent className="grid gap-4">
-                {canManage && <DropZone entityId={entityId} />}
+                {canManage && uploadControls}
+                {canManage && <DropZone upload={upload} />}
                 {documents.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
                         {t('No documents yet.')}
                     </p>
                 ) : (
                     <ul className="divide-y text-sm">
-                        {documents.map((d) => (
-                            <li
-                                key={d.id}
-                                className="flex flex-wrap items-center justify-between gap-2 py-3"
-                            >
-                                <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <a
-                                            href={d.url}
-                                            target="_blank"
-                                            rel="noopener"
-                                            className="inline-flex items-center gap-1.5 font-medium hover:underline"
-                                        >
-                                            <FileText className="size-4 shrink-0" />
-                                            {d.name}
-                                        </a>
-                                        <ExpiryBadge days={d.expiresInDays} />
-                                    </div>
-                                    {canManage && (
-                                        <CategoryPicker
-                                            document={d}
-                                            types={types}
-                                        />
-                                    )}
-                                    <div className="mt-0.5 text-xs break-words text-muted-foreground">
-                                        {[
-                                            !canManage &&
-                                                d.title &&
-                                                d.typeLabel,
-                                            d.issuedOn &&
-                                                t('issued :date', {
-                                                    date: formatDate(
-                                                        d.issuedOn,
-                                                        locale,
-                                                    ),
-                                                }),
-                                            d.expiresOn &&
-                                                t('valid until :date', {
-                                                    date: formatDate(
-                                                        d.expiresOn,
-                                                        locale,
-                                                    ),
-                                                }),
-                                            `${d.originalName} · ${fileSize(d.size)}`,
-                                        ]
-                                            .filter(Boolean)
-                                            .join(' · ')}
-                                    </div>
-                                </div>
-                                {canManage && (
-                                    <div className="flex items-center gap-1">
-                                        <DocumentDialog
-                                            entityId={entityId}
-                                            types={types}
-                                            document={d}
-                                        />
-                                        <ConfirmButton
-                                            variant="ghost"
-                                            size="icon"
-                                            aria-label={t('Remove document')}
-                                            title={t('Remove this document?')}
-                                            description={t(
-                                                'The file is deleted for good.',
+                        {documents.map((d) => {
+                            const manage = d.canManage ?? canManage;
+
+                            return (
+                                <li
+                                    key={d.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 py-3"
+                                >
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <a
+                                                href={d.url}
+                                                target="_blank"
+                                                rel="noopener"
+                                                className="inline-flex items-center gap-1.5 font-medium hover:underline"
+                                            >
+                                                <FileText className="size-4 shrink-0" />
+                                                {d.name}
+                                            </a>
+                                            {d.context && (
+                                                <Badge variant="secondary">
+                                                    {d.context}
+                                                </Badge>
                                             )}
-                                            confirmLabel={t('Remove document')}
-                                            onConfirm={() =>
-                                                action.delete(
-                                                    entities.documents.destroy.url(
-                                                        d.id,
-                                                    ),
-                                                )
-                                            }
-                                        >
-                                            <Trash2 />
-                                        </ConfirmButton>
+                                            <ExpiryBadge
+                                                days={d.expiresInDays}
+                                            />
+                                        </div>
+                                        {manage && (
+                                            <CategoryPicker
+                                                document={d}
+                                                types={types}
+                                                update={endpoints.update}
+                                            />
+                                        )}
+                                        <div className="mt-0.5 text-xs break-words text-muted-foreground">
+                                            {[
+                                                !manage &&
+                                                    d.title &&
+                                                    d.typeLabel,
+                                                d.issuedOn &&
+                                                    t('issued :date', {
+                                                        date: formatDate(
+                                                            d.issuedOn,
+                                                            locale,
+                                                        ),
+                                                    }),
+                                                d.expiresOn &&
+                                                    t('valid until :date', {
+                                                        date: formatDate(
+                                                            d.expiresOn,
+                                                            locale,
+                                                        ),
+                                                    }),
+                                                `${d.originalName} · ${fileSize(d.size)}`,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' · ')}
+                                        </div>
                                     </div>
-                                )}
-                            </li>
-                        ))}
+                                    {manage && (
+                                        <div className="flex items-center gap-1">
+                                            <DocumentDialog
+                                                upload={upload}
+                                                types={types}
+                                                titlePlaceholder={
+                                                    titlePlaceholder
+                                                }
+                                                document={d}
+                                            />
+                                            <ConfirmButton
+                                                variant="ghost"
+                                                size="icon"
+                                                aria-label={t(
+                                                    'Remove document',
+                                                )}
+                                                title={t(
+                                                    'Remove this document?',
+                                                )}
+                                                description={t(
+                                                    'The file is deleted for good.',
+                                                )}
+                                                confirmLabel={t(
+                                                    'Remove document',
+                                                )}
+                                                onConfirm={() =>
+                                                    action.delete(
+                                                        endpoints.destroy(d.id),
+                                                    )
+                                                }
+                                            >
+                                                <Trash2 />
+                                            </ConfirmButton>
+                                        </div>
+                                    )}
+                                </li>
+                            );
+                        })}
                     </ul>
                 )}
             </CardContent>
@@ -238,13 +297,15 @@ function fileSize(bytes: number): string {
 
 /** Upload a new document, or edit the details of one (no `file` then). */
 function DocumentDialog({
-    entityId,
+    upload,
     types,
+    titlePlaceholder,
     document,
 }: {
-    entityId: number;
+    upload: Upload;
     types: Option[];
-    document?: EntityDocumentRow;
+    titlePlaceholder: string;
+    document?: FileRow;
 }) {
     const { t } = useTrans();
     const [open, setOpen] = useState(false);
@@ -277,9 +338,10 @@ function DocumentDialog({
 
         if (editing) {
             form.transform(({ file: _file, ...data }) => data);
-            form.put(entities.documents.update.url(document.id), options);
+            form.put(upload.endpoints.update(document.id), options);
         } else {
-            form.post(entities.documents.store.url(entityId), {
+            form.transform((data) => ({ ...data, ...upload.data }));
+            form.post(upload.endpoints.store, {
                 ...options,
                 forceFormData: true,
             });
@@ -347,7 +409,7 @@ function DocumentDialog({
                         <Input
                             id="edoc-title"
                             value={form.data.title}
-                            placeholder={t('e.g. Register extract 2026')}
+                            placeholder={titlePlaceholder}
                             onChange={(e) =>
                                 form.setData('title', e.target.value)
                             }
@@ -423,9 +485,11 @@ function DocumentDialog({
 function CategoryPicker({
     document,
     types,
+    update,
 }: {
-    document: EntityDocumentRow;
+    document: FileRow;
     types: Option[];
+    update: (id: number) => string;
 }) {
     const { t } = useTrans();
 
@@ -438,7 +502,7 @@ function CategoryPicker({
             )}
             value={document.type}
             onChange={(e) =>
-                action.put(entities.documents.update.url(document.id), {
+                action.put(update(document.id), {
                     type: e.target.value,
                     title: document.title ?? '',
                     issued_on: document.issuedOn ?? '',
@@ -467,7 +531,7 @@ type Queued = {
  * another, so one bad file doesn't stop the rest and no request grows past
  * the server's limit. They arrive as "Other", named after the file.
  */
-function DropZone({ entityId }: { entityId: number }) {
+function DropZone({ upload: target }: { upload: Upload }) {
     const { t } = useTrans();
     const input = useRef<HTMLInputElement>(null);
     const [over, setOver] = useState(false);
@@ -486,13 +550,13 @@ function DropZone({ entityId }: { entityId: number }) {
             let ok = false;
             patch(item.key, { status: 'uploading' });
             router.post(
-                entities.documents.store.url(entityId),
-                { file: item.file, batch: 1 },
+                target.endpoints.store,
+                { ...target.data, file: item.file, batch: 1 },
                 {
                     forceFormData: true,
                     preserveScroll: true,
                     preserveState: true,
-                    only: ['documents'],
+                    only: target.only,
                     onSuccess: () => {
                         ok = true;
                         patch(item.key, { status: 'done' });

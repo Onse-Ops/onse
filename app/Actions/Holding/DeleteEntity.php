@@ -59,6 +59,7 @@ final class DeleteEntity
         ['payroll_runs', 'entity_id'],
         ['equity_plans', 'entity_id'],
         ['entity_documents', 'entity_id'],  // files: remove them first
+        ['counterparty_documents', 'entity_id'],  // contracts with counterparties
         ['person_documents', 'entity_id'],  // KYC kept for the record
         ['compliance_requests', 'entity_id'],
         ['gl_accounts', 'counterpart_entity_id'],
