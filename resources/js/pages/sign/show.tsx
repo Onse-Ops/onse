@@ -17,8 +17,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { PdfPages } from '@/components/agreements/pdf-pages';
 import { useTrans } from '@/hooks/use-trans';
 import { formatDate } from '@/lib/intl';
+import type { Box } from '@/lib/placement-math';
 import sign from '@/routes/sign';
 
 type Props = {
@@ -35,6 +37,8 @@ type Props = {
     codeSent: boolean;
     signedIn: boolean;
     status: string | null;
+    /** Where this signer's signature, name and date will be stamped. */
+    boxes: Box[];
 };
 
 export default function SignPage({
@@ -45,6 +49,7 @@ export default function SignPage({
     codeSent,
     signedIn,
     status,
+    boxes,
 }: Props) {
     const { t, locale } = useTrans();
     // Signed earlier on paper: the person confirms the uploaded copy.
@@ -152,11 +157,45 @@ export default function SignPage({
                                 )}
                             </CardHeader>
                             <CardContent className="space-y-3">
-                                <iframe
-                                    title={agreement.title}
-                                    src={sign.document.url(token)}
-                                    className="h-[70vh] w-full rounded-md border"
-                                />
+                                {boxes.length > 0 ? (
+                                    <>
+                                        <p className="text-sm text-muted-foreground">
+                                            {t(
+                                                'Your signature, name and date go in the highlighted boxes.',
+                                            )}
+                                        </p>
+                                        <div className="max-h-[70vh] overflow-y-auto rounded-md border bg-muted/40 p-3">
+                                            <PdfPages
+                                                url={sign.document.url(token)}
+                                                overlay={(page) =>
+                                                    boxes
+                                                        .filter(
+                                                            (b) =>
+                                                                b.page === page,
+                                                        )
+                                                        .map((b, i) => (
+                                                            <div
+                                                                key={i}
+                                                                className="absolute rounded-sm border-2 border-amber-500 bg-amber-300/30"
+                                                                style={{
+                                                                    left: `${b.x * 100}%`,
+                                                                    top: `${b.y * 100}%`,
+                                                                    width: `${b.w * 100}%`,
+                                                                    height: `${b.h * 100}%`,
+                                                                }}
+                                                            />
+                                                        ))
+                                                }
+                                            />
+                                        </div>
+                                    </>
+                                ) : (
+                                    <iframe
+                                        title={agreement.title}
+                                        src={sign.document.url(token)}
+                                        className="h-[70vh] w-full rounded-md border"
+                                    />
+                                )}
                                 <Button variant="outline" size="sm" asChild>
                                     <a
                                         href={sign.document.url(token)}

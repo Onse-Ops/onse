@@ -56,6 +56,9 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Install qpdf
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf
+
       - name: Setup Application
         run: composer setup
 

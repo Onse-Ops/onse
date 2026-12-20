@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\AgreementUpdated;
 use App\Notifications\SignatureCode;
 use App\Notifications\SignatureRequested;
+use App\Support\Pdf\PdfStamper;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,6 +65,12 @@ final class Signing
                 // A contract we wrote is filed as theirs only once they sign it;
                 // only an uploaded form may be signed by our side alone.
                 throw new LedgerException(__('Add someone from the counterparty to sign.'), 'signers');
+            }
+            if (($missing = SignaturePlacements::signersWithoutSignature($agreement, $inOnse)) !== []) {
+                throw new LedgerException(__('Place a signature box for :names, or remove all boxes to sign on the certificate.', ['names' => implode(', ', $missing)]), 'placements');
+            }
+            if (($agreement->placements ?? []) !== [] && ! app(PdfStamper::class)->available()) {
+                throw new LedgerException(__('Signature boxes cannot be stamped on this server (qpdf is missing). Remove them to sign on the certificate.'), 'placements');
             }
             if ($inOnse->count() < $signers->count() && $agreement->isGenerated()) {
                 throw new LedgerException(__('Only an uploaded PDF can already carry signatures.'), 'signers');
@@ -368,20 +375,29 @@ final class Signing
         $agreement->forceFill(['status' => AgreementStatus::Signed, 'completed_at' => now()])->save();
         $this->event($agreement, null, 'completed', null);
         $this->documents->generateSigned($agreement->fresh());
-        if ($agreement->isWithCounterparty()) {
-            // Filed with the counterparty's papers once the signature is committed.
-            $id = $agreement->id;
-            DB::afterCommit(function () use ($id, $actor) {
+        // Once the signature is committed (no locks held while qpdf runs):
+        // stamp signature boxes into the upload, then file the result with
+        // the counterparty's papers. The agreement is signed either way.
+        $id = $agreement->id;
+        DB::afterCommit(function () use ($id, $actor) {
+            $signed = Agreement::query()->find($id);
+            if ($signed === null) {
+                return;
+            }
+            try {
+                $this->documents->stampSigned($signed);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+            if ($signed->isWithCounterparty()) {
                 try {
-                    if ($signed = Agreement::query()->find($id)) {
-                        $this->counterpartyDocuments->fileAgreement($signed, $actor);
-                    }
+                    $this->counterpartyDocuments->fileAgreement($signed->fresh() ?? $signed, $actor);
                 } catch (\Throwable $e) {
-                    // The agreement is signed either way; the copy can be filed by hand.
+                    // The copy can be filed by hand (counterparties:file-agreements).
                     report($e);
                 }
-            });
-        }
+            }
+        });
         if (! $notify) {
             return $agreement->fresh();
         }

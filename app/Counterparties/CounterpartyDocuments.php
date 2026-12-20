@@ -113,7 +113,8 @@ final class CounterpartyDocuments
             // a form) and its expiry; the certificate is "other".
             $slug = str($agreement->title)->slug()->limit(60, '')->toString();
             $expires = $agreement->expiry_date?->toDateString();
-            $files = $agreement->isGenerated()
+            $files = $agreement->isGenerated() || $agreement->stamped
+                // One file: the document with its signatures (stamped in), then the certificate.
                 ? [[$agreement->signed_path, $agreement->type, $agreement->title, $slug.'-signed.pdf', $expires]]
                 : [
                     [$agreement->document_path, $agreement->type, $agreement->title, $slug.'.pdf', $expires],

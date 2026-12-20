@@ -16,7 +16,11 @@
     </style>
 </head>
 <body>
-    <p class="muted">This certificate belongs to the uploaded document with the SHA-256 fingerprint below. The document itself is kept unaltered.</p>
+    @if ($stamped ?? false)
+        <p class="muted">The pages before this certificate are the uploaded document with the signatures placed in the boxes the sender marked. The uploaded document itself, with the SHA-256 fingerprint below, is kept unaltered.</p>
+    @else
+        <p class="muted">This certificate belongs to the uploaded document with the SHA-256 fingerprint below. The document itself is kept unaltered.</p>
+    @endif
     <table>
         @foreach ($signers as $signer)
             <tr class="sig">

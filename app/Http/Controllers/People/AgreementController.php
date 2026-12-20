@@ -21,8 +21,10 @@ use App\Models\User;
 use App\People\AgreementDocuments;
 use App\People\AgreementRenderer;
 use App\People\PeopleAccess;
+use App\People\SignaturePlacements;
 use App\People\Signing;
 use App\Support\CurrentEntity;
+use App\Support\Pdf\PdfStamper;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -144,6 +146,8 @@ class AgreementController extends Controller
                 'sequential' => $agreement->sequential,
                 'generated' => $agreement->isGenerated(),
                 'hasDocument' => $agreement->document_path !== null,
+                'placements' => count($agreement->placements ?? []),
+                'stamped' => $agreement->stamped,
                 'documentSha256' => $agreement->document_sha256,
                 'signedSha256' => $agreement->signed_sha256,
                 'hasSigned' => $agreement->signed_path !== null,
@@ -175,7 +179,49 @@ class AgreementController extends Controller
                 ])->values() : [],
             ],
             'canManage' => $canManage,
+            // Signature boxes go on uploaded PDFs, where qpdf can stamp them.
+            'canPlace' => $canManage && $agreement->status === AgreementStatus::Draft && ! $agreement->isGenerated()
+                && $agreement->document_path !== null && app(PdfStamper::class)->available(),
         ]);
+    }
+
+    /** Place signature boxes on an uploaded draft PDF. */
+    public function placements(Request $request, Agreement $agreement, AgreementDocuments $documents, PdfStamper $stamper): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->authorizeDraft($user, $agreement);
+        abort_if($agreement->isGenerated() || $agreement->document_path === null, 404);
+
+        $pdf = (string) $documents->disk($agreement)->get($agreement->document_path);
+
+        return Inertia::render('people/agreements/placements', [
+            'agreement' => ['id' => $agreement->id, 'title' => $agreement->title],
+            'documentUrl' => route('people.agreements.download', $agreement),
+            'signers' => $agreement->signers()->get()->map(fn (AgreementSigner $s) => [
+                'position' => $s->position, 'name' => $s->name, 'role' => $s->role, 'signedOutside' => $s->signed_outside,
+            ])->values(),
+            'placements' => $agreement->placements ?? [],
+            'available' => $stamper->available(),
+            // Stamping makes a copy; their digital signature stays valid on the original only.
+            'digitallySigned' => $stamper->hasDigitalSignature($pdf),
+        ]);
+    }
+
+    public function savePlacements(Request $request, Agreement $agreement, AgreementDocuments $documents, SignaturePlacements $placements): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->authorizeDraft($user, $agreement);
+        abort_if($agreement->isGenerated() || $agreement->document_path === null, 404);
+
+        $input = $request->validate(['placements' => ['present', 'array'], 'placements.*' => ['array']])['placements'];
+        $pdf = (string) $documents->disk($agreement)->get($agreement->document_path);
+        $agreement->forceFill(['placements' => $placements->validated($agreement, array_values($input), $pdf) ?: null])->save();
+        activity('people')->causedBy($user)->performedOn($agreement)->event('placements_saved')->withProperties(['boxes' => count($agreement->placements ?? [])])->log('placements_saved');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Signature boxes saved.')]);
+
+        return to_route('people.agreements.show', $agreement);
     }
 
     public function edit(Request $request, Agreement $agreement, AgreementRenderer $renderer): Response
@@ -687,7 +733,8 @@ class AgreementController extends Controller
     private function applyDocument(Agreement $agreement, array $data, Request $request, AgreementDocuments $documents): void
     {
         if ($request->hasFile('document')) {
-            $agreement->forceFill(['body_html' => null, 'template_id' => null, 'filled_sensitive' => null])->save();
+            // Boxes were placed on the previous file.
+            $agreement->forceFill(['body_html' => null, 'template_id' => null, 'filled_sensitive' => null, 'placements' => null])->save();
             $documents->storeUpload($agreement, (string) file_get_contents((string) $request->file('document')->getRealPath()));
 
             return;
@@ -711,7 +758,7 @@ class AgreementController extends Controller
 
         if (filled($body)) {
             // Re-rendered on send; a stale draft PDF must not be signed.
-            $agreement->forceFill(['body_html' => $body, 'filled_sensitive' => $fresh->filled_sensitive, 'document_path' => null, 'document_sha256' => null])->save();
+            $agreement->forceFill(['body_html' => $body, 'filled_sensitive' => $fresh->filled_sensitive, 'document_path' => null, 'document_sha256' => null, 'placements' => null])->save();
         }
     }
 
@@ -720,6 +767,11 @@ class AgreementController extends Controller
      */
     private function syncSigners(Agreement $agreement, array $signers, ?Person $person): void
     {
+        // Who held each position before: boxes follow the signer, not the slot.
+        $identity = fn (AgreementSigner $s) => implode('|', [$s->role, $s->person_id, $s->user_id, $s->email]);
+        $before = ($agreement->placements ?? []) !== []
+            ? $agreement->signers()->get()->mapWithKeys(fn (AgreementSigner $s) => [$s->position => $identity($s)])->all()
+            : [];
         $agreement->signers()->delete();
 
         // Default: the person signs first, then (optionally) the company.
@@ -737,6 +789,20 @@ class AgreementController extends Controller
                 'email' => filled($signer['email'] ?? null) ? mb_strtolower((string) $signer['email']) : null,
                 'signed_outside' => (bool) ($signer['signed_outside'] ?? false),
             ]);
+        }
+
+        // Boxes follow their signer to its new position; those of signers removed or now signed elsewhere are dropped.
+        if ($before !== []) {
+            $positions = $agreement->signers()->where('signed_outside', false)->get()
+                ->mapWithKeys(fn (AgreementSigner $s) => [$identity($s) => $s->position])->all();
+            $kept = [];
+            foreach ($agreement->placements ?? [] as $p) {
+                $position = $positions[$before[$p['signer']] ?? ''] ?? null;
+                if ($position !== null) {
+                    $kept[] = ['signer' => (int) $position] + $p;
+                }
+            }
+            $agreement->forceFill(['placements' => $kept ?: null])->save();
         }
     }
 

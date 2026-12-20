@@ -1,6 +1,14 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { action } from '@/lib/action';
-import { Ban, Download, FileCheck2, Pencil, Send, Trash2 } from 'lucide-react';
+import {
+    Ban,
+    Download,
+    FileCheck2,
+    Pencil,
+    PenLine,
+    Send,
+    Trash2,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
@@ -54,6 +62,10 @@ type Props = {
         autoRenew: boolean;
         sequential: boolean;
         generated: boolean;
+        /** Signature boxes placed on the uploaded PDF. */
+        placements: number;
+        /** The signed file is the upload with the signatures stamped in. */
+        stamped: boolean;
         hasDocument: boolean;
         documentSha256: string | null;
         signedSha256: string | null;
@@ -88,9 +100,14 @@ type Props = {
         }[];
     };
     canManage: boolean;
+    canPlace: boolean;
 };
 
-export default function AgreementShow({ agreement: a, canManage }: Props) {
+export default function AgreementShow({
+    agreement: a,
+    canManage,
+    canPlace,
+}: Props) {
     const { t, locale } = useTrans();
     const errors = usePage().props.errors as Record<string, string>;
     const draft = a.status === 'draft';
@@ -130,7 +147,7 @@ export default function AgreementShow({ agreement: a, canManage }: Props) {
                                         })}
                                     >
                                         <Download />
-                                        {a.generated
+                                        {a.generated || a.stamped
                                             ? t('Signed PDF')
                                             : t('Signature certificate')}
                                     </a>
@@ -144,6 +161,27 @@ export default function AgreementShow({ agreement: a, canManage }: Props) {
                                             {t('Edit')}
                                         </Link>
                                     </Button>
+                                    {canPlace && (
+                                        <Button variant="outline" asChild>
+                                            <Link
+                                                href={agreements.placements(
+                                                    a.id,
+                                                )}
+                                            >
+                                                <PenLine />
+                                                {a.placements > 0
+                                                    ? t(
+                                                          'Signature boxes (:count)',
+                                                          {
+                                                              count: a.placements,
+                                                          },
+                                                      )
+                                                    : t(
+                                                          'Place signature boxes',
+                                                      )}
+                                            </Link>
+                                        </Button>
+                                    )}
                                     {a.hasDocument && !a.generated && (
                                         <RecordDialog
                                             id={a.id}

@@ -16,6 +16,9 @@ FROM ${FRANKENPHP_IMAGE} AS base
 WORKDIR /app
 # Redis uses the pure-PHP predis client, so no phpredis extension.
 RUN install-php-extensions pdo_pgsql pgsql pcntl bcmath intl zip
+# qpdf stamps signatures into uploaded PDFs (signature boxes).
+RUN apt-get update && apt-get install -y --no-install-recommends qpdf \
+    && rm -rf /var/lib/apt/lists/*
 COPY docker/php.ini "$PHP_INI_DIR/conf.d/zz-app.ini"
 
 # ---- Vendor: production PHP dependencies ----

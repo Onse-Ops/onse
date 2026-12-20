@@ -21,6 +21,10 @@ return [
     // built from a checkout.
     'version' => env('APP_VERSION', 'dev'),
 
+    // qpdf stamps signatures into uploaded PDFs (signature boxes); without
+    // it, uploads are signed on a certificate page only.
+    'qpdf' => env('QPDF_BINARY', 'qpdf'),
+
     // Bearer token that unlocks the version and checks on GET /health
     // (monitors, the hosted control plane). Empty: the status only.
     'health_token' => env('HEALTH_TOKEN'),

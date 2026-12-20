@@ -40,6 +40,8 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property CarbonImmutable|null $signed_on signed outside Onse on this date (recorded from an uploaded copy)
  * @property int|null $recorded_by
  * @property array<string, string>|null $fields values for the template's {{fill.*}} fields
+ * @property list<array{signer: int, kind: string, page: int, x: float, y: float, w: float, h: float}>|null $placements signature boxes on an uploaded PDF (SignaturePlacements)
+ * @property bool $stamped the signed file is the upload with the signatures stamped in, plus the certificate
  */
 class Agreement extends Model
 {
@@ -70,6 +72,8 @@ class Agreement extends Model
             'expiry_date' => 'date',
             'auto_renew' => 'boolean',
             'sequential' => 'boolean',
+            'placements' => 'array',
+            'stamped' => 'boolean',
             'sent_at' => 'datetime',
             'completed_at' => 'datetime',
             'signed_on' => 'date',
