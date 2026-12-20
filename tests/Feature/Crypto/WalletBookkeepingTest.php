@@ -6,10 +6,13 @@ use App\Crypto\CategoriseTransaction;
 use App\Crypto\ChainClient;
 use App\Crypto\ChainClients;
 use App\Crypto\SyncWallet;
+use App\Enums\JournalType;
 use App\Enums\MoneyAccountType;
 use App\Enums\SystemRole;
+use App\Ledger\EntryChanges;
 use App\Ledger\Ledger;
 use App\Ledger\LedgerException;
+use App\Ledger\Operations\RecordCashflow;
 use App\Ledger\Reports\TrialBalance;
 use App\Models\JournalEntry;
 use App\Models\Wallet;
@@ -216,6 +219,71 @@ class WalletBookkeepingTest extends CryptoTestCase
         app(Ledger::class)->reverse($posted, null, $owner);
         $categorise->reopen($tx, $owner);
         $this->assertSame('pending', $tx->fresh()->status);
+    }
+
+    public function test_reversing_a_booked_transfer_sends_it_back_to_the_inbox(): void
+    {
+        $hold = $this->entity();
+        $wallet = $this->wallet($hold);
+        $this->chain->add($wallet, 'USDT', $this->transfer('0xinc', self::VENDOR, self::WALLET, '100'));
+        app(SyncWallet::class)->handle($wallet);
+        $tx = WalletTransaction::query()->sole();
+        $owner = $this->owner();
+        $categorise = app(CategoriseTransaction::class);
+
+        $posted = $categorise->handle($tx, 'income', ['category_id' => $this->account($hold, '4200')->id], $owner, post: true);
+        app(EntryChanges::class)->reverse($posted, null, $owner, 'No description');
+
+        $this->assertSame('pending', $tx->fresh()->status);
+        $this->assertNull($tx->fresh()->journal_entry_id);
+
+        // Booked again, now with its description.
+        $again = $categorise->handle($tx->fresh(), 'income', ['category_id' => $this->account($hold, '4200')->id, 'description' => 'Client payment'], $owner, post: true);
+        $this->assertSame('Client payment', $again->description);
+        $this->assertSame($again->id, $tx->fresh()->journal_entry_id);
+    }
+
+    public function test_reversing_a_linked_entry_frees_the_transfer_for_a_new_one(): void
+    {
+        $hold = $this->entity();
+        $wallet = $this->wallet($hold);
+        $this->chain->add($wallet, 'USDT', $this->transfer('0xinc', self::VENDOR, self::WALLET, '100'));
+        app(SyncWallet::class)->handle($wallet);
+        $tx = WalletTransaction::query()->sole();
+        $owner = $this->owner();
+        $categorise = app(CategoriseTransaction::class);
+        $money = $this->token($wallet, 'USDT')->moneyAccount;
+
+        $first = app(RecordCashflow::class)->handle(JournalType::Income, ['entity_id' => $hold->id, 'date' => '2026-01-15', 'money_account_id' => $money->id, 'category_id' => $this->account($hold, '4200')->id, 'amount' => '100', 'description' => ''], $owner, post: true);
+        $categorise->handle($tx, 'link', ['journal_entry_id' => $first->id], $owner, post: true);
+
+        app(EntryChanges::class)->reverse($first, null, $owner, 'No description');
+        $this->assertSame('pending', $tx->fresh()->status);
+
+        $second = app(RecordCashflow::class)->handle(JournalType::Income, ['entity_id' => $hold->id, 'date' => '2026-01-15', 'money_account_id' => $money->id, 'category_id' => $this->account($hold, '4200')->id, 'amount' => '100', 'description' => 'Client payment'], $owner, post: true);
+        $this->assertSame([$second->id], $categorise->linkCandidates($tx->fresh())->pluck('id')->all());
+        $categorise->handle($tx->fresh(), 'link', ['journal_entry_id' => $second->id], $owner, post: true);
+        $this->assertSame($second->id, $tx->fresh()->journal_entry_id);
+    }
+
+    public function test_reversing_an_intercompany_booking_reverses_its_fee_and_frees_both_sides(): void
+    {
+        $hold = $this->entity('HOLD');
+        $ops = $this->entity('OPS');
+        $wallet = $this->wallet($hold);
+        $target = $this->moneyAccount($ops, 'USDT', MoneyAccountType::CryptoWallet, 'Ops wallet');
+        $this->chain->add($wallet, 'USDT', $this->transfer('0xic', self::WALLET, self::OTHER, '1000', log: 4));
+        $this->chain->add($wallet, 'native', $this->transfer('0xic', self::WALLET, self::OTHER, '0', fee: '0.002'));
+        app(SyncWallet::class)->handle($wallet);
+        $owner = $this->owner();
+
+        $a = app(CategoriseTransaction::class)->handle(WalletTransaction::query()->where('currency_code', 'USDT')->sole(), 'intercompany', ['money_account_id' => $target->id], $owner, post: true);
+        app(EntryChanges::class)->reverse($a, null, $owner, 'Wrong company');
+
+        $this->assertTrue(JournalEntry::query()->findOrFail($a->meta['fee_entry_id'])->reversedBy()->exists());
+        $this->assertSame(0, WalletTransaction::query()->where('status', '!=', 'pending')->count());
+        // Network fees net to zero once the fee entry is reversed.
+        $this->assertSame(0, JournalEntry::query()->where('entity_id', $hold->id)->whereDoesntHave('reversedBy')->whereNull('reversal_of_id')->count());
     }
 
     public function test_transfers_between_own_wallets_are_matched_automatically(): void

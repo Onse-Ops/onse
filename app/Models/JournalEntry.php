@@ -12,7 +12,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 /**
- * A journal entry. Posted entries are immutable (app + Postgres triggers);
+ * A journal entry. Posted entries are immutable (app + Postgres triggers)
+ * apart from their description (Ledger::changeDescription, with history);
  * corrections are reversals. Changes are audited by App\Ledger\Ledger.
  *
  * @property int $id
@@ -51,6 +52,12 @@ class JournalEntry extends Model
     public function entity(): BelongsTo
     {
         return $this->belongsTo(Entity::class);
+    }
+
+    /** @return HasMany<JournalEntryDescriptionChange, $this> */
+    public function descriptionChanges(): HasMany
+    {
+        return $this->hasMany(JournalEntryDescriptionChange::class);
     }
 
     /** @return HasMany<WalletTransaction, $this> */

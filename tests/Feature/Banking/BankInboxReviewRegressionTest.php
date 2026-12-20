@@ -68,6 +68,23 @@ class BankInboxReviewRegressionTest extends LedgerTestCase
         $this->assertSame(0, BankImportRow::query()->count());
     }
 
+    public function test_reversing_a_booked_lines_entry_sends_the_line_back_to_the_inbox(): void
+    {
+        $e = $this->entity();
+        $bank = $this->moneyAccount($e);
+        $this->actingAs($this->owner());
+        $this->upload($bank, "Date,Amount,Text,Ref\n2026-11-05,-40.00,Taxi,R1\n")->assertSessionHasNoErrors();
+        $row = BankImportRow::query()->firstOrFail();
+        $this->post(route('finance.bank-inbox.book', $row), ['category_id' => $this->account($e, '6100')->id, 'post' => true])->assertSessionHasNoErrors();
+        $entry = $row->fresh()->journalEntry;
+
+        $this->post(route('finance.transactions.reverse', $entry), ['reason' => 'Forgot the description'])->assertSessionHasNoErrors();
+
+        $this->assertSame('pending', $row->fresh()->status);
+        $this->assertNull($row->fresh()->journal_entry_id);
+        $this->assertTrue($entry->fresh()->isPosted());
+    }
+
     public function test_reopening_a_line_deletes_its_drafts_attached_files(): void
     {
         $disk = (string) config('filesystems.documents');

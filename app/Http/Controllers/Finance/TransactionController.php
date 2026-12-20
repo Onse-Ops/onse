@@ -14,6 +14,7 @@ use App\Ledger\Money;
 use App\Models\Attachment;
 use App\Models\Entity;
 use App\Models\JournalEntry;
+use App\Models\JournalEntryDescriptionChange;
 use App\Models\JournalLine;
 use App\Models\User;
 use App\Models\WalletToken;
@@ -128,7 +129,7 @@ class TransactionController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $entry->load(['entity', 'lines.account', 'lines.counterparty', 'creator:id,name', 'poster:id,name', 'reversalOf:id,number', 'reversedBy:id,number,reversal_of_id', 'attachments.uploader:id,name']);
+        $entry->load(['entity', 'lines.account', 'lines.counterparty', 'creator:id,name', 'poster:id,name', 'reversalOf:id,number', 'reversedBy:id,number,reversal_of_id', 'attachments.uploader:id,name', 'descriptionChanges' => fn ($q) => $q->with('changer:id,name')->orderByDesc('id')]);
         $sibling = $entry->sibling();
         $canPost = $user->can(Permission::FinancePost->value, $entry->entity_id)
             && ($entry->type !== JournalType::Manual || $user->can(Permission::FinanceJournalManual->value, $entry->entity_id))
@@ -174,6 +175,13 @@ class TransactionController extends Controller
                 ])->values(),
                 'totalDebit' => Money::str($entry->lines->reduce(fn (BigDecimal $s, JournalLine $l) => $s->plus($l->debit), BigDecimal::zero())),
                 'totalCredit' => Money::str($entry->lines->reduce(fn (BigDecimal $s, JournalLine $l) => $s->plus($l->credit), BigDecimal::zero())),
+                'descriptionHistory' => $entry->descriptionChanges->map(fn (JournalEntryDescriptionChange $c) => [
+                    'id' => $c->id,
+                    'old' => $c->old_description,
+                    'new' => $c->new_description,
+                    'by' => $c->changer?->name,
+                    'at' => $c->created_at->toIso8601String(),
+                ])->values(),
                 'attachments' => $entry->attachments->map(fn (Attachment $a) => [
                     'id' => $a->id,
                     'name' => $a->original_name,
@@ -187,6 +195,10 @@ class TransactionController extends Controller
                 'delete' => ! $entry->isPosted() && $canPost && ! in_array($entry->meta['source'] ?? null, ['bank_import', 'invoice'], true),
                 'reverse' => $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! $entry->reversedBy && ! in_array($entry->meta['source'] ?? null, ['payroll', 'invoice'], true),
                 'attach' => $user->can(Permission::FinancePost->value, $entry->entity_id),
+                // Only this entry: a sibling's text is corrected on its own page.
+                'describe' => $entry->isPosted() && $user->can(Permission::FinancePost->value, $entry->entity_id)
+                    && ($entry->type !== JournalType::Manual || $user->can(Permission::FinanceJournalManual->value, $entry->entity_id))
+                    && ! in_array($entry->meta['source'] ?? null, ['payroll', 'invoice'], true),
             ],
         ]);
     }
@@ -252,6 +264,20 @@ class TransactionController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Entry reversed.')]);
 
         return to_route('finance.transactions.show', $reversal);
+    }
+
+    /** Correct a posted entry's description (the former one is kept). */
+    public function describe(Request $request, JournalEntry $entry, EntryChanges $changes): RedirectResponse
+    {
+        $changes->authorize($request->user(), collect([$entry]));
+
+        $data = $request->validate(['description' => ['required', 'string', 'max:500']]);
+
+        $this->ledgerCall(fn () => $changes->describe($entry, $data['description'], $request->user()));
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Description updated.')]);
+
+        return back();
     }
 
     public function destroy(Request $request, JournalEntry $entry, EntryChanges $changes): RedirectResponse
