@@ -28,6 +28,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $fee_amount
  * @property string|null $fee_currency
  * @property string $status pending | categorised | ignored
+ * @property bool $manual_only sent back to the inbox by a person: rules skip it
  * @property int|null $journal_entry_id
  * @property int|null $wallet_rule_id
  * @property int|null $resolved_by
@@ -77,6 +78,7 @@ class WalletTransaction extends Model
             'fee_amount' => 'decimal:18',
             'raw' => 'array',
             'resolved_at' => 'datetime',
+            'manual_only' => 'boolean',
             'log_index' => 'integer',
             'block_number' => 'integer',
         ];

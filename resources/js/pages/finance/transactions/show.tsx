@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import {
     Table,
     TableBody,
@@ -76,6 +77,13 @@ type Entry = {
     lines: Line[];
     totalDebit: string;
     totalCredit: string;
+    descriptionHistory: {
+        id: number;
+        old: string;
+        new: string;
+        by: string | null;
+        at: string;
+    }[];
     attachments: {
         id: number;
         name: string;
@@ -110,6 +118,7 @@ type Props = {
         delete: boolean;
         reverse: boolean;
         attach: boolean;
+        describe: boolean;
     };
 };
 
@@ -167,6 +176,9 @@ export default function TransactionShow({
                                     <Send />
                                     {t('Post')}
                                 </Button>
+                            )}
+                            {can.describe && (
+                                <DescriptionDialog entry={entry} />
                             )}
                             {can.reverse && <ReverseDialog entry={entry} />}
                             {can.delete && (
@@ -359,6 +371,10 @@ export default function TransactionShow({
                         <OnchainCard onchain={onchain} />
                     )}
 
+                {entry.descriptionHistory.length > 0 && (
+                    <DescriptionHistory entry={entry} />
+                )}
+
                 <Attachments entry={entry} canAttach={can.attach} />
 
                 <p className="text-xs text-muted-foreground">
@@ -378,6 +394,113 @@ export default function TransactionShow({
                 </p>
             </div>
         </>
+    );
+}
+
+function DescriptionDialog({ entry }: { entry: Entry }) {
+    const { t } = useTrans();
+    const [open, setOpen] = useState(false);
+    const form = useForm({ description: entry.description });
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        form.put(transactions.description.url(entry.id), {
+            preserveScroll: true,
+            onSuccess: () => setOpen(false),
+        });
+    };
+
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(next) => {
+                setOpen(next);
+                if (next) {
+                    form.setData('description', entry.description);
+                    form.clearErrors();
+                }
+            }}
+        >
+            <DialogTrigger asChild>
+                <Button variant="outline">
+                    <Pencil />
+                    {t('Edit description')}
+                </Button>
+            </DialogTrigger>
+            <DialogContent>
+                <form onSubmit={submit} className="grid gap-4">
+                    <DialogHeader>
+                        <DialogTitle>{t('Edit description')}</DialogTitle>
+                    </DialogHeader>
+                    <p className="text-sm text-muted-foreground">
+                        {t(
+                            'Only the description changes; amounts and accounts stay as posted. The former description is kept in the history.',
+                        )}
+                    </p>
+                    <div className="grid gap-2">
+                        <Label htmlFor="entry-description">
+                            {t('Description')}
+                        </Label>
+                        <Textarea
+                            id="entry-description"
+                            value={form.data.description}
+                            onChange={(e) =>
+                                form.setData('description', e.target.value)
+                            }
+                            maxLength={500}
+                            required
+                        />
+                        <InputError
+                            message={
+                                form.errors.description ??
+                                (form.errors as Record<string, string>).entry
+                            }
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            type="submit"
+                            disabled={
+                                form.processing ||
+                                form.data.description.trim() === '' ||
+                                form.data.description.trim() ===
+                                    entry.description
+                            }
+                        >
+                            {t('Save')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function DescriptionHistory({ entry }: { entry: Entry }) {
+    const { t, locale } = useTrans();
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>{t('Description history')}</CardTitle>
+            </CardHeader>
+            <CardContent>
+                <ul className="grid gap-3 text-sm">
+                    {entry.descriptionHistory.map((c) => (
+                        <li key={c.id} className="grid gap-1">
+                            <div className="text-xs text-muted-foreground">
+                                {formatDateTime(c.at, locale)} ·{' '}
+                                {c.by ?? t('System')}
+                            </div>
+                            <div className="text-muted-foreground line-through">
+                                {c.old}
+                            </div>
+                            <div>{c.new}</div>
+                        </li>
+                    ))}
+                </ul>
+            </CardContent>
+        </Card>
     );
 }
 

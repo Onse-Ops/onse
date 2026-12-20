@@ -19,7 +19,8 @@ use Illuminate\Support\Facades\Log;
  *    posting immediately when the rule says so, else leaving a draft.
  *
  * Anything that cannot be booked automatically (no rate yet, ambiguous)
- * simply stays in the inbox.
+ * simply stays in the inbox, and so does what a person sent back to it
+ * (`manual_only`: reopened, or its entry reversed).
  */
 final class ApplyWalletRules
 {
@@ -37,7 +38,7 @@ final class ApplyWalletRules
         $rules = WalletRule::query()->where('entity_id', $wallet->entity_id)->where('is_active', true)->orderBy('priority')->orderBy('id')->get();
 
         $pending = WalletTransaction::query()->pending()->where('wallet_id', $wallet->id)
-            ->where('amount', '>', 0)
+            ->where('amount', '>', 0)->where('manual_only', false)
             ->orderBy('occurred_at')->get();
 
         foreach ($pending as $tx) {
@@ -70,7 +71,7 @@ final class ApplyWalletRules
                 return self::NOT_INTERNAL;
             }
 
-            $sender = WalletTransaction::query()->pending()->with('wallet')
+            $sender = WalletTransaction::query()->pending()->with('wallet')->where('manual_only', false)
                 ->where('tx_hash', $tx->tx_hash)->where('direction', 'out')->where('currency_code', $tx->currency_code)
                 ->whereHas('wallet', fn ($q) => $q->where('chain', $wallet->chain)->where('address', $tx->from_address)->where('entity_id', $wallet->entity_id))
                 ->first();
@@ -92,7 +93,7 @@ final class ApplyWalletRules
         }
 
         // Wait for the receiving wallet to import its side too.
-        $mirrorExists = WalletTransaction::query()->pending()->where('tx_hash', $tx->tx_hash)->where('wallet_token_id', $target->id)->where('direction', 'in')->exists();
+        $mirrorExists = WalletTransaction::query()->pending()->where('manual_only', false)->where('tx_hash', $tx->tx_hash)->where('wallet_token_id', $target->id)->where('direction', 'in')->exists();
         if (! $mirrorExists) {
             return self::WAITING;
         }

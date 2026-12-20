@@ -160,6 +160,7 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('transactions/{entry}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
         Route::post('transactions/{entry}/post', [TransactionController::class, 'post'])->name('transactions.post');
         Route::post('transactions/{entry}/reverse', [TransactionController::class, 'reverse'])->name('transactions.reverse');
+        Route::put('transactions/{entry}/description', [TransactionController::class, 'describe'])->name('transactions.description');
         Route::post('transactions/{entry}/attachments', [TransactionController::class, 'storeAttachment'])->name('transactions.attachments.store');
         Route::get('transactions/{entry}/attachments/{attachment}', [TransactionController::class, 'attachment'])->name('transactions.attachments.show');
         Route::delete('transactions/{entry}/attachments/{attachment}', [TransactionController::class, 'destroyAttachment'])->name('transactions.attachments.destroy');

@@ -2,10 +2,15 @@
 
 namespace App\Ledger;
 
+use App\Banking\BankInbox;
+use App\Crypto\CategoriseTransaction;
+use App\Enums\JournalStatus;
 use App\Enums\JournalType;
 use App\Enums\Permission;
+use App\Models\BankImportRow;
 use App\Models\JournalEntry;
 use App\Models\User;
+use App\Models\WalletTransaction;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -71,7 +76,24 @@ final class EntryChanges
         return $this->ledger->postGroup(array_values($group->all()), $user);
     }
 
-    /** Reverse the entry (and its sibling); returns the reversal of $entry. */
+    /**
+     * Correct a posted entry's description. Only this entry: an intercompany
+     * sibling keeps its own text. Same rights as reversing it.
+     */
+    public function describe(JournalEntry $entry, string $description, User $user): JournalEntry
+    {
+        $this->authorize($user, collect([$entry]));
+
+        return $this->ledger->changeDescription($entry, $description, $user);
+    }
+
+    /**
+     * Reverse the entry (and its sibling); returns the reversal of $entry.
+     * On-chain transfers and statement lines matched to it go back to their
+     * inbox, so the corrected entry can be matched again. A network fee the
+     * wallet inbox booked apart (intercompany) is reversed with it, or the
+     * transfer would book its fee twice.
+     */
     public function reverse(JournalEntry $entry, ?CarbonImmutable $date, User $user, ?string $reason = null): JournalEntry
     {
         $group = $this->group($entry);
@@ -87,9 +109,38 @@ final class EntryChanges
                 }
             }
 
+            $fees = JournalEntry::query()
+                ->whereIn('id', $group->filter(fn (JournalEntry $e) => ($e->meta['source'] ?? null) === 'wallet')->map(fn (JournalEntry $e) => $e->meta['fee_entry_id'] ?? null)->filter()->all())
+                ->where('status', JournalStatus::Posted)->whereDoesntHave('reversedBy')->get();
+            foreach ($fees as $fee) {
+                $this->authorize($user, collect([$fee]));
+                $this->ledger->reverse($fee, $date, $user, $reason);
+            }
+
+            $this->releaseMatches(array_values($group->map(fn (JournalEntry $e) => $e->id)->all()), $user);
+
             /** @var JournalEntry $result */
             return $result;
         });
+    }
+
+    /**
+     * Send what the inboxes matched to these (now reversed) entries back to
+     * pending: wallet transfers and bank statement lines.
+     *
+     * @param  list<int>  $entryIds
+     */
+    private function releaseMatches(array $entryIds, User $user): void
+    {
+        $categorise = app(CategoriseTransaction::class);
+        // One reopen per entry: it releases every transfer pointing at it.
+        WalletTransaction::query()->whereIn('journal_entry_id', $entryIds)->orderBy('id')->get()
+            ->unique('journal_entry_id')
+            ->each(fn (WalletTransaction $tx) => $categorise->reopen($tx, $user));
+
+        $bank = app(BankInbox::class);
+        BankImportRow::query()->whereIn('journal_entry_id', $entryIds)->where('status', 'booked')->orderBy('id')->get()
+            ->each(fn (BankImportRow $row) => $bank->reopen($row, $user));
     }
 
     /**

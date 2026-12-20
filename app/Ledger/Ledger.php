@@ -8,6 +8,7 @@ use App\Models\AccountingPeriod;
 use App\Models\Entity;
 use App\Models\GlAccount;
 use App\Models\JournalEntry;
+use App\Models\JournalEntryDescriptionChange;
 use App\Models\JournalLine;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -21,7 +22,8 @@ use Illuminate\Support\Facades\DB;
  * - every line is one-sided, positive, on a postable active account of the
  *   entry's entity, in the account's currency when it is restricted;
  * - a posted entry balances exactly in functional currency, has a number and
- *   is never changed or deleted again — corrections are reversals;
+ *   is never changed or deleted again — corrections are reversals; only its
+ *   description may be corrected, with history (changeDescription);
  * - nothing posts into a locked month.
  */
 final class Ledger
@@ -72,6 +74,59 @@ final class Ledger
             activity('finance')->causedBy($user)->performedOn($entry)->event('draft_updated')->log('draft_updated');
 
             return $entry->refresh();
+        });
+    }
+
+    /**
+     * Correct a posted entry's description, the one thing of it that may
+     * change: the former text is kept in its history (Postgres refuses the
+     * change without that row) and audited. Lines that carried the old text
+     * take the new one; lines with their own description keep it. Not in a
+     * locked month. Drafts are edited with updateDraft.
+     */
+    public function changeDescription(JournalEntry $entry, string $description, ?User $user): JournalEntry
+    {
+        $description = trim($description);
+        if ($description === '') {
+            throw new LedgerException(__('Enter a description.'), 'description');
+        }
+        if (mb_strlen($description) > 500) {
+            throw new LedgerException(__('The description may not be longer than :max characters.', ['max' => 500]), 'description');
+        }
+
+        return DB::transaction(function () use ($entry, $description, $user) {
+            /** @var JournalEntry $entry */
+            $entry = JournalEntry::query()->whereKey($entry->id)->lockForUpdate()->firstOrFail();
+            if (! $entry->isPosted()) {
+                throw new LedgerException(__('Edit the draft to change its description.'), 'description');
+            }
+            // A closed month stays as it was sent out; reopen it first. The
+            // entity row lock serialises with month close, as in post().
+            $entity = Entity::query()->whereKey($entry->entity_id)->lockForUpdate()->firstOrFail();
+            if ($this->isPeriodLocked($entity, $entry->date)) {
+                throw new LedgerException(__(':month is closed for :entity. Reopen it to change the description.', [
+                    'month' => $entry->date->format('Y-m'),
+                    'entity' => $entity->code,
+                ]), 'description');
+            }
+            $old = $entry->description;
+            if ($old === $description) {
+                return $entry;
+            }
+
+            JournalEntryDescriptionChange::query()->create([
+                'journal_entry_id' => $entry->id,
+                'old_description' => $old,
+                'new_description' => $description,
+                'changed_by' => $user?->id,
+            ]);
+            $entry->forceFill(['description' => $description])->save();
+            $entry->lines()->where('description', $old)->update(['description' => $description]);
+
+            activity('finance')->causedBy($user)->performedOn($entry)->event('journal_description_changed')
+                ->withProperties(['old' => $old, 'new' => $description])->log('journal_description_changed');
+
+            return $entry;
         });
     }
 
