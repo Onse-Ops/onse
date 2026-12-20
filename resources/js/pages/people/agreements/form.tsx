@@ -30,6 +30,8 @@ type Signer = {
     person_id: number | null;
     name: string;
     email: string;
+    /** Already signed the uploaded PDF elsewhere: recorded on send, not asked. */
+    signed_outside?: boolean;
 };
 
 type Props = {
@@ -51,7 +53,7 @@ type Props = {
         bodyHtml: string | null;
         bodyLocked: boolean;
         hasUpload: boolean;
-        signers: Signer[];
+        signers: (Omit<Signer, 'email'> & { email: string | null })[];
     } | null;
     person: {
         id: number;
@@ -203,7 +205,7 @@ export default function AgreementForm({
               ? 'template'
               : 'text',
         signers:
-            agreement?.signers ??
+            agreement?.signers.map((s) => ({ ...s, email: s.email ?? '' })) ??
             defaultSigners(initialParty, person, counterparty),
     });
     const withCounterparty = form.data.party === 'counterparty';
@@ -251,6 +253,11 @@ export default function AgreementForm({
                 fills.map((name) => [name, d.fields[name] ?? '']),
             ),
             document: d.source === 'upload' ? d.document : null,
+            // Only an uploaded PDF can carry signatures made elsewhere.
+            signers: d.signers.map((s) => ({
+                ...s,
+                signed_outside: d.source === 'upload' && !!s.signed_outside,
+            })),
             effective_date: d.effective_date || null,
             expiry_date: d.expiry_date || null,
             ...(agreement ? { _method: 'put' } : {}),
@@ -721,7 +728,12 @@ export default function AgreementForm({
                                         <Input
                                             type="email"
                                             aria-label={t('Email')}
-                                            placeholder={t('Email')}
+                                            placeholder={
+                                                s.signed_outside &&
+                                                form.data.source === 'upload'
+                                                    ? t('Email (optional)')
+                                                    : t('Email')
+                                            }
                                             value={s.email}
                                             onChange={(e) =>
                                                 setSigner(i, {
@@ -824,12 +836,28 @@ export default function AgreementForm({
                                             </Link>
                                         </p>
                                     )}
+                                {form.data.source === 'upload' && (
+                                    <label className="flex items-center gap-2 text-sm text-muted-foreground sm:col-span-4">
+                                        <Checkbox
+                                            checked={!!s.signed_outside}
+                                            onCheckedChange={(v) =>
+                                                setSigner(i, {
+                                                    signed_outside: v === true,
+                                                })
+                                            }
+                                        />
+                                        {t(
+                                            'Already signed this file (not asked to sign again)',
+                                        )}
+                                    </label>
+                                )}
                                 <InputError
                                     className="sm:col-span-4"
                                     message={
                                         errors[`signers.${i}.email`] ??
                                         errors[`signers.${i}.name`] ??
-                                        errors[`signers.${i}.role`]
+                                        errors[`signers.${i}.role`] ??
+                                        errors[`signers.${i}.signed_outside`]
                                     }
                                 />
                             </div>

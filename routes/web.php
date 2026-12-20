@@ -250,6 +250,7 @@ Route::middleware(['auth'])->group(function () {
         Route::put('agreement-templates/{template}', [AgreementTemplateController::class, 'update'])->name('templates.update');
         Route::resource('agreements', AgreementController::class);
         Route::post('agreements/{agreement}/send', [AgreementController::class, 'send'])->name('agreements.send');
+        Route::post('agreements/{agreement}/sign-now', [AgreementController::class, 'signNow'])->middleware('throttle:20,1')->name('agreements.sign-now');
         Route::post('agreements/{agreement}/record', [AgreementController::class, 'record'])->name('agreements.record');
         Route::post('agreements/{agreement}/void', [AgreementController::class, 'void'])->name('agreements.void');
         Route::post('agreements/{agreement}/signers/{signer}/remind', [AgreementController::class, 'remind'])->middleware('throttle:10,1')->name('agreements.remind');

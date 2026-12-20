@@ -27,7 +27,11 @@
                 <td>{{ $signer->email }}</td>
                 <td>
                     @if ($signer->signature_type === 'outside')
-                        {{ $signer->signed_at?->toDateString() }} (outside Onse)
+                        @if ($agreement->signed_on === null)
+                            Before {{ $signer->signed_at?->toDateString() }} (outside Onse, recorded when sent)
+                        @else
+                            {{ $signer->signed_at?->toDateString() }} (outside Onse)
+                        @endif
                     @else
                         {{ $signer->signed_at?->toIso8601String() }}{{ $signer->signature_type === 'confirm' ? ' (confirmed)' : '' }}
                     @endif

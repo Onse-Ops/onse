@@ -54,9 +54,19 @@ final class Signing
             if ($signers->isEmpty()) {
                 throw new LedgerException(__('Add at least one signer.'), 'signers');
             }
-            if ($agreement->isWithCounterparty() && ! $signers->contains(fn ($s) => $s->role === 'counterparty')) {
-                // Otherwise our side alone would "sign" a contract filed as theirs.
+            // Who signs here; the others already signed the uploaded file.
+            [$outside, $inOnse] = $signers->partition(fn (AgreementSigner $s) => $s->signed_outside);
+            $inOnse = $inOnse->values();
+            if ($inOnse->isEmpty()) {
+                throw new LedgerException(__('Everyone has already signed. Choose “Already signed” instead.'), 'signers');
+            }
+            if ($agreement->isWithCounterparty() && $agreement->isGenerated() && ! $signers->contains(fn (AgreementSigner $s) => $s->role === 'counterparty')) {
+                // A contract we wrote is filed as theirs only once they sign it;
+                // only an uploaded form may be signed by our side alone.
                 throw new LedgerException(__('Add someone from the counterparty to sign.'), 'signers');
+            }
+            if ($inOnse->count() < $signers->count() && $agreement->isGenerated()) {
+                throw new LedgerException(__('Only an uploaded PDF can already carry signatures.'), 'signers');
             }
 
             if ($agreement->body_html !== null && $this->renderer->unresolved($agreement->body_html) !== []) {
@@ -80,10 +90,16 @@ final class Signing
                 throw new LedgerException(__('Upload the document or choose a template first.'), 'document');
             }
 
-            $agreement->forceFill(['status' => AgreementStatus::Sent, 'sent_at' => now()])->save();
+            $agreement->forceFill(['status' => $outside->isEmpty() ? AgreementStatus::Sent : AgreementStatus::PartiallySigned, 'sent_at' => now()])->save();
             $this->event($agreement, null, 'sent', null, ['by' => $user->id]);
 
-            $first = $agreement->sequential ? $signers->take(1) : $signers;
+            // Recorded as the sender said, never shown as e-signatures; no mail.
+            foreach ($outside as $signer) {
+                $signer->forceFill(['status' => 'signed', 'signed_at' => now(), 'signature_type' => 'outside', 'typed_name' => $signer->name])->save();
+                $this->event($agreement, $signer, 'signed_outside', null, ['by' => $user->id]);
+            }
+
+            $first = $agreement->sequential ? $inOnse->take(1) : $inOnse;
             foreach ($first as $signer) {
                 $this->invite($agreement, $signer);
             }

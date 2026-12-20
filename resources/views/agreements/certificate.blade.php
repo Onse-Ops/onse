@@ -24,8 +24,10 @@
                 <td>
                     @if ($signer->signature_type === 'drawn' && $signer->signature_image)
                         <img src="{{ $signer->signature_image }}" alt="">
+                    @elseif ($signer->signature_type === 'outside' && $agreement->signed_on === null)
+                        Had signed the uploaded document outside Onse before it was sent on {{ $signer->signed_at?->toDateString() }}
                     @elseif ($signer->signature_type === 'outside')
-                        Signed outside Onse on {{ $agreement->signed_on?->toDateString() }} (see the uploaded document)
+                        Signed outside Onse on {{ $agreement->signed_on->toDateString() }} (see the uploaded document)
                     @elseif ($signer->signature_type === 'confirm')
                         Confirmed electronically that they signed this document on {{ $agreement->signed_on?->toDateString() }}
                     @else

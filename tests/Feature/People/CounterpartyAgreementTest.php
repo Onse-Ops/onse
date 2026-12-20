@@ -199,7 +199,20 @@ class CounterpartyAgreementTest extends TestCase
         $this->artisan('counterparties:document-reminders')->expectsOutputToContain('0 documents');
     }
 
-    public function test_a_counterparty_contract_needs_someone_from_their_side_to_sign(): void
+    public function test_a_form_only_we_sign_goes_to_our_signer_alone(): void
+    {
+        $agreement = $this->draft(['template_id' => null, 'document' => UploadedFile::fake()->createWithContent('form.pdf', '%PDF-1.4 bank form'), 'signers' => [
+            ['role' => 'company', 'person_id' => $this->director->id, 'name' => 'x', 'email' => 'dan@example.com'],
+        ]]);
+
+        $this->actingAs($this->owner)->post(route('people.agreements.send', $agreement))->assertSessionHasNoErrors();
+        $this->signAs('dan@example.com')->assertSessionHasNoErrors();
+
+        $this->assertSame('signed', $agreement->fresh()->status->value);
+        $this->assertSame($agreement->id, CounterpartyDocument::query()->where('type', 'service_agreement')->sole()->agreement_id);
+    }
+
+    public function test_a_contract_we_wrote_still_needs_their_signature(): void
     {
         $agreement = $this->draft(['signers' => [
             ['role' => 'company', 'person_id' => $this->director->id, 'name' => 'x', 'email' => 'dan@example.com'],
@@ -207,6 +220,90 @@ class CounterpartyAgreementTest extends TestCase
 
         $this->actingAs($this->owner)->post(route('people.agreements.send', $agreement))->assertSessionHasErrors('signers');
         $this->assertSame('draft', $agreement->fresh()->status->value);
+    }
+
+    public function test_their_side_already_signed_the_upload_and_ours_signs_in_onse(): void
+    {
+        $agreement = $this->draft(['template_id' => null, 'document' => UploadedFile::fake()->createWithContent('signed-by-acme.pdf', '%PDF-1.4 signed by Acme'), 'signers' => [
+            // No email needed: they are never asked.
+            ['role' => 'counterparty', 'name' => 'Clara Contact', 'email' => '', 'signed_outside' => true],
+            ['role' => 'company', 'person_id' => $this->director->id, 'name' => 'x', 'email' => 'dan@example.com'],
+        ]]);
+        $this->assertNull($agreement->signers()->where('role', 'counterparty')->sole()->email);
+
+        $this->actingAs($this->owner)->post(route('people.agreements.send', $agreement))->assertSessionHasNoErrors();
+        $agreement->refresh();
+        $this->assertSame('partially_signed', $agreement->status->value);
+        $clara = $agreement->signers()->where('role', 'counterparty')->sole();
+        $this->assertSame(['signed', 'outside'], [$clara->status, $clara->signature_type]);
+        $this->assertSame(1, $agreement->events()->where('event', 'signed_outside')->count());
+        // Only our director is invited, even though Clara comes first.
+        Notification::assertSentTimes(SignatureRequested::class, 1);
+
+        $this->signAs('dan@example.com')->assertSessionHasNoErrors();
+        $this->assertSame('signed', $agreement->fresh()->status->value);
+        // The certificate says Clara signed the file before it was sent.
+        $this->assertStringContainsString('before it was sent', view('agreements.certificate', [
+            'agreement' => $agreement->fresh(), 'signers' => $agreement->signers()->get(), 'certificate' => true,
+        ])->render());
+    }
+
+    public function test_signatures_made_elsewhere_need_an_uploaded_pdf_and_someone_left_to_sign(): void
+    {
+        $outside = ['role' => 'counterparty', 'name' => 'Clara Contact', 'email' => '', 'signed_outside' => true];
+
+        // A text generated in Onse can't have been signed before.
+        $this->actingAs($this->owner)->post(route('people.agreements.store'), $this->payload(['signers' => [$outside]]))
+            ->assertSessionHasErrors('signers.0.signed_outside');
+        // Not marked as signed elsewhere, they need an email for the link.
+        $this->actingAs($this->owner)->post(route('people.agreements.store'), $this->payload(['template_id' => null, 'document' => UploadedFile::fake()->createWithContent('f.pdf', '%PDF-1.4'), 'signers' => [[...$outside, 'signed_outside' => false]]]))
+            ->assertSessionHasErrors('signers.0.email');
+
+        // Everyone signed already: that's "Already signed", not sending.
+        $agreement = $this->draft(['template_id' => null, 'document' => UploadedFile::fake()->createWithContent('f.pdf', '%PDF-1.4'), 'signers' => [$outside]]);
+        $this->actingAs($this->owner)->post(route('people.agreements.send', $agreement))->assertSessionHasErrors('signers');
+        $this->assertSame('draft', $agreement->fresh()->status->value);
+    }
+
+    public function test_the_sender_stays_on_the_page_when_others_were_asked_too(): void
+    {
+        $agreement = $this->draft(['template_id' => null, 'sequential' => false, 'document' => UploadedFile::fake()->createWithContent('f.pdf', '%PDF-1.4'), 'signers' => [
+            ['role' => 'counterparty', 'name' => 'Clara Contact', 'email' => 'clara@acme.test'],
+            ['role' => 'company', 'person_id' => null, 'name' => 'x', 'email' => $this->owner->email],
+        ]]);
+
+        $response = $this->actingAs($this->owner)->from(route('people.agreements.show', $agreement))->post(route('people.agreements.send', $agreement));
+        $response->assertRedirect(route('people.agreements.show', $agreement));
+        // They sign from the page instead.
+        $this->actingAs($this->owner)->get(route('people.agreements.show', $agreement))
+            ->assertInertia(fn (Assert $page) => $page->where('agreement.signers.1.isMe', true));
+        $this->assertStringContainsString('/sign/', (string) $this->actingAs($this->owner)->post(route('people.agreements.sign-now', $agreement))->headers->get('Location'));
+    }
+
+    public function test_a_signer_who_is_signed_in_signs_now_without_a_code(): void
+    {
+        // The owner signs for the company as a user, with no person record.
+        $agreement = $this->draft(['template_id' => null, 'document' => UploadedFile::fake()->createWithContent('form.pdf', '%PDF-1.4 bank form'), 'signers' => [
+            ['role' => 'company', 'person_id' => null, 'name' => 'x', 'email' => $this->owner->email],
+        ]]);
+        $this->assertSame($this->owner->id, $agreement->signers()->sole()->user_id);
+
+        // Sending takes the sender straight to their signature.
+        $response = $this->actingAs($this->owner)->post(route('people.agreements.send', $agreement));
+        $this->assertStringContainsString('/sign/', (string) $response->headers->get('Location'));
+        $token = basename((string) $response->headers->get('Location'));
+
+        $this->actingAs($this->owner)->post(route('sign.submit', $token), ['type' => 'drawn', 'image' => self::PNG, 'consent' => '1'])->assertSessionHasNoErrors();
+        $this->assertSame('signed', $agreement->fresh()->status->value);
+
+        // Someone else can't take that turn.
+        $other = $this->draft(['template_id' => null, 'document' => UploadedFile::fake()->createWithContent('f.pdf', '%PDF-1.4'), 'signers' => [
+            ['role' => 'company', 'person_id' => $this->director->id, 'name' => 'x', 'email' => 'dan@example.com'],
+        ]]);
+        $this->actingAs($this->owner)->post(route('people.agreements.send', $other))->assertRedirect();
+        $this->actingAs($this->owner)->post(route('people.agreements.sign-now', $other))->assertRedirect()->assertSessionHas('inertia.flash_data.toast');
+        $this->actingAs($this->owner)->get(route('people.agreements.show', $other))
+            ->assertInertia(fn (Assert $page) => $page->where('agreement.signers.0.isMe', false));
     }
 
     public function test_recorded_counterparty_agreement_is_filed_and_cannot_ask_for_confirmation(): void

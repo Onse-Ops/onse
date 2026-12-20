@@ -162,6 +162,9 @@ class AgreementController extends Controller
                     'signedAt' => $s->signed_at?->toIso8601String(),
                     'signatureType' => $s->signature_type,
                     'declinedReason' => $s->declined_reason,
+                    'signedOutside' => $s->signed_outside,
+                    // The viewer is this signer: they can sign right here.
+                    'isMe' => Signing::isSigner($user, $s),
                 ])->values(),
                 'events' => $canManage ? $agreement->events->map(fn (SignatureEvent $e) => [
                     'id' => $e->id,
@@ -206,7 +209,7 @@ class AgreementController extends Controller
                 'bodyHtml' => $body !== null && $bodyLocked ? $renderer->mask($body, $agreement, $withheld) : $body,
                 'bodyLocked' => $bodyLocked,
                 'hasUpload' => ! $agreement->isGenerated() && $agreement->document_path !== null,
-                'signers' => $agreement->signers->map(fn (AgreementSigner $s) => ['role' => $s->role, 'person_id' => $s->person_id, 'name' => $s->name, 'email' => $s->email])->values(),
+                'signers' => $agreement->signers->map(fn (AgreementSigner $s) => ['role' => $s->role, 'person_id' => $s->person_id, 'name' => $s->name, 'email' => $s->email, 'signed_outside' => $s->signed_outside])->values(),
             ],
             'person' => $agreement->person ? self::personProps($agreement->person) : null,
             'counterparty' => $agreement->counterparty ? self::counterpartyProps($agreement->counterparty) : null,
@@ -250,15 +253,50 @@ class AgreementController extends Controller
     {
         $this->authorizeDraft($request->user(), $agreement);
 
+        /** @var User $user */
+        $user = $request->user();
         try {
-            $signing->send($agreement, $request->user());
+            $agreement = $signing->send($agreement, $user);
         } catch (LedgerException $e) {
             throw $e->toValidation();
         }
 
+        // Only the sender was asked (a form only we sign): straight to signing.
+        $invited = $agreement->signers()->where('status', 'pending')->get();
+        if ($invited->every(fn (AgreementSigner $s) => Signing::isSigner($user, $s)) && ($token = $this->signNowToken($agreement, $user, $signing))) {
+            return redirect()->route('sign.show', $token);
+        }
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Sent for signature.')]);
 
         return back();
+    }
+
+    /** Sign an open agreement as the signed-in signer whose turn it is, without the emailed code. */
+    public function signNow(Request $request, Agreement $agreement, Signing $signing): RedirectResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        // Whoever may open the agreement: HR, or the person on their own (the page offers them the button too).
+        abort_unless($user->can(Permission::AgreementsManage->value, $agreement->entity_id) || $this->isOwnSentAgreement($user, $agreement), 403);
+
+        if ($token = $this->signNowToken($agreement, $user, $signing)) {
+            return redirect()->route('sign.show', $token);
+        }
+        Inertia::flash('toast', ['type' => 'error', 'message' => __('This document is no longer waiting for your signature.')]);
+
+        return back();
+    }
+
+    private function signNowToken(Agreement $agreement, User $user, Signing $signing): ?string
+    {
+        $signer = $agreement->signers()->where('status', 'pending')->get()
+            ->first(fn (AgreementSigner $s) => Signing::isSigner($user, $s));
+        if ($signer === null) {
+            return null;
+        }
+        $signer->setRelation('agreement', $agreement);
+
+        return $signing->portalLink($signer, $user);
     }
 
     /** Record a draft whose uploaded PDF was already signed outside Onse. */
@@ -468,7 +506,9 @@ class AgreementController extends Controller
             'signers.*.role' => ['required', Rule::in(['employee', 'company', 'counterparty'])],
             'signers.*.person_id' => ['nullable', 'integer', 'exists:persons,id'],
             'signers.*.name' => ['required', 'string', 'max:255'],
-            'signers.*.email' => ['required', 'email', 'max:255'],
+            // Someone who already signed the uploaded PDF elsewhere isn't mailed.
+            'signers.*.email' => ['nullable', 'required_unless:signers.*.signed_outside,true', 'email', 'max:255'],
+            'signers.*.signed_outside' => ['sometimes', 'boolean'],
         ], [], [
             // Readable names instead of "signers.1.email".
             'signers.*.email' => __('signer’s email'),
@@ -498,6 +538,12 @@ class AgreementController extends Controller
         // must not tell someone about a company they cannot manage.
         Gate::forUser($user)->authorize(Permission::AgreementsManage->value, (int) $data['entity_id']);
         $entityId = (int) $data['entity_id'];
+
+        foreach ($data['signers'] ?? [] as $i => $signer) {
+            if (($signer['signed_outside'] ?? false) && ! $this->isUpload($request, $data, $agreement)) {
+                throw ValidationException::withMessages(["signers.$i.signed_outside" => __('Only an uploaded PDF can already carry signatures.')]);
+            }
+        }
 
         if (filled($data['counterparty_id'] ?? null)) {
             return $this->validatedForCounterparty($data, $agreement, $entityId);
@@ -531,7 +577,7 @@ class AgreementController extends Controller
             if ($signer['role'] === 'counterparty') {
                 throw ValidationException::withMessages(["signers.$i.role" => __('Only a counterparty agreement has signers for the other company.')]);
             }
-            $data['signers'][$i] = $this->resolveSigner($entityId, $person, $signer, $i);
+            $data['signers'][$i] = [...$this->resolveSigner($entityId, $person, $signer, $i), 'signed_outside' => (bool) ($signer['signed_outside'] ?? false)];
         }
 
         return $data;
@@ -564,12 +610,12 @@ class AgreementController extends Controller
         $data['compensation_id'] = null;
 
         foreach ($data['signers'] ?? [] as $i => $signer) {
-            $data['signers'][$i] = match ($signer['role']) {
+            $data['signers'][$i] = [...match ($signer['role']) {
                 // Their contact signs through the emailed link and code, as typed.
-                'counterparty' => ['role' => 'counterparty', 'person_id' => null, 'name' => trim((string) $signer['name']), 'email' => mb_strtolower(trim((string) $signer['email']))],
+                'counterparty' => ['role' => 'counterparty', 'person_id' => null, 'user_id' => null, 'name' => trim((string) $signer['name']), 'email' => filled($signer['email'] ?? null) ? mb_strtolower(trim((string) $signer['email'])) : null],
                 'company' => $this->resolveSigner($entityId, null, $signer, $i),
                 default => throw ValidationException::withMessages(["signers.$i.role" => __('A counterparty agreement is signed by our company and the counterparty.')]),
-            };
+            }, 'signed_outside' => (bool) ($signer['signed_outside'] ?? false)];
         }
 
         return $data;
@@ -577,7 +623,7 @@ class AgreementController extends Controller
 
     /**
      * @param  array<string, mixed>  $signer
-     * @return array{role: string, person_id: int|null, name: string, email: string}
+     * @return array{role: string, person_id: int|null, user_id: int|null, name: string, email: string}
      */
     private function resolveSigner(int $entityId, ?Person $person, array $signer, int $i): array
     {
@@ -589,7 +635,7 @@ class AgreementController extends Controller
                 throw ValidationException::withMessages(["signers.$i.email" => __('Add an email address to :name first.', ['name' => $person->displayName()])]);
             }
 
-            return ['role' => 'employee', 'person_id' => $person->id, 'name' => $person->legal_name, 'email' => mb_strtolower((string) $person->email)];
+            return ['role' => 'employee', 'person_id' => $person->id, 'user_id' => null, 'name' => $person->legal_name, 'email' => mb_strtolower((string) $person->email)];
         }
 
         // A signing officer of the entity, at their stored address…
@@ -597,18 +643,35 @@ class AgreementController extends Controller
             $officer = EntityOfficer::query()->activeOn()->with('person')->where('entity_id', $entityId)
                 ->where('person_id', $signer['person_id'])->where('can_sign', true)->first();
             if ($officer !== null && filled($officer->person->email)) {
-                return ['role' => 'company', 'person_id' => $officer->person_id, 'name' => $officer->person->legal_name, 'email' => mb_strtolower((string) $officer->person->email)];
+                return ['role' => 'company', 'person_id' => $officer->person_id, 'user_id' => null, 'name' => $officer->person->legal_name, 'email' => mb_strtolower((string) $officer->person->email)];
             }
         }
 
         // …or an active user allowed to sign for the company.
         $user = User::query()->humans()->where('email', mb_strtolower((string) $signer['email']))->where('is_active', true)->first();
         if ($user !== null && $user->can(Permission::AgreementsSignAsCompany->value, $entityId)) {
-            // Contracts carry legal names.
-            return ['role' => 'company', 'person_id' => $user->person?->id, 'name' => $user->person->legal_name ?? $user->name, 'email' => $user->email];
+            // Contracts carry legal names. The login is kept so they can sign
+            // signed in, even without a person record.
+            return ['role' => 'company', 'person_id' => $user->person?->id, 'user_id' => $user->id, 'name' => $user->person->legal_name ?? $user->name, 'email' => $user->email];
         }
 
         throw ValidationException::withMessages(["signers.$i.email" => __('This person cannot sign for the company.')]);
+    }
+
+    /**
+     * The draft's document is (or becomes) an uploaded PDF: only such a file
+     * can carry signatures made before it reached Onse.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function isUpload(Request $request, array $data, ?Agreement $agreement): bool
+    {
+        if ($request->hasFile('document')) {
+            return true;
+        }
+
+        return $agreement !== null && ! $agreement->isGenerated() && $agreement->document_path !== null
+            && blank($data['template_id'] ?? null) && blank($data['body_html'] ?? null);
     }
 
     /**
@@ -669,8 +732,10 @@ class AgreementController extends Controller
                 'position' => $i + 1,
                 'role' => $signer['role'],
                 'person_id' => $signer['person_id'] ?? null,
+                'user_id' => $signer['user_id'] ?? null,
                 'name' => $signer['name'],
-                'email' => mb_strtolower((string) $signer['email']),
+                'email' => filled($signer['email'] ?? null) ? mb_strtolower((string) $signer['email']) : null,
+                'signed_outside' => (bool) ($signer['signed_outside'] ?? false),
             ]);
         }
     }
