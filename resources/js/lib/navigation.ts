@@ -11,7 +11,7 @@ import {
     LayoutGrid,
     Receipt,
     Settings2,
-    Target,
+    Handshake,
     UserRound,
     History,
     Wallet,
@@ -162,12 +162,6 @@ export function buildNavigation(
                     href: bills.index(),
                     tab: 'bills',
                 },
-                // Vendors and customers with their contracts; agreement
-                // managers keep contracts there too.
-                !!(can['finance.view'] || can['agreements.manage']) && {
-                    title: t('Counterparties'),
-                    href: counterparties.index(),
-                },
                 !!can['finance.post'] && {
                     title: t('Settings'),
                     href: invoices.settings(),
@@ -226,13 +220,7 @@ export function buildNavigation(
                     title: t('Account statement'),
                     href: reports.statement(),
                 },
-            ),
-        ),
-        ...section(
-            'budgets',
-            t('Budgets'),
-            Target,
-            pages(
+                // Planning sits with the reports it is compared to.
                 !!can['budget.view'] && {
                     title: t('Budgets'),
                     href: budgets.index(),
@@ -261,21 +249,6 @@ export function buildNavigation(
                 !!can['people.view'] && calendarPage,
             ),
             timeOffCount || undefined,
-        ),
-        ...section(
-            'agreements',
-            t('Agreements'),
-            FileSignature,
-            pages(
-                !!can['agreements.manage'] && {
-                    title: t('Agreements'),
-                    href: agreements.index(),
-                },
-                !!can['agreements.manage'] && {
-                    title: t('Templates'),
-                    href: templates.index(),
-                },
-            ),
         ),
         ...section(
             'payroll',
@@ -311,6 +284,34 @@ export function buildNavigation(
                 !!can['entities.manage:global'] && {
                     title: t('Entity groups'),
                     href: entityGroups.index(),
+                },
+            ),
+        ),
+        // Who we deal with: vendors and customers, with their money and papers.
+        ...section(
+            'counterparties',
+            t('Counterparties'),
+            Handshake,
+            pages(
+                !!(can['finance.view'] || can['agreements.manage']) && {
+                    title: t('Counterparties'),
+                    href: counterparties.index(),
+                },
+            ),
+        ),
+        // Contracts of our companies, with people and with counterparties.
+        ...section(
+            'agreements',
+            t('Agreements'),
+            FileSignature,
+            pages(
+                !!can['agreements.manage'] && {
+                    title: t('Agreements'),
+                    href: agreements.index(),
+                },
+                !!can['agreements.manage'] && {
+                    title: t('Templates'),
+                    href: templates.index(),
                 },
             ),
         ),

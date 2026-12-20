@@ -8,6 +8,7 @@ use App\Enums\Permission;
 use App\Models\Agreement;
 use App\Models\BudgetVersion;
 use App\Models\Compensation;
+use App\Models\Counterparty;
 use App\Models\Engagement;
 use App\Models\Entity;
 use App\Models\EquityGrant;
@@ -37,6 +38,7 @@ class ActivityController extends Controller
     private const SUBJECTS = [
         'PayrollRun' => PayrollRun::class, 'JournalEntry' => JournalEntry::class, 'Agreement' => Agreement::class,
         'Entity' => Entity::class, 'EquityGrant' => EquityGrant::class, 'BudgetVersion' => BudgetVersion::class, 'Person' => Person::class,
+        'Counterparty' => Counterparty::class,
     ];
 
     public function index(Request $request): Response
@@ -166,6 +168,7 @@ class ActivityController extends Controller
             $s instanceof Entity => route('holding.entities.show', $s->getKey()),
             $s instanceof EquityGrant => route('equity.grants.show', $s->getKey()),
             $s instanceof BudgetVersion => route('budgets.show', $s->getKey()),
+            $s instanceof Counterparty => route('finance.counterparties.show', $s->getKey()),
             default => null,
         };
     }

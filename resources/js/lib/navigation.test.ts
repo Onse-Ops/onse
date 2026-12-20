@@ -15,9 +15,9 @@ describe('navigation', () => {
         ).toEqual([
             [null, ['dashboard', 'inbox', 'activity']],
             ['Money', ['transactions', 'invoices', 'accounts']],
-            ['Finance', ['reports', 'budgets']],
-            ['People', ['people', 'agreements', 'payroll']],
-            ['Company', ['entities']],
+            ['Finance', ['reports']],
+            ['People', ['people', 'payroll']],
+            ['Company', ['entities', 'counterparties', 'agreements']],
         ]);
         expect(entries.find((s) => s.key === 'inbox')?.badge).toBe(3);
     });
@@ -47,10 +47,15 @@ describe('navigation', () => {
         expect(
             locate(sections, '/finance/transactions/12', 'bills')?.page.title,
         ).toBe('All');
-        // A counterparty and its contracts sit with invoices and bills.
+        // Counterparties and agreements are company records now.
         expect(locate(sections, '/finance/counterparties/7')?.section.key).toBe(
-            'invoices',
+            'counterparties',
         );
+        expect(locate(sections, '/people/agreements/3')?.section.key).toBe(
+            'agreements',
+        );
+        // Planning is a tab of the reports.
+        expect(locate(sections, '/budgets/2')?.section.key).toBe('reports');
         expect(locate(sections, '/equity')?.section.key).toBe('entities');
         expect(locate(sections, '/finance/wallets/inbox')?.section.key).toBe(
             'inbox',
