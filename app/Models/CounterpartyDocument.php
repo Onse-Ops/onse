@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use App\Enums\CounterpartyDocumentType;
+use App\Documents\DocumentTypes;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $counterparty_id
  * @property int $entity_id
  * @property int|null $agreement_id the signed agreement this copy was filed from
- * @property CounterpartyDocumentType $type
+ * @property string $type a DocumentType key
  * @property string|null $title
  * @property CarbonImmutable|null $issued_on
  * @property CarbonImmutable|null $expires_on
@@ -36,7 +36,6 @@ class CounterpartyDocument extends Model
     protected function casts(): array
     {
         return [
-            'type' => CounterpartyDocumentType::class,
             'issued_on' => 'immutable_date',
             'expires_on' => 'immutable_date',
             'expiry_reminded_at' => 'immutable_datetime',
@@ -72,6 +71,6 @@ class CounterpartyDocument extends Model
     /** The title, or the type's name when none was given. */
     public function displayName(): string
     {
-        return $this->title ?: $this->type->label();
+        return $this->title ?: DocumentTypes::label($this->type);
     }
 }

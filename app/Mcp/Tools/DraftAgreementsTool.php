@@ -2,7 +2,7 @@
 
 namespace App\Mcp\Tools;
 
-use App\Enums\AgreementType;
+use App\Documents\DocumentTypes;
 use App\Enums\Permission;
 use App\Ledger\LedgerException;
 use App\Mcp\Support\Resolve;
@@ -14,7 +14,6 @@ use App\Models\User;
 use App\People\AgreementRenderer;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -32,7 +31,7 @@ class DraftAgreementsTool extends BatchTool
             throw new LedgerException(__('Choose a person connected to this entity.'), 'person');
         }
         $data = $this->validate($item, [
-            'type' => ['required', Rule::enum(AgreementType::class)],
+            'type' => ['required', DocumentTypes::rule(DocumentTypes::PEOPLE)],
             'title' => ['required', 'string', 'max:255'],
             'template' => ['nullable'],
             'text' => ['required_without:template', 'nullable', 'string', 'max:200000'],
@@ -99,7 +98,7 @@ class DraftAgreementsTool extends BatchTool
         return [
             'entity' => $schema->string()->required(),
             'person' => $schema->string()->description('Email, exact name or id')->required(),
-            'type' => $schema->string()->enum(array_map(fn ($c) => $c->value, AgreementType::cases()))->required(),
+            'type' => $schema->string()->description('A key from reference-data agreement_types, e.g. service_agreement')->required(),
             'title' => $schema->string()->required(),
             'template' => $schema->string()->description('Agreement template name or id (instead of text)'),
             'fields' => $schema->object()->description('Values for the template\'s {{fill.name}} blanks, e.g. {"project_name": "Atlas"}'),

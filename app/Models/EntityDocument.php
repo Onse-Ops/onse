@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use App\Enums\EntityDocumentType;
+use App\Documents\DocumentTypes;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * @property int $id
  * @property int $entity_id
- * @property EntityDocumentType $type
+ * @property string $type a DocumentType key
  * @property string|null $title
  * @property CarbonImmutable|null $issued_on
  * @property CarbonImmutable|null $expires_on
@@ -32,7 +32,6 @@ class EntityDocument extends Model
     protected function casts(): array
     {
         return [
-            'type' => EntityDocumentType::class,
             'issued_on' => 'immutable_date',
             'expires_on' => 'immutable_date',
             'expiry_reminded_at' => 'immutable_datetime',
@@ -56,6 +55,6 @@ class EntityDocument extends Model
     /** The title, or the type's name when none was given. */
     public function displayName(): string
     {
-        return $this->title ?: $this->type->label();
+        return $this->title ?: DocumentTypes::label($this->type);
     }
 }

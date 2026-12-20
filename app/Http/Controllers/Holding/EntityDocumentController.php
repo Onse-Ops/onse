@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Holding;
 
-use App\Enums\EntityDocumentType;
+use App\Documents\DocumentTypes;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Models\Entity;
@@ -13,7 +13,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 /**
@@ -28,7 +27,7 @@ class EntityDocumentController extends Controller
 
         // Dropped in a batch, a file comes without a category: it is "other"
         // until someone sorts it (see EntityDocuments::store for its name).
-        $request->mergeIfMissing(['type' => EntityDocumentType::Other->value]);
+        $request->mergeIfMissing(['type' => DocumentTypes::OTHER]);
         $data = $request->validate([
             ...$this->rules(),
             // Scans and office files; kept exactly as uploaded (encrypted).
@@ -70,7 +69,7 @@ class EntityDocumentController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $documents->update($user, $document, $request->validate($this->rules()));
+        $documents->update($user, $document, $request->validate($this->rules($document->type)));
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Document saved.')]);
 
         return back();
@@ -89,10 +88,10 @@ class EntityDocumentController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function rules(): array
+    private function rules(?string $keep = null): array
     {
         return [
-            'type' => ['required', Rule::enum(EntityDocumentType::class)],
+            'type' => ['required', DocumentTypes::rule(DocumentTypes::COMPANIES, $keep)],
             'title' => ['nullable', 'string', 'max:160'],
             'issued_on' => ['nullable', 'date_format:Y-m-d'],
             'expires_on' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:issued_on'],

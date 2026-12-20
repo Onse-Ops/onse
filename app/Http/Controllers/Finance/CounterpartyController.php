@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Finance;
 
 use App\Actions\SetArchived;
 use App\Counterparties\CounterpartyDocumentAccess;
-use App\Enums\CounterpartyDocumentType;
+use App\Documents\DocumentTypes;
 use App\Enums\CounterpartyKind;
 use App\Enums\EntityStatus;
 use App\Enums\Permission;
@@ -94,8 +94,8 @@ class CounterpartyController extends Controller
                 'context' => $d->entity->name,
                 'entityId' => $d->entity_id,
                 'canManage' => CounterpartyDocumentAccess::canManage($user, $d),
-                'type' => $d->type->value,
-                'typeLabel' => $d->type->label(),
+                'type' => $d->type,
+                'typeLabel' => DocumentTypes::label($d->type),
                 'title' => $d->title,
                 'name' => $d->displayName(),
                 'issuedOn' => $d->issued_on?->toDateString(),
@@ -147,7 +147,7 @@ class CounterpartyController extends Controller
                 'archived' => $counterparty->archived_at !== null,
             ],
             'documents' => $documents,
-            'documentTypes' => CounterpartyDocumentType::options(),
+            'documentTypes' => DocumentTypes::options(DocumentTypes::COUNTERPARTIES, array_column($documents, 'type')),
             // Companies the viewer may file papers for.
             'companies' => $companies,
             'kinds' => CounterpartyKind::options(),

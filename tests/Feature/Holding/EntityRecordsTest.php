@@ -98,14 +98,14 @@ class EntityRecordsTest extends TestCase
         ])->assertSessionHasNoErrors()->assertSessionMissing('inertia.flash_data');
 
         $document = EntityDocument::query()->latest('id')->firstOrFail();
-        $this->assertSame('other', $document->type->value);
+        $this->assertSame('other', $document->type);
         $this->assertSame('Register extract 2026', $document->title);
 
         // Sorting it later keeps the name; a typed upload without a name gets none.
         $this->actingAs($manager)->put(route('holding.entities.documents.update', $document), [
             'type' => 'register_extract', 'title' => $document->title,
         ])->assertSessionHasNoErrors();
-        $this->assertSame('register_extract', $document->fresh()?->type->value);
+        $this->assertSame('register_extract', $document->fresh()?->type);
         $this->assertNull($this->upload($manager, $entity)->title);
         $this->assertNotEmpty(session('inertia.flash_data'), 'a single upload still says so');
 
@@ -139,7 +139,7 @@ class EntityRecordsTest extends TestCase
             'type' => 'licence', 'expires_on' => now()->addYear()->toDateString(),
         ])->assertSessionHasNoErrors();
         $document->refresh();
-        $this->assertSame('licence', $document->type->value);
+        $this->assertSame('licence', $document->type);
         $this->assertNull($document->expiry_reminded_at);
 
         $path = $document->path;

@@ -81,7 +81,6 @@ export type EngagementOptions = {
     statuses: { value: string; label: string }[];
     periods: { value: string; label: string }[];
     currencies: string[];
-    agreementTypes: { value: string; label: string }[];
 };
 
 export type AgreementRow = {

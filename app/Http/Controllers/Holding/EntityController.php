@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Holding;
 use App\Actions\Holding\DeleteEntity;
 use App\Compliance\ComplianceAccess;
 use App\Compliance\ComplianceReport;
-use App\Enums\EntityDocumentType;
+use App\Documents\DocumentTypes;
 use App\Enums\EntityStatus;
 use App\Enums\OfficerRole;
 use App\Enums\Permission;
@@ -169,8 +169,8 @@ class EntityController extends Controller
             // Choosing them is for those who manage its accounts.
             'paysWithChoices' => $user->can(Permission::FinancePost->value, $entity) ? $methods->choices($entity->id) : null,
             'customFields' => CustomFields::present($entity),
-            'documents' => self::documentRows($entity),
-            'documentTypes' => EntityDocumentType::options(),
+            'documents' => $documents = self::documentRows($entity),
+            'documentTypes' => DocumentTypes::options(DocumentTypes::COMPANIES, array_column($documents, 'type')),
             'notes' => self::noteRows($user, $entity),
             // Officers' and beneficial owners' KYC files (compliance.view only).
             'compliance' => fn () => ComplianceAccess::canViewCompany($user, $entity) ? [
@@ -381,8 +381,8 @@ class EntityController extends Controller
             ->orderByRaw('expires_on is null')->orderBy('type')->orderByDesc('issued_on')->orderByDesc('id')
             ->get()->map(fn (EntityDocument $d) => [
                 'id' => $d->id,
-                'type' => $d->type->value,
-                'typeLabel' => $d->type->label(),
+                'type' => $d->type,
+                'typeLabel' => DocumentTypes::label($d->type),
                 'title' => $d->title,
                 'name' => $d->displayName(),
                 'issuedOn' => $d->issued_on?->toDateString(),

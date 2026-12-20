@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ActivityController;
+use App\Http\Controllers\Admin\DocumentTypeController;
 use App\Http\Controllers\Admin\IntegrationController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SsoGroupMappingController;
@@ -111,6 +112,13 @@ Route::middleware(['auth'])->group(function () {
     Route::put('entity-fields/{field}', [EntityFieldController::class, 'update'])->name('holding.fields.update');
     Route::put('entity-fields/{field}/move', [EntityFieldController::class, 'move'])->name('holding.fields.move');
     Route::delete('entity-fields/{field}', [EntityFieldController::class, 'destroy'])->name('holding.fields.destroy');
+    Route::middleware('can:settings.manage')->group(function () {
+        Route::get('settings/document-types', [DocumentTypeController::class, 'index'])->name('document-types.index');
+        Route::post('settings/document-types', [DocumentTypeController::class, 'store'])->name('document-types.store');
+        Route::put('settings/document-types/{type}', [DocumentTypeController::class, 'update'])->name('document-types.update');
+        Route::put('settings/document-types/{type}/archive', [DocumentTypeController::class, 'archive'])->name('document-types.archive');
+        Route::delete('settings/document-types/{type}', [DocumentTypeController::class, 'destroy'])->name('document-types.destroy');
+    });
     Route::get('entity-groups', [EntityGroupController::class, 'index'])->name('holding.groups.index');
     Route::post('entity-groups', [EntityGroupController::class, 'store'])->name('holding.groups.store');
     Route::put('entity-groups/{group}', [EntityGroupController::class, 'update'])->name('holding.groups.update');

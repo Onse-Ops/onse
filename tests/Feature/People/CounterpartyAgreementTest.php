@@ -161,7 +161,8 @@ class CounterpartyAgreementTest extends TestCase
         $this->assertSame($agreement->id, $doc->agreement_id);
         $this->assertSame($this->acme->id, $doc->counterparty_id);
         $this->assertSame($this->entity->id, $doc->entity_id);
-        $this->assertSame('contract', $doc->type->value);
+        // Filed with the agreement's own type.
+        $this->assertSame('service_agreement', $doc->type);
         $this->assertSame('Services agreement — Acme', $doc->title);
         $this->assertSame('2030-12-31', $doc->expires_on?->toDateString());
         $this->assertNull($doc->uploaded_by_id, 'completed by the last signer');
@@ -222,8 +223,8 @@ class CounterpartyAgreementTest extends TestCase
         Notification::assertNotSentTo(new AnonymousNotifiable, SignatureRequested::class);
 
         // The uploaded contract, plus its signature certificate.
-        $this->assertSame(['contract', 'other'], CounterpartyDocument::query()->orderBy('id')->get()->map(fn ($d) => $d->type->value)->all());
-        $doc = CounterpartyDocument::query()->where('type', 'contract')->sole();
+        $this->assertSame(['service_agreement', 'other'], CounterpartyDocument::query()->orderBy('id')->pluck('type')->all());
+        $doc = CounterpartyDocument::query()->where('type', 'service_agreement')->sole();
         $this->assertSame($agreement->id, $doc->agreement_id);
         $this->assertSame($this->owner->id, $doc->uploaded_by_id);
         $this->assertSame('2026-01-15', $doc->issued_on?->toDateString());
