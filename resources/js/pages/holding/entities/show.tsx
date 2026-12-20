@@ -60,6 +60,7 @@ import {
     monthName,
 } from '@/lib/intl';
 import { cn } from '@/lib/utils';
+import { PageTabs, usePageTab, type PageTab } from '@/components/page-tabs';
 import entities from '@/routes/holding/entities';
 import persons from '@/routes/persons';
 
@@ -187,7 +188,7 @@ export default function EntityShow({
     const expiring = documents.filter(
         (d) => d.expiresInDays !== null && d.expiresInDays <= 30,
     ).length;
-    const tabs: EntityTab[] = [
+    const tabs: PageTab[] = [
         { key: 'overview', label: t('Overview') },
         { key: 'ownership', label: t('Ownership'), count: shareholders.length },
         { key: 'officers', label: t('Officers'), count: officers.length },
@@ -207,24 +208,7 @@ export default function EntityShow({
             ? [{ key: 'people', label: t('People and pay') }]
             : []),
     ];
-    const { url } = usePage();
-    const requested = new URLSearchParams(url.split('?')[1] ?? '').get('tab');
-    const [tab, setTab] = useState(
-        requested && tabs.some((x) => x.key === requested)
-            ? requested
-            : 'overview',
-    );
-    // The tab lives in the URL, so a reload or a form's redirect back keeps it.
-    const selectTab = (key: string) => {
-        setTab(key);
-        const next = new URL(window.location.href);
-        if (key === 'overview') {
-            next.searchParams.delete('tab');
-        } else {
-            next.searchParams.set('tab', key);
-        }
-        window.history.replaceState(window.history.state, '', next);
-    };
+    const [tab, selectTab] = usePageTab(tabs);
 
     return (
         <>
@@ -284,7 +268,7 @@ export default function EntityShow({
                     </div>
                 </div>
 
-                <EntityTabs tabs={tabs} current={tab} onChange={selectTab} />
+                <PageTabs tabs={tabs} current={tab} onChange={selectTab} />
 
                 {tab === 'overview' && (
                     <>
@@ -1125,50 +1109,6 @@ function PaysWithForm({
                     {t('Cancel')}
                 </Button>
             </div>
-        </div>
-    );
-}
-
-type EntityTab = { key: string; label: string; count?: number };
-
-/** The company page's own tabs, under the section tabs. */
-function EntityTabs({
-    tabs,
-    current,
-    onChange,
-}: {
-    tabs: EntityTab[];
-    current: string;
-    onChange: (key: string) => void;
-}) {
-    return (
-        <div role="tablist" className="flex gap-5 overflow-x-auto border-b">
-            {tabs.map((x) => {
-                const active = x.key === current;
-
-                return (
-                    <button
-                        key={x.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => onChange(x.key)}
-                        className={cn(
-                            '-mb-px inline-flex h-9 shrink-0 items-center gap-1.5 border-b-2 text-sm font-medium transition-colors outline-none focus-visible:text-foreground',
-                            active
-                                ? 'border-foreground text-foreground'
-                                : 'border-transparent text-muted-foreground hover:text-foreground',
-                        )}
-                    >
-                        {x.label}
-                        {!!x.count && (
-                            <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground tabular-nums">
-                                {x.count}
-                            </span>
-                        )}
-                    </button>
-                );
-            })}
         </div>
     );
 }

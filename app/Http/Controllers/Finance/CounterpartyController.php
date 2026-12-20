@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Finance;
 
 use App\Actions\SetArchived;
 use App\Counterparties\CounterpartyDocumentAccess;
+use App\Counterparties\CounterpartySummary;
 use App\Documents\DocumentTypes;
 use App\Enums\CounterpartyKind;
 use App\Enums\EntityStatus;
@@ -154,6 +155,9 @@ class CounterpartyController extends Controller
             'countries' => IsoCodes::countries(),
             'canEdit' => $user->access()->canAnywhere(Permission::FinancePost),
             'agreements' => $agreements,
+            // Money with them in the companies where the viewer reads finances
+            // (lazy, so a documents-only reload doesn't rebuild it).
+            'finance' => fn () => $user->access()->canAnywhere(Permission::FinanceView) ? app(CounterpartySummary::class)->build($user, $counterparty) : null,
             // A new contract needs a company where the viewer manages agreements.
             'canCreateAgreement' => $counterparty->archived_at === null && $user->access()->canAnywhere(Permission::AgreementsManage),
         ]);
