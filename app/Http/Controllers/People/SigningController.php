@@ -44,6 +44,8 @@ class SigningController extends Controller
                 'documentSha256' => $agreement->document_sha256,
                 'signedOn' => $agreement->signed_on?->toDateString(),
             ],
+            // Where this signer's signature, name and date will be stamped (a recorded agreement is never stamped).
+            'boxes' => $agreement->isRecorded() ? [] : array_values(array_filter($agreement->placements ?? [], fn (array $p) => $p['signer'] === $signer->position)),
             'codeSent' => $signer->otp_expires_at?->isFuture() ?? false,
             // Signed in as this signer: no emailed code needed.
             'signedIn' => $request->user() instanceof User && Signing::isSigner($request->user(), $signer),
