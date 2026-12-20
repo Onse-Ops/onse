@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\People;
 
+use App\Documents\DocumentTypes;
 use App\Enums\AgreementStatus;
-use App\Enums\AgreementType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Ledger\LedgerException;
@@ -57,7 +57,7 @@ class AgreementController extends Controller
                 ->through(fn (Agreement $a) => [
                     'id' => $a->id,
                     'title' => $a->title,
-                    'type' => $a->type->label(),
+                    'type' => DocumentTypes::label($a->type),
                     ...self::party($a),
                     'entity' => $a->entity->code,
                     'status' => $a->status->value,
@@ -129,8 +129,8 @@ class AgreementController extends Controller
             'agreement' => [
                 'id' => $agreement->id,
                 'title' => $agreement->title,
-                'type' => $agreement->type->value,
-                'typeLabel' => $agreement->type->label(),
+                'type' => $agreement->type,
+                'typeLabel' => DocumentTypes::label($agreement->type),
                 'status' => $agreement->status->value,
                 'statusLabel' => self::statusLabel($agreement),
                 ...self::party($agreement),
@@ -196,7 +196,7 @@ class AgreementController extends Controller
                 'engagementId' => $agreement->engagement_id,
                 'compensationId' => $agreement->compensation_id,
                 'templateId' => $agreement->template_id,
-                'type' => $agreement->type->value,
+                'type' => $agreement->type,
                 'title' => $agreement->title,
                 'effectiveDate' => $agreement->effective_date?->toDateString(),
                 'expiryDate' => $agreement->expiry_date?->toDateString(),
@@ -210,7 +210,7 @@ class AgreementController extends Controller
             ],
             'person' => $agreement->person ? self::personProps($agreement->person) : null,
             'counterparty' => $agreement->counterparty ? self::counterpartyProps($agreement->counterparty) : null,
-            ...$this->formOptions($user, $agreement->person, $agreement->entity_id),
+            ...$this->formOptions($user, $agreement->person, $agreement->entity_id, $agreement->type),
         ]);
     }
 
@@ -453,7 +453,8 @@ class AgreementController extends Controller
             'engagement_id' => ['nullable', 'integer', 'exists:engagements,id'],
             'compensation_id' => ['nullable', 'integer', 'exists:compensations,id'],
             'template_id' => ['nullable', 'integer', 'exists:agreement_templates,id'],
-            'type' => ['required', Rule::enum(AgreementType::class)],
+            // People and counterparties are offered different types.
+            'type' => ['required', DocumentTypes::rule($request->filled('counterparty_id') ? DocumentTypes::COUNTERPARTIES : DocumentTypes::PEOPLE, $agreement?->type)],
             'title' => ['required', 'string', 'max:255'],
             'effective_date' => ['nullable', 'date_format:Y-m-d'],
             'expiry_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:effective_date'],
@@ -675,15 +676,16 @@ class AgreementController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function formOptions(User $user, ?Person $person, ?int $keep = null): array
+    private function formOptions(User $user, ?Person $person, ?int $keep = null, ?string $keepType = null): array
     {
         $entities = Entity::query()->accessibleBy($user, Permission::AgreementsManage)->selectable($keep)->orderBy('code')->get(['id', 'code', 'name']);
 
         return [
             'entities' => $entities,
-            'types' => AgreementType::options(),
+            'types' => DocumentTypes::options(DocumentTypes::PEOPLE, $keepType),
+            'counterpartyTypes' => DocumentTypes::options(DocumentTypes::COUNTERPARTIES, $keepType),
             'templates' => AgreementTemplate::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'type', 'body'])
-                ->map(fn (AgreementTemplate $t) => ['id' => $t->id, 'name' => $t->name, 'type' => $t->type->value, 'fills' => AgreementRenderer::fills($t->body)])->values(),
+                ->map(fn (AgreementTemplate $t) => ['id' => $t->id, 'name' => $t->name, 'type' => $t->type, 'fills' => AgreementRenderer::fills($t->body)])->values(),
             'engagements' => $person ? $person->engagements()->with('compensations')->whereIn('entity_id', $entities->pluck('id'))->get()
                 ->map(fn (Engagement $e) => [
                     'id' => $e->id,

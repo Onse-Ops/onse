@@ -15,6 +15,7 @@ use App\Models\Compensation;
 use App\Models\ComplianceRequest;
 use App\Models\Counterparty;
 use App\Models\Currency;
+use App\Models\DocumentType;
 use App\Models\Engagement;
 use App\Models\Entity;
 use App\Models\EntityField;
@@ -79,7 +80,7 @@ final class AuditScope
         Entity::class => 'holding', EntityField::class => 'holding', EntityGroup::class => 'holding', EntityOfficer::class => 'holding', EntityOwnership::class => 'holding',
         EquityPlan::class => 'equity', EquityGrant::class => 'equity', EquityEvent::class => 'equity',
         BudgetVersion::class => 'budgets', PnlLine::class => 'budgets',
-        Role::class => 'admin', SsoGroupMapping::class => 'admin', Integration::class => 'admin', User::class => 'admin',
+        DocumentType::class => 'admin', Role::class => 'admin', SsoGroupMapping::class => 'admin', Integration::class => 'admin', User::class => 'admin',
     ];
 
     /** Older rows were written under these log names. */

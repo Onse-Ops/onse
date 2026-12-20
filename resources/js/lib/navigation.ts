@@ -26,6 +26,7 @@ import users from '@/routes/admin/users';
 import budgets from '@/routes/budgets';
 import equity from '@/routes/equity';
 import bankInbox from '@/routes/finance/bank-inbox';
+import documentTypes from '@/routes/document-types';
 import drafts from '@/routes/finance/drafts';
 import chart from '@/routes/finance/chart';
 import counterparties from '@/routes/finance/counterparties';
@@ -351,6 +352,11 @@ export function buildNavigation(
             !!can['entities.manage:global'] && {
                 title: t('Company fields'),
                 href: entityFields.index(),
+                group: 'company',
+            },
+            !!can['settings.manage'] && {
+                title: t('Document types'),
+                href: documentTypes.index(),
                 group: 'company',
             },
             !!can['compliance.manage:global'] && {

@@ -62,7 +62,9 @@ type Props = {
     counterparty: CounterpartyOption | null;
     counterparties: CounterpartyOption[];
     entities: { id: number; code: string; name: string }[];
+    /** Document types offered with a person, and with a counterparty. */
     types: { value: string; label: string }[];
+    counterpartyTypes: { value: string; label: string }[];
     templates: { id: number; name: string; type: string; fills: string[] }[];
     engagements: {
         id: number;
@@ -120,11 +122,26 @@ export default function AgreementForm({
     counterparties,
     entities,
     types,
+    counterpartyTypes,
     templates,
     engagements,
     signatories,
 }: Props) {
     const { t } = useTrans();
+    const typesFor = (party: Party) =>
+        party === 'counterparty' ? counterpartyTypes : types;
+    // The usual type for the party while it's offered, else the first one.
+    const defaultType = (party: Party) => {
+        const list = typesFor(party);
+        const usual =
+            party === 'counterparty'
+                ? 'service_agreement'
+                : 'employment_contract';
+
+        return list.some((ty) => ty.value === usual)
+            ? usual
+            : (list[0]?.value ?? '');
+    };
     const initialParty: Party =
         agreement?.counterpartyId || (!agreement && counterparty)
             ? 'counterparty'
@@ -169,11 +186,7 @@ export default function AgreementForm({
         template_id: agreement?.templateId
             ? String(agreement.templateId)
             : String(templates[0]?.id ?? ''),
-        type:
-            agreement?.type ??
-            (initialParty === 'counterparty'
-                ? 'service_agreement'
-                : 'employment_contract'),
+        type: agreement?.type ?? defaultType(initialParty),
         title: agreement?.title ?? '',
         effective_date: agreement?.effectiveDate ?? '',
         expiry_date: agreement?.expiryDate ?? '',
@@ -304,6 +317,11 @@ export default function AgreementForm({
                                     form.setData((d) => ({
                                         ...d,
                                         party,
+                                        type: typesFor(party).some(
+                                            (ty) => ty.value === d.type,
+                                        )
+                                            ? d.type
+                                            : defaultType(party),
                                         engagement_id: '',
                                         compensation_id: '',
                                         signers: defaultSigners(
@@ -383,12 +401,13 @@ export default function AgreementForm({
                                     form.setData('type', e.target.value)
                                 }
                             >
-                                {types.map((ty) => (
+                                {typesFor(form.data.party).map((ty) => (
                                     <option key={ty.value} value={ty.value}>
                                         {ty.label}
                                     </option>
                                 ))}
                             </NativeSelect>
+                            <InputError message={errors.type} />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="entity_id">{t('Entity')}</Label>

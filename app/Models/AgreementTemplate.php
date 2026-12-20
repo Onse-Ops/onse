@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\AgreementType;
 use Illuminate\Database\Eloquent\Model;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
@@ -10,7 +9,7 @@ use Spatie\Activitylog\Support\LogOptions;
 /**
  * @property int $id
  * @property string $name
- * @property AgreementType $type
+ * @property string $type a DocumentType key
  * @property string $body
  * @property bool $is_active
  */
@@ -24,7 +23,7 @@ class AgreementTemplate extends Model
 
     protected function casts(): array
     {
-        return ['type' => AgreementType::class, 'is_active' => 'boolean'];
+        return ['is_active' => 'boolean'];
     }
 
     public function getActivitylogOptions(): LogOptions

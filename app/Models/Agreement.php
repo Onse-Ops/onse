@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\AgreementStatus;
-use App\Enums\AgreementType;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,7 +18,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property int|null $engagement_id
  * @property int|null $compensation_id
  * @property int|null $template_id
- * @property AgreementType $type
+ * @property string $type a DocumentType key
  * @property string $title
  * @property CarbonImmutable|null $effective_date
  * @property CarbonImmutable|null $expiry_date
@@ -66,7 +65,6 @@ class Agreement extends Model
     protected function casts(): array
     {
         return [
-            'type' => AgreementType::class,
             'status' => AgreementStatus::class,
             'effective_date' => 'date',
             'expiry_date' => 'date',

@@ -65,7 +65,13 @@ export type FileRow = {
     url: string;
 };
 
-type Option = { value: string; label: string };
+/** `offered` false: an archived type kept only for the documents that have it. */
+type Option = { value: string; label: string; offered?: boolean };
+
+/** The types to pick from: those offered, plus the document's own one. */
+function choicesFor(types: Option[], current?: string): Option[] {
+    return types.filter((ty) => ty.offered !== false || ty.value === current);
+}
 
 /** Where a card's files are written. */
 export type FileEndpoints = {
@@ -310,6 +316,7 @@ function DocumentDialog({
     const { t } = useTrans();
     const [open, setOpen] = useState(false);
     const editing = document !== undefined;
+    const choices = choicesFor(types, document?.type);
     const form = useForm<{
         type: string;
         title: string;
@@ -317,7 +324,7 @@ function DocumentDialog({
         expires_on: string;
         file: File | null;
     }>({
-        type: document?.type ?? types[0]?.value ?? 'other',
+        type: document?.type ?? choices[0]?.value ?? 'other',
         title: document?.title ?? '',
         issued_on: document?.issuedOn ?? '',
         expires_on: document?.expiresOn ?? '',
@@ -391,7 +398,7 @@ function DocumentDialog({
                                 form.setData('type', e.target.value)
                             }
                         >
-                            {types.map((ty) => (
+                            {choices.map((ty) => (
                                 <option key={ty.value} value={ty.value}>
                                     {ty.label}
                                 </option>
@@ -510,7 +517,7 @@ function CategoryPicker({
                 })
             }
         >
-            {types.map((ty) => (
+            {choicesFor(types, document.type).map((ty) => (
                 <option key={ty.value} value={ty.value}>
                     {ty.label}
                 </option>

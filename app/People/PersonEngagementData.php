@@ -2,8 +2,8 @@
 
 namespace App\People;
 
+use App\Documents\DocumentTypes;
 use App\Enums\AgreementStatus;
-use App\Enums\AgreementType;
 use App\Enums\CompensationPeriod;
 use App\Enums\EngagementStatus;
 use App\Enums\EngagementType;
@@ -92,7 +92,7 @@ final class PersonEngagementData
             'agreements' => $agreements->map(fn (Agreement $a) => [
                 'id' => $a->id,
                 'title' => $a->title,
-                'type' => $a->type->label(),
+                'type' => DocumentTypes::label($a->type),
                 'status' => $a->status->value,
                 'statusLabel' => $a->status->label(),
                 'entity' => $a->entity->code,
@@ -118,7 +118,6 @@ final class PersonEngagementData
                 'statuses' => EngagementStatus::options(),
                 'periods' => CompensationPeriod::options(),
                 'currencies' => Currency::query()->where('is_active', true)->orderByRaw("case when kind = 'fiat' then 0 else 1 end")->orderBy('code')->pluck('code'),
-                'agreementTypes' => AgreementType::options(),
             ],
             'canCreateAgreement' => $user->access()->canAnywhere(Permission::AgreementsManage),
         ];

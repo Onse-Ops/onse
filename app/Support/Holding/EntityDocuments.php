@@ -3,7 +3,7 @@
 namespace App\Support\Holding;
 
 use App\Audit\Audit;
-use App\Enums\EntityDocumentType;
+use App\Documents\DocumentTypes;
 use App\Models\Entity;
 use App\Models\EntityDocument;
 use App\Models\User;
@@ -38,7 +38,7 @@ final class EntityDocuments
 
         try {
             $details = $this->details($data);
-            if ($details['title'] === null && $details['type'] === EntityDocumentType::Other->value) {
+            if ($details['title'] === null && $details['type'] === DocumentTypes::OTHER) {
                 // Without a category or a name the file's own name tells them apart.
                 $stem = trim(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
                 $details['title'] = $stem !== '' ? mb_substr($stem, 0, 160) : null;
@@ -115,7 +115,7 @@ final class EntityDocuments
     {
         Audit::log($event, $document->entity, [
             'document_id' => $document->id,
-            'type' => $document->type->value,
+            'type' => $document->type,
             'name' => $document->displayName(),
             ...$extra,
         ], $actor, 'holding');

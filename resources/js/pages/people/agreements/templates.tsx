@@ -34,14 +34,17 @@ export default function Templates({
     fields,
 }: {
     templates: Template[];
-    types: { value: string; label: string }[];
+    /** `offered` false: an archived type kept only for the templates that have it. */
+    types: { value: string; label: string; offered?: boolean }[];
     fields: string[];
 }) {
     const { t } = useTrans();
     const [editing, setEditing] = useState<Template | null>(null);
+    // A new template gets an offered type; one being edited also keeps its own.
+    const offered = types.filter((ty) => ty.offered !== false);
     const form = useForm({
         name: '',
-        type: types[0]?.value ?? 'employment_contract',
+        type: offered[0]?.value ?? 'employment_contract',
         body: '',
         is_active: true,
     });
@@ -58,7 +61,7 @@ export default function Templates({
                   }
                 : {
                       name: '',
-                      type: types[0]?.value ?? 'employment_contract',
+                      type: offered[0]?.value ?? 'employment_contract',
                       body: '',
                       is_active: true,
                   },
@@ -177,14 +180,21 @@ export default function Templates({
                                                 )
                                             }
                                         >
-                                            {types.map((ty) => (
-                                                <option
-                                                    key={ty.value}
-                                                    value={ty.value}
-                                                >
-                                                    {ty.label}
-                                                </option>
-                                            ))}
+                                            {types
+                                                .filter(
+                                                    (ty) =>
+                                                        ty.offered !== false ||
+                                                        ty.value ===
+                                                            editing?.type,
+                                                )
+                                                .map((ty) => (
+                                                    <option
+                                                        key={ty.value}
+                                                        value={ty.value}
+                                                    >
+                                                        {ty.label}
+                                                    </option>
+                                                ))}
                                         </NativeSelect>
                                     </div>
                                 </div>

@@ -3,8 +3,8 @@
 namespace App\Counterparties;
 
 use App\Audit\Audit;
+use App\Documents\DocumentTypes;
 use App\Enums\AgreementStatus;
-use App\Enums\CounterpartyDocumentType;
 use App\Models\Agreement;
 use App\Models\Counterparty;
 use App\Models\CounterpartyDocument;
@@ -40,7 +40,7 @@ final class CounterpartyDocuments
 
         try {
             $details = $this->details($data);
-            if ($details['title'] === null && $details['type'] === CounterpartyDocumentType::Other->value) {
+            if ($details['title'] === null && $details['type'] === DocumentTypes::OTHER) {
                 // Without a category or a name the file's own name tells them apart.
                 $stem = trim(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
                 $details['title'] = $stem !== '' ? mb_substr($stem, 0, 160) : null;
@@ -109,16 +109,19 @@ final class CounterpartyDocuments
 
             // A generated contract's final PDF carries its signatures; an
             // uploaded one is filed with its signature certificate beside it.
+            // The document keeps the agreement's own type (a signed form stays
+            // a form) and its expiry; the certificate is "other".
             $slug = str($agreement->title)->slug()->limit(60, '')->toString();
+            $expires = $agreement->expiry_date?->toDateString();
             $files = $agreement->isGenerated()
-                ? [[$agreement->signed_path, CounterpartyDocumentType::Contract, $agreement->title, $slug.'-signed.pdf']]
+                ? [[$agreement->signed_path, $agreement->type, $agreement->title, $slug.'-signed.pdf', $expires]]
                 : [
-                    [$agreement->document_path, CounterpartyDocumentType::Contract, $agreement->title, $slug.'.pdf'],
-                    [$agreement->signed_path, CounterpartyDocumentType::Other, __(':title, signature certificate', ['title' => $agreement->title], 'en'), $slug.'-certificate.pdf'],
+                    [$agreement->document_path, $agreement->type, $agreement->title, $slug.'.pdf', $expires],
+                    [$agreement->signed_path, DocumentTypes::OTHER, __(':title, signature certificate', ['title' => $agreement->title], 'en'), $slug.'-certificate.pdf', null],
                 ];
 
             $document = null;
-            foreach ($files as [$source, $type, $title, $name]) {
+            foreach ($files as [$source, $type, $title, $name, $expiresOn]) {
                 $contents = $source !== null ? $documents->disk($agreement)->get($source) : null;
                 if ($contents === null || $contents === '') {
                     continue;
@@ -133,10 +136,10 @@ final class CounterpartyDocuments
                     'counterparty_id' => $agreement->counterparty->id,
                     'entity_id' => $agreement->entity_id,
                     'agreement_id' => $agreement->id,
-                    'type' => $type->value,
+                    'type' => $type,
                     'title' => mb_substr($title, 0, 160),
                     'issued_on' => ($agreement->signed_on ?? $agreement->completed_at)?->toDateString(),
-                    'expires_on' => $type === CounterpartyDocumentType::Contract ? $agreement->expiry_date?->toDateString() : null,
+                    'expires_on' => $expiresOn,
                     'path' => $path,
                     'original_name' => $name,
                     'mime' => 'application/pdf',
@@ -187,7 +190,7 @@ final class CounterpartyDocuments
         Audit::log($event, $document->counterparty, [
             'entity_id' => $document->entity_id,
             'document_id' => $document->id,
-            'type' => $document->type->value,
+            'type' => $document->type,
             'name' => $document->displayName(),
             ...$extra,
         ], $actor, 'finance', anonymous: $actor === null);

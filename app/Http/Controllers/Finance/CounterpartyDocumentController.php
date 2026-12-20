@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Finance;
 
 use App\Counterparties\CounterpartyDocumentAccess;
 use App\Counterparties\CounterpartyDocuments;
-use App\Enums\CounterpartyDocumentType;
+use App\Documents\DocumentTypes;
 use App\Enums\EntityStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Counterparty;
@@ -29,7 +29,7 @@ class CounterpartyDocumentController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        $request->mergeIfMissing(['type' => CounterpartyDocumentType::Other->value]);
+        $request->mergeIfMissing(['type' => DocumentTypes::OTHER]);
         $data = $request->validate([
             ...$this->rules(),
             'entity_id' => ['required', 'integer', Rule::exists('entities', 'id')],
@@ -76,7 +76,7 @@ class CounterpartyDocumentController extends Controller
         $user = $request->user();
         abort_unless(CounterpartyDocumentAccess::canManage($user, $document), 403);
 
-        $documents->update($user, $document, $request->validate($this->rules()));
+        $documents->update($user, $document, $request->validate($this->rules($document->type)));
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Document saved.')]);
 
         return back();
@@ -95,10 +95,10 @@ class CounterpartyDocumentController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function rules(): array
+    private function rules(?string $keep = null): array
     {
         return [
-            'type' => ['required', Rule::enum(CounterpartyDocumentType::class)],
+            'type' => ['required', DocumentTypes::rule(DocumentTypes::COUNTERPARTIES, $keep)],
             'title' => ['nullable', 'string', 'max:160'],
             'issued_on' => ['nullable', 'date_format:Y-m-d'],
             'expires_on' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:issued_on'],

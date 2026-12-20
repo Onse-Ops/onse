@@ -2,7 +2,7 @@
 
 namespace App\Mcp\Tools;
 
-use App\Enums\AgreementType;
+use App\Documents\DocumentTypes;
 use App\Enums\CompensationPeriod;
 use App\Enums\CounterpartyKind;
 use App\Enums\EngagementStatus;
@@ -14,6 +14,7 @@ use App\Enums\PersonDocumentType;
 use App\Models\AgreementTemplate;
 use App\Models\BudgetVersion;
 use App\Models\Currency;
+use App\Models\DocumentType;
 use App\Models\PnlLine;
 use App\Models\User;
 use App\People\AgreementRenderer;
@@ -42,9 +43,12 @@ class ReferenceDataTool extends OnseTool
             'engagement_statuses' => $values(EngagementStatus::cases()),
             'pay_periods' => $values(CompensationPeriod::cases()),
             'officer_roles' => $values(OfficerRole::cases()),
-            'agreement_types' => $values(AgreementType::cases()),
+            'agreement_types' => DocumentTypes::keys(DocumentTypes::PEOPLE),
+            // Names and where each type is offered (agreements with people, counterparties, company files).
+            'document_types' => DocumentTypes::all()->filter(fn (DocumentType $t) => $t->archived_at === null)
+                ->map(fn (DocumentType $t) => ['key' => $t->key, 'name' => $t->label(), 'for' => array_values(array_filter(DocumentTypes::AREAS, fn (string $a) => $t->offeredIn($a)))])->values(),
             'agreement_templates' => ! $user->access()->canAnywhere(Permission::AgreementsManage) ? [] : AgreementTemplate::query()->where('is_active', true)->orderBy('name')->get()
-                ->map(fn (AgreementTemplate $t) => ['id' => $t->id, 'name' => $t->name, 'type' => $t->type->value, 'fill' => AgreementRenderer::fills($t->body)])->values(),
+                ->map(fn (AgreementTemplate $t) => ['id' => $t->id, 'name' => $t->name, 'type' => $t->type, 'fill' => AgreementRenderer::fills($t->body)])->values(),
             'person_document_types' => $values(PersonDocumentType::cases()),
             'counterparty_kinds' => $values(CounterpartyKind::cases()),
             'transaction_types' => ['expense', 'income', 'transfer'],
