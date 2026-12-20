@@ -51,7 +51,7 @@ class EntryDescriptionTest extends LedgerTestCase
         $this->assertTrue($entry->isPosted());
         $this->assertSame($lines, $entry->lines()->orderBy('id')->get(['debit', 'credit', 'amount', 'gl_account_id'])->toArray());
         // Lines that repeated the entry's text follow it.
-        $this->assertSame(['Client payment, January'], $entry->lines()->distinct()->pluck('description')->all());
+        $this->assertSame(['Client payment, January'], $entry->lines()->pluck('description')->unique()->values()->all());
 
         $history = $entry->descriptionChanges()->orderBy('id')->get();
         $this->assertSame([['USDT in', 'Client payment for January'], ['Client payment for January', 'Client payment, January']],
