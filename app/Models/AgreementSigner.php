@@ -14,7 +14,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $person_id
  * @property int|null $user_id
  * @property string $name
- * @property string $email
+ * @property string|null $email null only for a signer who signed outside Onse
+ * @property bool $signed_outside already signed the uploaded PDF elsewhere: recorded on send, never invited
  * @property string $status waiting | pending | signed | declined
  * @property string|null $token_hash
  * @property string|null $otp_hash
@@ -32,7 +33,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class AgreementSigner extends Model
 {
-    protected $fillable = ['agreement_id', 'position', 'role', 'person_id', 'user_id', 'name', 'email'];
+    protected $fillable = ['agreement_id', 'position', 'role', 'person_id', 'user_id', 'name', 'email', 'signed_outside'];
 
     protected $attributes = ['status' => 'waiting', 'otp_attempts' => 0];
 
@@ -46,6 +47,7 @@ class AgreementSigner extends Model
             'signed_at' => 'datetime',
             'reminded_at' => 'datetime',
             'otp_attempts' => 'integer',
+            'signed_outside' => 'boolean',
         ];
     }
 

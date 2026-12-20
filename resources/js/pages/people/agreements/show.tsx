@@ -67,12 +67,17 @@ type Props = {
             position: number;
             role: string;
             name: string;
-            email: string;
+            /** Null for someone who signed outside Onse and gets no mail. */
+            email: string | null;
             status: string;
             viewedAt: string | null;
             signedAt: string | null;
             signatureType: string | null;
             declinedReason: string | null;
+            /** Already signed the uploaded PDF: recorded on send, not invited. */
+            signedOutside: boolean;
+            /** The viewer is this signer. */
+            isMe: boolean;
         }[];
         events: {
             id: number;
@@ -343,8 +348,31 @@ export default function AgreementShow({ agreement: a, canManage }: Props) {
                                                     {s.declinedReason}
                                                 </div>
                                             )}
+                                            {draft && s.signedOutside && (
+                                                <div className="text-xs text-muted-foreground">
+                                                    {t(
+                                                        'Already signed the uploaded file',
+                                                    )}
+                                                </div>
+                                            )}
                                         </TableCell>
-                                        <TableCell className="text-right">
+                                        <TableCell className="text-right whitespace-nowrap">
+                                            {open &&
+                                                s.status === 'pending' &&
+                                                s.isMe && (
+                                                    <Button
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            action.post(
+                                                                agreements.signNow.url(
+                                                                    a.id,
+                                                                ),
+                                                            )
+                                                        }
+                                                    >
+                                                        {t('Sign now')}
+                                                    </Button>
+                                                )}
                                             {canManage &&
                                                 open &&
                                                 s.status === 'pending' && (
