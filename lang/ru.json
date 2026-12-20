@@ -59,6 +59,7 @@
     ":line: :actual :currency vs :budget budgeted (+:percent%)": ":line: :actual :currency против :budget по бюджету (+:percent%)",
     ":month closed.": ":month закрыт.",
     ":month is closed for :entity. Reopen it or use a date in an open month.": ":month закрыт для :entity. Откройте его снова или выберите дату в открытом месяце.",
+    ":month is closed for :entity. Reopen it to change the description.": ":month закрыт для :entity. Откройте месяц, чтобы изменить описание.",
     ":month is outside this budget year.": ":month не входит в год этого бюджета.",
     ":month reopened.": ":month снова открыт.",
     ":n account(s) are not mapped to a P&L line.": "Счетов без строки P&L: :n.",

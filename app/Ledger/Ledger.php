@@ -81,8 +81,8 @@ final class Ledger
      * Correct a posted entry's description, the one thing of it that may
      * change: the former text is kept in its history (Postgres refuses the
      * change without that row) and audited. Lines that carried the old text
-     * take the new one; lines with their own description keep it. Drafts
-     * are edited with updateDraft.
+     * take the new one; lines with their own description keep it. Not in a
+     * locked month. Drafts are edited with updateDraft.
      */
     public function changeDescription(JournalEntry $entry, string $description, ?User $user): JournalEntry
     {
@@ -99,6 +99,15 @@ final class Ledger
             $entry = JournalEntry::query()->whereKey($entry->id)->lockForUpdate()->firstOrFail();
             if (! $entry->isPosted()) {
                 throw new LedgerException(__('Edit the draft to change its description.'), 'description');
+            }
+            // A closed month stays as it was sent out; reopen it first. The
+            // entity row lock serialises with month close, as in post().
+            $entity = Entity::query()->whereKey($entry->entity_id)->lockForUpdate()->firstOrFail();
+            if ($this->isPeriodLocked($entity, $entry->date)) {
+                throw new LedgerException(__(':month is closed for :entity. Reopen it to change the description.', [
+                    'month' => $entry->date->format('Y-m'),
+                    'entity' => $entity->code,
+                ]), 'description');
             }
             $old = $entry->description;
             if ($old === $description) {

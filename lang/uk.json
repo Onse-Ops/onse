@@ -59,6 +59,7 @@
     ":line: :actual :currency vs :budget budgeted (+:percent%)": ":line: :actual :currency проти :budget за бюджетом (+:percent%)",
     ":month closed.": ":month закрито.",
     ":month is closed for :entity. Reopen it or use a date in an open month.": ":month закрито для :entity. Відкрийте його знову або оберіть дату у відкритому місяці.",
+    ":month is closed for :entity. Reopen it to change the description.": ":month закрито для :entity. Відкрийте місяць, щоб змінити опис.",
     ":month is outside this budget year.": ":month не входить у рік цього бюджету.",
     ":month reopened.": ":month відкрито знову.",
     ":n account(s) are not mapped to a P&L line.": "Рахунків без рядка P&L: :n.",

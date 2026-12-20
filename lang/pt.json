@@ -59,6 +59,7 @@
     ":line: :actual :currency vs :budget budgeted (+:percent%)": ":line: :actual :currency face a :budget orçamentados (+:percent%)",
     ":month closed.": ":month fechado.",
     ":month is closed for :entity. Reopen it or use a date in an open month.": ":month está fechado para :entity. Reabra-o ou use uma data num mês aberto.",
+    ":month is closed for :entity. Reopen it to change the description.": ":month está fechado para :entity. Reabra o mês para alterar a descrição.",
     ":month is outside this budget year.": ":month está fora deste ano orçamental.",
     ":month reopened.": ":month reaberto.",
     ":n account(s) are not mapped to a P&L line.": "Contas sem linha de P&L: :n.",

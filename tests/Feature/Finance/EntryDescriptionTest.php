@@ -11,6 +11,7 @@ use App\Ledger\LineInput;
 use App\Ledger\Operations\RecordCashflow;
 use App\Mcp\Servers\OnseServer;
 use App\Mcp\Tools\ManageTransactionsTool;
+use App\Models\AccountingPeriod;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryDescriptionChange;
 use App\Models\User;
@@ -84,6 +85,22 @@ class EntryDescriptionTest extends LedgerTestCase
         ], $owner);
         $this->expectException(LedgerException::class);
         $ledger->changeDescription($draft, 'other', $owner);
+    }
+
+    public function test_a_closed_month_keeps_its_descriptions(): void
+    {
+        $owner = $this->owner();
+        $entry = $this->posted($owner);
+        AccountingPeriod::query()->create(['entity_id' => $entry->entity_id, 'month' => '2026-01-01'])->forceFill(['locked_at' => now()])->save();
+
+        try {
+            app(Ledger::class)->changeDescription($entry, 'Client payment', $owner);
+            $this->fail('Changed a description in a closed month');
+        } catch (LedgerException $e) {
+            $this->assertSame('description', $e->field);
+        }
+        $this->assertSame('USDT in', $entry->fresh()->description);
+        $this->assertSame(0, JournalEntryDescriptionChange::query()->count());
     }
 
     public function test_http_endpoint_permissions_and_page(): void

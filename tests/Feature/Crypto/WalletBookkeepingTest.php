@@ -243,6 +243,44 @@ class WalletBookkeepingTest extends CryptoTestCase
         $this->assertSame($again->id, $tx->fresh()->journal_entry_id);
     }
 
+    public function test_rules_do_not_rebook_a_transfer_a_person_sent_back(): void
+    {
+        $hold = $this->entity();
+        $wallet = $this->wallet($hold);
+        WalletRule::query()->create(['entity_id' => $hold->id, 'name' => 'Income', 'direction' => 'in', 'action' => 'income', 'category_id' => $this->account($hold, '4200')->id, 'auto_post' => true, 'priority' => 10]);
+        $this->chain->add($wallet, 'USDT', $this->transfer('0xinc', self::VENDOR, self::WALLET, '100'));
+        app(SyncWallet::class)->handle($wallet);
+        $tx = WalletTransaction::query()->sole();
+        $booked = $tx->journalEntry;
+        $this->assertTrue($booked->isPosted());
+
+        app(EntryChanges::class)->reverse($booked, null, $this->owner(), 'Wrong category');
+        app(SyncWallet::class)->handle($wallet);
+
+        $this->assertSame('pending', $tx->fresh()->status);
+        $this->assertTrue($tx->fresh()->manual_only);
+        $this->assertSame(2, JournalEntry::query()->count(), 'the entry and its reversal, no new booking');
+    }
+
+    public function test_own_wallet_matching_skips_transfers_a_person_sent_back(): void
+    {
+        $hold = $this->entity();
+        $a = $this->wallet($hold, self::WALLET, label: 'A');
+        $b = $this->wallet($hold, self::OTHER, label: 'B');
+        $this->chain->add($a, 'USDT', $this->transfer('0xmove', self::WALLET, self::OTHER, '300', log: 1));
+        $this->chain->add($b, 'USDT', $this->transfer('0xmove', self::WALLET, self::OTHER, '300', log: 1));
+        app(SyncWallet::class)->handle($a);
+        app(SyncWallet::class)->handle($b);
+        $entry = JournalEntry::query()->sole();
+
+        app(EntryChanges::class)->reverse($entry, null, $this->owner(), 'Rebook with a description');
+        app(SyncWallet::class)->handle($a);
+        app(SyncWallet::class)->handle($b);
+
+        $this->assertSame(2, WalletTransaction::query()->pending()->count());
+        $this->assertSame(2, JournalEntry::query()->count());
+    }
+
     public function test_reversing_a_linked_entry_frees_the_transfer_for_a_new_one(): void
     {
         $hold = $this->entity();

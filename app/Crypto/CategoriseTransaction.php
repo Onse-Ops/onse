@@ -211,6 +211,9 @@ final class CategoriseTransaction
 
             WalletTransaction::query()->whereIn('id', $group->pluck('id'))->update([
                 'status' => WalletTransaction::PENDING,
+                // A person reopened it to book it themselves: rules must not
+                // book it the same way again on the next sync.
+                'manual_only' => true,
                 'journal_entry_id' => null,
                 'wallet_rule_id' => null,
                 'resolved_by' => null,
