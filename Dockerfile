@@ -9,7 +9,7 @@
 # Build once, one container per mode (or one container in `all` mode).
 
 # PHP pinned to an exact patch release so upgrades are a reviewed diff.
-ARG FRANKENPHP_IMAGE=dunglas/frankenphp:1.14.0-php8.5.13-bookworm
+ARG FRANKENPHP_IMAGE=dunglas/frankenphp:1.14.2-php8.5.14-bookworm
 
 # ---- Base: PHP runtime + extensions ----
 FROM ${FRANKENPHP_IMAGE} AS base
