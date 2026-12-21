@@ -21,14 +21,14 @@ final class FetchExchangeRates
     public function __construct(private readonly array $providers) {}
 
     /**
-     * Active currencies, and any currency the books or pay already use (a pay
+     * Active currencies, and any currency the books, commitments or pay already use (a pay
      * record in RUB needs RUB rates even if nobody switched it on).
      *
      * @return Builder<Currency>
      */
     public static function wantedCurrencies(): Builder
     {
-        $used = collect(['money_accounts', 'compensations', 'payroll_lines'])
+        $used = collect(['money_accounts', 'commitments', 'compensations', 'payroll_lines'])
             ->flatMap(fn (string $table) => DB::table($table)->distinct()->pluck('currency_code'))
             ->merge(DB::table('entities')->distinct()->pluck('functional_currency'));
 

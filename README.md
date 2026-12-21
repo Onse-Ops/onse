@@ -86,7 +86,7 @@ Roles bundle permissions (`finance.post`, `people.manage`, …). A role is grant
 
 Run the scheduler (`php artisan schedule:work`, or the `scheduler` container): `fx:fetch` at 17:30 CET (exchange rates), `ledger:verify` at 03:00 (books integrity). Backfill rates with `php artisan fx:fetch --date=2026-01-31 --days=30`. Set `COINGECKO_API_KEY` (free demo key) for more crypto requests.
 
-Also scheduled: `wallets:sync` (every few minutes), `payroll:draft` (20th of the month), `recurring:run` (06:30, drafts from recurring templates), `pnl:alerts` (08:00, budget overruns), `agreements:reminders` (09:00, signature reminders and expiring contracts). Mail is sent through the `queue` container.
+Also scheduled: `wallets:sync` (every few minutes), `payroll:draft` (20th of the month), `commitments:run` (06:30, moves commitments on to their next date and drafts those set to), `pnl:alerts` (08:00, budget overruns), `agreements:reminders` (09:00, signature reminders and expiring contracts). Mail is sent through the `queue` container.
 
 ## AI assistants (MCP)
 

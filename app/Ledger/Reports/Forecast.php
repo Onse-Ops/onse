@@ -2,14 +2,15 @@
 
 namespace App\Ledger\Reports;
 
+use App\Commitments\Schedule;
 use App\Enums\PayrollStatus;
 use App\Enums\Permission;
 use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\MissingRateException;
 use App\Ledger\Money;
+use App\Models\Commitment;
 use App\Models\Engagement;
 use App\Models\PayrollRun;
-use App\Models\RecurringTemplate;
 use App\Models\User;
 use App\Payroll\PayrollCalculator;
 use Brick\Math\BigDecimal;
@@ -18,7 +19,7 @@ use Carbon\CarbonImmutable;
 
 /**
  * What the coming months will cost and bring in, from what is already agreed:
- * active recurring templates (each occurrence on its date) and payroll from
+ * active commitments (each occurrence on its date) and payroll from
  * the pay records (prorated like the payroll draft). Valued at today's rate;
  * the cash line starts from today's cash, bank and crypto. Hourly, daily and
  * per-deliverable pay cannot be known in advance and is listed instead.
@@ -64,23 +65,18 @@ final class Forecast
             return $rate === null ? null : Money::convert($amount, $rate, $scope->currency);
         };
 
-        // Recurring templates: every occurrence in the horizon (overdue ones in the first month).
+        // Commitments: every occurrence in the horizon (overdue ones in the first month).
         $income = [];
         $recurring = [];
-        $templates = RecurringTemplate::query()->with(['moneyAccount', 'category'])
+        $commitments = Commitment::query()->with(['moneyAccount', 'category'])
             ->whereIn('entity_id', $ids)->where('is_active', true)
             ->whereDate('next_date', '<=', $end->toDateString())
             ->orderBy('description')->get();
-        foreach ($templates as $t) {
-            $currency = $t->moneyAccount->currency_code;
-            $value = $convert(Money::of($t->amount), $currency);
+        foreach ($commitments as $c) {
+            $currency = $c->currency();
+            $value = $convert(Money::of($c->amount), $currency);
             $columns = [];
-            $anchor = $t->anchor_date ?? $t->next_date;
-            $every = max(1, $t->every_months);
-            for ($k = $t->occurrences, $d = $t->next_date; $d->lte($end); $k++, $d = $anchor->addMonthsNoOverflow($k * $every)) {
-                if ($t->end_date !== null && $d->greaterThan($t->end_date)) {
-                    break;
-                }
+            foreach (Schedule::until($c, $end) as $d) {
                 $month = $d->lessThan($start) ? $months[0] : $d->format('Y-m');
                 $columns[$month] = ($columns[$month] ?? BigDecimal::zero())->plus($value ?? BigDecimal::zero());
             }
@@ -88,16 +84,16 @@ final class Forecast
                 continue;
             }
             $item = [
-                'label' => $t->description,
-                'detail' => trim($t->category->code.' '.$t->category->name),
-                'entity' => (string) ($codes[$t->entity_id] ?? ''),
+                'label' => $c->description,
+                'detail' => trim($c->category->code.' '.$c->category->name),
+                'entity' => (string) ($codes[$c->entity_id] ?? ''),
                 'currency' => $currency,
-                'amount' => Money::str(Money::round(Money::of($t->amount), $currency)),
-                'everyMonths' => $every,
+                'amount' => Money::str(Money::round(Money::of($c->amount), $currency)),
+                'everyMonths' => max(1, $c->every_months),
                 'valued' => $value !== null,
                 'columns' => $columns,
             ];
-            if ($t->type === 'income') {
+            if ($c->type === 'income') {
                 $income[] = $item;
             } else {
                 $recurring[] = $item;

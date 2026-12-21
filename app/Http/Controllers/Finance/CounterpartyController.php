@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Actions\SetArchived;
+use App\Commitments\CommitmentList;
 use App\Counterparties\CounterpartyDocumentAccess;
 use App\Counterparties\CounterpartySummary;
 use App\Documents\DocumentTypes;
@@ -157,6 +158,9 @@ class CounterpartyController extends Controller
             'agreements' => $agreements,
             // Money with them in the companies where the viewer reads finances
             // (lazy, so a documents-only reload doesn't rebuild it).
+            // What we pay them, or they pay us, on repeat.
+            'services' => fn () => $user->access()->canAnywhere(Permission::FinanceView) ? app(CommitmentList::class)->build($user, counterpartyId: $counterparty->id) : null,
+            'canAddService' => $counterparty->archived_at === null && $user->access()->canAnywhere(Permission::FinancePost),
             'finance' => fn () => $user->access()->canAnywhere(Permission::FinanceView) ? app(CounterpartySummary::class)->build($user, $counterparty) : null,
             // A new contract needs a company where the viewer manages agreements.
             'canCreateAgreement' => $counterparty->archived_at === null && $user->access()->canAnywhere(Permission::AgreementsManage),

@@ -12,6 +12,7 @@ use App\Ledger\Operations\RecordCashflow;
 use App\Ledger\Operations\RecordIntercompanyTransfer;
 use App\Ledger\Operations\RecordOpeningBalance;
 use App\Models\AgreementTemplate;
+use App\Models\Commitment;
 use App\Models\Counterparty;
 use App\Models\Engagement;
 use App\Models\Entity;
@@ -24,7 +25,6 @@ use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
 use App\Models\Person;
 use App\Models\PnlLine;
-use App\Models\RecurringTemplate;
 use App\Models\User;
 use App\Payroll\Payroll;
 use App\Pnl\Budgets;
@@ -140,14 +140,16 @@ class DemoSeeder extends Seeder
         $rentAccount = MoneyAccount::query()->where('entity_id', $ops->id)->first();
         $rentCategory = GlAccount::query()->where('entity_id', $ops->id)->where('code', '6500')->value('id');
         if ($rentAccount !== null && $rentCategory !== null) {
-            $rent = new RecurringTemplate([
+            $rent = new Commitment([
                 'entity_id' => $ops->id, 'type' => 'expense', 'money_account_id' => $rentAccount->id, 'category_id' => $rentCategory,
                 'amount' => '42000', 'description' => 'Office rent, Kyiv', 'every_months' => 1, 'next_date' => $month->addMonth()->toDateString(),
+                'currency_code' => $rentAccount->currency_code, 'payment_method' => 'transfer', 'grace_days' => 7, 'creates_drafts' => true,
             ]);
             $rent->created_by = $owner->id;
             $rent->updated_by = $owner->id;
             $rent->anchor_date = $rent->next_date;
             $rent->save();
+            $rent->responsibles()->sync([$owner->id]);
         }
     }
 

@@ -47,7 +47,7 @@ class MoneyAccount extends Model
 
     /**
      * Nothing refers to it yet: no journal line (drafts included), bank
-     * import, recurring template, wallet token or payroll payment/refund.
+     * import, commitment, wallet token or payroll payment/refund.
      * Only then may its currency still be corrected.
      */
     public function isUnused(): bool
@@ -55,7 +55,7 @@ class MoneyAccount extends Model
         if (JournalLine::query()->where('gl_account_id', $this->gl_account_id)->exists()) {
             return false;
         }
-        foreach (['bank_imports', 'bank_import_rows', 'recurring_templates', 'wallet_tokens', 'payroll_payments', 'payroll_refunds'] as $table) {
+        foreach (['bank_imports', 'bank_import_rows', 'commitments', 'wallet_tokens', 'payroll_payments', 'payroll_refunds'] as $table) {
             if (DB::table($table)->where('money_account_id', $this->id)->exists()) {
                 return false;
             }

@@ -2,26 +2,30 @@
 
 namespace Tests\Feature\Finance;
 
+use App\Models\Commitment;
 use App\Models\Entity;
 use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
-use App\Models\RecurringTemplate;
+use App\Models\User;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 
-/** Recurring templates: pause/resume, end date, frequency changes (data-intake QA). */
-class RecurringScheduleRegressionTest extends LedgerTestCase
+/** Commitment schedules: pause/resume, end date, frequency changes (data-intake QA). */
+class CommitmentScheduleTest extends LedgerTestCase
 {
     private Entity $e;
 
     private MoneyAccount $bank;
+
+    private User $owner;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->e = $this->entity();
         $this->bank = $this->moneyAccount($this->e);
-        $this->actingAs($this->owner());
+        $this->owner = $this->owner();
+        $this->actingAs($this->owner);
     }
 
     protected function tearDown(): void
@@ -43,15 +47,16 @@ class RecurringScheduleRegressionTest extends LedgerTestCase
         return [
             'entity_id' => $this->e->id, 'type' => 'expense', 'money_account_id' => $this->bank->id,
             'category_id' => $this->account($this->e, '6500')->id, 'amount' => '1234.56', 'description' => 'Office rent',
-            'every_months' => 1, 'next_date' => '2026-01-31', ...$over,
+            'every_months' => 1, 'next_date' => '2026-01-31',
+            'payment_method' => 'transfer', 'creates_drafts' => true, 'responsible_ids' => [$this->owner->id], ...$over,
         ];
     }
 
-    private function template(array $over = []): RecurringTemplate
+    private function template(array $over = []): Commitment
     {
-        $this->post(route('finance.recurring.store'), $this->payload($over))->assertSessionHasNoErrors();
+        $this->post(route('finance.commitments.store'), $this->payload($over))->assertSessionHasNoErrors();
 
-        return RecurringTemplate::query()->latest('id')->firstOrFail();
+        return Commitment::query()->latest('id')->firstOrFail();
     }
 
     /** @return list<string> */
@@ -64,17 +69,17 @@ class RecurringScheduleRegressionTest extends LedgerTestCase
     {
         $this->today('2026-02-01');
         $t = $this->template();
-        $this->artisan('recurring:run')->assertSuccessful(); // Jan 31
-        $this->put(route('finance.recurring.update', $t), $this->payload(['next_date' => '2026-02-28', 'is_active' => false]))->assertSessionHasNoErrors();
+        $this->artisan('commitments:run')->assertSuccessful(); // Jan 31
+        $this->put(route('finance.commitments.update', $t), $this->payload(['next_date' => '2026-02-28', 'is_active' => false]))->assertSessionHasNoErrors();
 
         $this->today('2026-05-15');
-        $this->put(route('finance.recurring.update', $t), $this->payload(['next_date' => '2026-02-28', 'is_active' => true]))->assertSessionHasNoErrors();
+        $this->put(route('finance.commitments.update', $t), $this->payload(['next_date' => '2026-02-28', 'is_active' => true]))->assertSessionHasNoErrors();
         $this->assertSame('2026-05-31', $t->fresh()->next_date->toDateString());
-        $this->artisan('recurring:run')->assertSuccessful();
+        $this->artisan('commitments:run')->assertSuccessful();
         $this->assertSame(['2026-01-31'], $this->dates());
 
         $this->today('2026-07-01');
-        $this->artisan('recurring:run')->assertSuccessful();
+        $this->artisan('commitments:run')->assertSuccessful();
         $this->assertSame(['2026-01-31', '2026-05-31', '2026-06-30'], $this->dates());
     }
 
@@ -82,17 +87,17 @@ class RecurringScheduleRegressionTest extends LedgerTestCase
     {
         $this->today('2026-03-01');
         $t = $this->template(['end_date' => '2026-03-15']);
-        $this->artisan('recurring:run')->assertSuccessful();
+        $this->artisan('commitments:run')->assertSuccessful();
         $this->assertSame(['2026-01-31', '2026-02-28'], $this->dates());
         $this->assertFalse($t->fresh()->is_active);
-        $this->get(route('finance.recurring.index'))->assertInertia(fn ($p) => $p->where('templates.0.finished', true));
+        $this->get(route('finance.commitments.index'))->assertInertia(fn ($p) => $p->where('rows.0.finished', true));
 
         // Saving one whose next date is already past the end finishes it too.
         $u = $this->template(['next_date' => '2026-04-30', 'end_date' => '2026-04-30']);
         $this->assertTrue($u->is_active);
         $this->today('2026-05-02');
-        $this->put(route('finance.recurring.update', $u), $this->payload(['next_date' => '2026-04-30', 'end_date' => '2026-04-30', 'is_active' => false]))->assertSessionHasNoErrors();
-        $this->put(route('finance.recurring.update', $u), $this->payload(['next_date' => '2026-04-30', 'end_date' => '2026-04-30', 'is_active' => true]))->assertSessionHasNoErrors();
+        $this->put(route('finance.commitments.update', $u), $this->payload(['next_date' => '2026-04-30', 'end_date' => '2026-04-30', 'is_active' => false]))->assertSessionHasNoErrors();
+        $this->put(route('finance.commitments.update', $u), $this->payload(['next_date' => '2026-04-30', 'end_date' => '2026-04-30', 'is_active' => true]))->assertSessionHasNoErrors();
         $this->assertFalse($u->fresh()->is_active); // resumed → May 31, past the end
     }
 
@@ -100,19 +105,19 @@ class RecurringScheduleRegressionTest extends LedgerTestCase
     {
         $this->today('2026-02-10');
         $t = $this->template();
-        $this->artisan('recurring:run')->assertSuccessful(); // Jan 31 → next Feb 28
-        $this->put(route('finance.recurring.update', $t), $this->payload(['every_months' => 3, 'next_date' => '2026-02-28']))->assertSessionHasNoErrors();
+        $this->artisan('commitments:run')->assertSuccessful(); // Jan 31 → next Feb 28
+        $this->put(route('finance.commitments.update', $t), $this->payload(['every_months' => 3, 'next_date' => '2026-02-28']))->assertSessionHasNoErrors();
         $this->assertSame('2026-02-28', $t->fresh()->next_date->toDateString());
 
         $this->today('2026-09-01');
-        $this->artisan('recurring:run')->assertSuccessful();
+        $this->artisan('commitments:run')->assertSuccessful();
         $this->assertSame(['2026-01-31', '2026-02-28', '2026-05-31', '2026-08-31'], $this->dates());
         $this->assertSame('2026-11-30', $t->fresh()->next_date->toDateString());
 
         // An explicitly chosen next date is the new anchor.
-        $this->put(route('finance.recurring.update', $t), $this->payload(['every_months' => 1, 'next_date' => '2026-09-15']))->assertSessionHasNoErrors();
+        $this->put(route('finance.commitments.update', $t), $this->payload(['every_months' => 1, 'next_date' => '2026-09-15']))->assertSessionHasNoErrors();
         $this->today('2026-10-20');
-        $this->artisan('recurring:run')->assertSuccessful();
+        $this->artisan('commitments:run')->assertSuccessful();
         $this->assertSame(['2026-09-15', '2026-10-15'], array_slice($this->dates(), -2));
     }
 }

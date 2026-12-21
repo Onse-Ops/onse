@@ -65,6 +65,7 @@ final class AuditTagger
             'bank_import_rows' => trim(substr((string) ($c['date'] ?? ''), 0, 10).' '.($c['amount'] ?? '').' '.Str::limit((string) ($c['description'] ?? ''), 40)),
             'payroll_payments', 'payroll_refunds' => substr((string) ($c['date'] ?? $c['created_at'] ?? ''), 0, 10) ?: null,
             'attachments' => $c['original_name'] ?? null,
+            'commitments' => $c['description'] ?? null,
             'persons' => $c['legal_name'] ?? null,
             default => null,
         };

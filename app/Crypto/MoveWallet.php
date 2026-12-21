@@ -9,6 +9,7 @@ use App\Models\Entity;
 use App\Models\GlAccount;
 use App\Models\JournalLine;
 use App\Models\MoneyAccount;
+use App\Models\PaymentCard;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
@@ -19,11 +20,12 @@ use Illuminate\Support\Facades\DB;
  * Move a wallet added under the wrong entity to the right one.
  *
  * Only while nothing of it is in the books (no journal lines on its accounts,
- * no bank import, recurring template or payroll payment using them): posted
+ * no bank import, commitment or payroll payment using them): posted
  * entries are immutable, so a booked wallet can't change hands. Each tracked
  * asset gets a new GL account under the target's crypto-assets header; the old,
  * unused GL accounts are removed (deactivated if something still points at them).
- * Imported transfers come along and stay in the inbox.
+ * Imported transfers come along and stay in the inbox. Payment cards stay with
+ * their company and no longer draw on the wallet.
  */
 final class MoveWallet
 {
@@ -37,9 +39,9 @@ final class MoveWallet
             return __('This wallet already has entries in the books, so it can only stay in its entity. Delete its drafts first; posted entries can’t be moved.');
         }
 
-        foreach (['bank_imports', 'recurring_templates', 'payroll_payments'] as $table) {
+        foreach (['bank_imports', 'commitments', 'payroll_payments'] as $table) {
             if (DB::table($table)->whereIn('money_account_id', $moneyIds)->exists()) {
-                return __('This wallet is used by bank imports, recurring templates or payroll payments, so it can’t be moved.');
+                return __('This wallet is used by bank imports, commitments or payroll payments, so it can’t be moved.');
             }
         }
 
@@ -67,6 +69,9 @@ final class MoveWallet
                 $gl = ChartOfAccounts::createChild($parent, $old->name, ['currency_code' => $old->currency_code]);
                 $money->update(['entity_id' => $target->id, 'gl_account_id' => $gl->id]);
                 $this->removeUnused($old);
+                // One by one, so each card's history shows it.
+                PaymentCard::query()->where('money_account_id', $money->id)->get()
+                    ->each(fn (PaymentCard $card) => $card->update(['money_account_id' => null]));
             }
 
             // Items "categorised" into entries that were since deleted go back to the inbox.

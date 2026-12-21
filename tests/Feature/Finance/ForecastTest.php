@@ -6,12 +6,12 @@ use App\Enums\JournalType;
 use App\Enums\SystemRole;
 use App\Ledger\Ledger;
 use App\Ledger\LineInput;
+use App\Models\Commitment;
 use App\Models\Engagement;
 use App\Models\Entity;
 use App\Models\MoneyAccount;
 use App\Models\PayrollRun;
 use App\Models\Person;
-use App\Models\RecurringTemplate;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 
@@ -38,7 +38,7 @@ class ForecastTest extends LedgerTestCase
         ], null);
         $ledger->post($entry, null);
 
-        $template = fn (array $over) => RecurringTemplate::query()->create([
+        $template = fn (array $over) => Commitment::query()->create([
             'entity_id' => $this->hold->id, 'type' => 'expense', 'money_account_id' => $this->bank->id,
             'category_id' => $this->account($this->hold, '6400')->id, 'every_months' => 1, 'is_active' => true, ...$over,
         ]);
@@ -65,7 +65,7 @@ class ForecastTest extends LedgerTestCase
         $this->assertSame(['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08'], $r['months']);
         $sections = collect($r['sections'])->keyBy('key');
         $recurring = collect($sections['recurring']['items'])->keyBy('label');
-        $this->assertSame(['Hosting', 'Office rent'], $recurring->keys()->all(), 'paused templates are left out');
+        $this->assertSame(['Hosting', 'Office rent'], $recurring->keys()->all(), 'paused commitments are left out');
         // Rent until its end date; hosting quarterly from its anchor, 300 USD at 0.5.
         $this->assertSame(['200', '200', '200', '0', '0', '0'], array_values($recurring['Office rent']['columns']));
         $this->assertSame(['0', '150', '0', '0', '150', '0'], array_values($recurring['Hosting']['columns']));

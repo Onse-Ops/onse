@@ -9,12 +9,12 @@ use App\Ledger\LedgerException;
 use App\Mcp\Servers\OnseServer;
 use App\Mcp\Tools\BalancesTool;
 use App\Models\BankImportRow;
+use App\Models\Commitment;
 use App\Models\Engagement;
 use App\Models\EquityGrant;
 use App\Models\EquityPlan;
 use App\Models\JournalEntry;
 use App\Models\Person;
-use App\Models\RecurringTemplate;
 use App\Models\Role;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -114,14 +114,14 @@ class Phase7ReviewRegressionTest extends LedgerTestCase
         $other = $this->entity('OTHER');
         $bank = $this->moneyAccount($entity);
         $this->actingAs($this->owner());
-        $this->post(route('finance.recurring.store'), ['entity_id' => $entity->id, 'type' => 'expense', 'money_account_id' => $bank->id, 'category_id' => $this->account($entity, '6500')->id, 'amount' => '1', 'description' => 'Rent', 'every_months' => 1, 'next_date' => '2026-01-31']);
-        $t = RecurringTemplate::query()->sole();
+        $this->post(route('finance.commitments.store'), ['entity_id' => $entity->id, 'type' => 'expense', 'money_account_id' => $bank->id, 'category_id' => $this->account($entity, '6500')->id, 'amount' => '1', 'description' => 'Rent', 'every_months' => 1, 'next_date' => '2026-01-31', 'payment_method' => 'transfer', 'creates_drafts' => true, 'responsible_ids' => [auth()->id()]]);
+        $t = Commitment::query()->sole();
 
-        $this->artisan('recurring:run');
+        $this->artisan('commitments:run');
         $dates = JournalEntry::query()->orderBy('date')->pluck('date')->map(fn ($d) => $d->toDateString())->all();
         $this->assertSame(['2026-01-31', '2026-02-28', '2026-03-31'], array_slice($dates, 0, 3));
 
-        $this->put(route('finance.recurring.update', $t), ['entity_id' => $other->id, 'type' => 'expense', 'money_account_id' => $this->moneyAccount($other, name: 'B')->id, 'category_id' => $this->account($other, '6500')->id, 'amount' => '1', 'description' => 'Rent', 'every_months' => 1, 'next_date' => '2026-12-31'])
+        $this->put(route('finance.commitments.update', $t), ['entity_id' => $other->id, 'type' => 'expense', 'money_account_id' => $this->moneyAccount($other, name: 'B')->id, 'category_id' => $this->account($other, '6500')->id, 'amount' => '1', 'description' => 'Rent', 'every_months' => 1, 'next_date' => '2026-12-31', 'payment_method' => 'transfer', 'responsible_ids' => [auth()->id()]])
             ->assertSessionHasErrors('money_account_id');
     }
 

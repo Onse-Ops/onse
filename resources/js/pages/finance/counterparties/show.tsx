@@ -5,6 +5,12 @@ import { HistoryButton } from '@/components/activity/activity-card';
 import { PageHeader } from '@/components/admin/page-header';
 import { FilesCard, type FileRow } from '@/components/documents/files-card';
 import {
+    CommitmentTable,
+    CommitmentTotals,
+    type CommitmentMonthly,
+    type CommitmentRow,
+} from '@/components/finance/commitment-table';
+import {
     CounterpartyDialog,
     type CounterpartyDetails,
 } from '@/components/finance/counterparty-dialog';
@@ -32,6 +38,7 @@ import { useTrans } from '@/hooks/use-trans';
 import { countryName, formatDate } from '@/lib/intl';
 import { formatAmount, isZero } from '@/lib/money';
 import counterparties from '@/routes/finance/counterparties';
+import commitmentRoutes from '@/routes/finance/commitments';
 import agreementRoutes from '@/routes/people/agreements';
 
 type Option = { value: string; label: string };
@@ -112,6 +119,9 @@ type Props = {
     canCreateAgreement: boolean;
     /** Null without finance.view anywhere. */
     finance: Finance | null;
+    /** What we pay them, or they pay us, on repeat; null like `finance`. */
+    services: { rows: CommitmentRow[]; monthly: CommitmentMonthly } | null;
+    canAddService: boolean;
 };
 
 /**
@@ -129,6 +139,8 @@ export default function CounterpartyShow({
     agreements,
     canCreateAgreement,
     finance,
+    services,
+    canAddService,
 }: Props) {
     const { t, locale } = useTrans();
     // Each amount with its currency's decimals (up to 8 for crypto).
@@ -156,6 +168,15 @@ export default function CounterpartyShow({
                       key: 'transactions',
                       label: t('Transactions'),
                       count: finance.transactionCount,
+                  },
+              ]
+            : []),
+        ...(services
+            ? [
+                  {
+                      key: 'services',
+                      label: t('Services'),
+                      count: services.rows.length,
                   },
               ]
             : []),
@@ -431,6 +452,33 @@ export default function CounterpartyShow({
                                   )}
                         </p>
                     </div>
+                )}
+
+                {tab === 'services' && services && (
+                    <>
+                        {canAddService && (
+                            <div>
+                                <Button asChild>
+                                    <Link
+                                        href={commitmentRoutes.create({
+                                            query: { counterparty: c.id },
+                                        })}
+                                    >
+                                        <Plus />
+                                        {t('Add commitment')}
+                                    </Link>
+                                </Button>
+                            </div>
+                        )}
+                        <CommitmentTotals monthly={services.monthly} />
+                        <CommitmentTable
+                            rows={services.rows}
+                            showCounterparty={false}
+                            empty={t(
+                                'No subscriptions or other regular payments with them yet.',
+                            )}
+                        />
+                    </>
                 )}
 
                 {tab === 'contracts' && (

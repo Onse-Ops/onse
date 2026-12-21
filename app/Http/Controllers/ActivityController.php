@@ -7,6 +7,7 @@ use App\Audit\ActivityRecord;
 use App\Enums\Permission;
 use App\Models\Agreement;
 use App\Models\BudgetVersion;
+use App\Models\Commitment;
 use App\Models\Compensation;
 use App\Models\Counterparty;
 use App\Models\Engagement;
@@ -18,6 +19,7 @@ use App\Models\PayrollPayment;
 use App\Models\PayrollRun;
 use App\Models\Person;
 use App\Models\PersonDocument;
+use App\Models\RecurringTemplate;
 use App\Models\User;
 use App\Support\Like;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,7 +40,7 @@ class ActivityController extends Controller
     private const SUBJECTS = [
         'PayrollRun' => PayrollRun::class, 'JournalEntry' => JournalEntry::class, 'Agreement' => Agreement::class,
         'Entity' => Entity::class, 'EquityGrant' => EquityGrant::class, 'BudgetVersion' => BudgetVersion::class, 'Person' => Person::class,
-        'Counterparty' => Counterparty::class,
+        'Counterparty' => Counterparty::class, 'Commitment' => Commitment::class,
     ];
 
     public function index(Request $request): Response
@@ -78,7 +80,7 @@ class ActivityController extends Controller
             'entities' => $areas === [] ? [] : Entity::query()->accessibleBy($user, Permission::EntitiesView)->orderBy('code')->get(['id', 'code', 'name']),
             'users' => $areas === [] ? [] : User::query()->humans()->orderBy('name')->get(['id', 'name']),
             'personName' => $filters['person'] ? Person::query()->whereKey($filters['person'])->value('legal_name') : null,
-            'subjectLabel' => $subject ? $this->subjectName($subject) : null,
+            'subjectLabel' => $subject ? $this->subjectName($user, $subject) : null,
         ]);
     }
 
@@ -205,6 +207,10 @@ class ActivityController extends Controller
                             ->whereIn('subject_id', $child::query()->where('payroll_run_id', $subject['id'])->select('id')));
                     }
                 }
+                // Lines from when it was a recurring template (same id).
+                if ($class === Commitment::class) {
+                    $w->orWhere(fn ($s) => $s->where('subject_type', (new RecurringTemplate)->getMorphClass())->where('subject_id', $subject['id']));
+                }
                 if ($class === Entity::class) {
                     $w->orWhere('entity_id', $subject['id']);
                 }
@@ -212,11 +218,17 @@ class ActivityController extends Controller
         }
     }
 
-    /** @param  array{type: string, id: int}  $subject */
-    private function subjectName(array $subject): ?string
+    /**
+     * Its name, from the lines the reader may see.
+     *
+     * @param  array{type: string, id: int}  $subject
+     */
+    private function subjectName(User $user, array $subject): ?string
     {
         $class = self::SUBJECTS[$subject['type']];
-        $label = ActivityRecord::query()->where('subject_type', (new $class)->getMorphClass())->where('subject_id', $subject['id'])
+        $query = ActivityRecord::query();
+        ActivityFeed::scope($query, $user);
+        $label = $query->where('subject_type', (new $class)->getMorphClass())->where('subject_id', $subject['id'])
             ->whereNotNull('subject_label')->latest('id')->value('subject_label');
 
         return is_string($label) ? $label : null;
