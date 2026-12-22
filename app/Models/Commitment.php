@@ -37,6 +37,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property CarbonImmutable|null $renews_on
  * @property int|null $notice_days how long before renews_on it must be cancelled
  * @property bool $auto_renew
+ * @property CarbonImmutable|null $renewal_reminded_at
  * @property bool $creates_drafts drafts a transaction on each date
  * @property string|null $notes
  * @property int|null $last_entry_id
@@ -64,11 +65,21 @@ class Commitment extends Model
     {
         return [
             'amount' => 'decimal:18', 'amount_min' => 'decimal:18', 'amount_max' => 'decimal:18',
-            'next_date' => 'date', 'end_date' => 'date', 'anchor_date' => 'date', 'renews_on' => 'date',
+            'next_date' => 'date', 'end_date' => 'date', 'anchor_date' => 'date', 'renews_on' => 'date', 'renewal_reminded_at' => 'datetime',
             'occurrences' => 'integer', 'every_months' => 'integer', 'grace_days' => 'integer', 'notice_days' => 'integer',
             'is_active' => 'boolean', 'auto_renew' => 'boolean', 'creates_drafts' => 'boolean',
             'payment_method' => PaymentMethod::class,
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // The next renewal is reminded again.
+        static::updating(function (self $c) {
+            if ($c->isDirty(['renews_on', 'notice_days'])) {
+                $c->renewal_reminded_at = null;
+            }
+        });
     }
 
     public function getActivitylogOptions(): LogOptions

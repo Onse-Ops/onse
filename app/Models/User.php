@@ -30,6 +30,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $password
  * @property bool $is_active
  * @property string $locale
+ * @property CarbonImmutable|null $payments_digest_on the last day they got it
  * @property string|null $authentik_sub
  * @property string $kind person | integration (a service user that cannot sign in)
  * @property CarbonImmutable|null $last_login_at
@@ -73,6 +74,7 @@ class User extends Authenticatable implements PasskeyUser
             'password' => 'hashed',
             'is_active' => 'boolean',
             'last_login_at' => 'datetime',
+            'payments_digest_on' => 'immutable_date',
             'two_factor_confirmed_at' => 'datetime',
         ];
     }

@@ -153,6 +153,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('bank-inbox/{row}/ignore', [BankImportController::class, 'ignore'])->name('bank-inbox.ignore');
         Route::post('bank-inbox/{row}/reopen', [BankImportController::class, 'reopen'])->name('bank-inbox.reopen');
         Route::get('payments', [PaymentCalendarController::class, 'index'])->name('payments.index');
+        Route::get('payments/waiting', [PaymentCalendarController::class, 'waiting'])->name('payments.waiting');
         Route::put('payments/{payment}/paid', [PaymentCalendarController::class, 'paid'])->name('payments.paid');
         Route::put('payments/{payment}/match', [PaymentCalendarController::class, 'match'])->name('payments.match');
         Route::put('payments/{payment}/skip', [PaymentCalendarController::class, 'skip'])->name('payments.skip');

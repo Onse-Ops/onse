@@ -26,6 +26,8 @@ Schedule::command('pnl:alerts')->dailyAt('08:00')->timezone('Europe/Berlin')->wi
 
 // Commitments: on to their next date, drafts for those set to (PRD §5.4).
 Schedule::command('commitments:run')->dailyAt('06:30')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
+// Then what people must hear about payments: matched ones are already answered.
+Schedule::command('payments:alerts')->dailyAt('08:15')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
 
 // Company documents (licences, extracts…) expiring in the next 30 days.
 Schedule::command('entities:document-reminders')->dailyAt('09:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();

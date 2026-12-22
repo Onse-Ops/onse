@@ -120,6 +120,14 @@ export function buildNavigation(
                     title: t('Wallet transfers'),
                     href: wallets.inbox(),
                 },
+                // Its badge counts payments too, also for a wallet user without finance access.
+                !!(
+                    can['finance.view'] ||
+                    (can['wallets.view'] && can['payments'])
+                ) && {
+                    title: t('Payments'),
+                    href: payments.waiting(),
+                },
                 !!can['finance.view'] && {
                     title: t('Drafts'),
                     href: drafts.index(),
@@ -422,6 +430,8 @@ export function buildNavigation(
             key: 'payments',
             title: t('Payments calendar'),
             icon: ArrowLeftRight,
+            // With an inbox the count is there.
+            badge: work.length > 0 ? undefined : inboxCount || undefined,
             pages: [paymentsPage],
         });
     }

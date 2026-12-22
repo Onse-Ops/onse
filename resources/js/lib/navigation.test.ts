@@ -121,6 +121,21 @@ describe('navigation', () => {
         expect(
             titles({ 'people.view': true, payments: true }, 'payments'),
         ).toEqual(['Payments calendar']);
+        // The count shows once: on the inbox when there is one.
+        const badges = (can: Record<string, boolean>) =>
+            buildNavigation(t, can, 4)
+                .main.flatMap((g) => g.sections)
+                .filter((s) => s.badge)
+                .map((s) => s.key);
+        expect(badges({ 'people.view': true, payments: true })).toEqual([
+            'payments',
+        ]);
+        expect(badges({ 'wallets.view': true, payments: true })).toEqual([
+            'inbox',
+        ]);
+        expect(
+            titles({ 'wallets.view': true, payments: true }, 'inbox'),
+        ).toEqual(['Wallet transfers', 'Payments']);
         // With finance access it is a tab of Transactions.
         expect(
             titles({ 'finance.view': true, payments: true }, 'payments'),

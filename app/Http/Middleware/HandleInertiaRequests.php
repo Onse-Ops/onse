@@ -94,7 +94,7 @@ class HandleInertiaRequests extends Middleware
     private function inboxCount(User $user): int
     {
         $access = $user->access();
-        $count = 0;
+        $count = PaymentCalendar::waitingCount($user);
         if ($access->canAnywhere(Permission::FinanceView)) {
             $count += BankImportRow::query()->where('status', 'pending')
                 ->whereHas('moneyAccount', fn ($q) => $q->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinanceView)->select('id')))

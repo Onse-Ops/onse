@@ -16,6 +16,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -62,6 +63,9 @@ class AppServiceProvider extends ServiceProvider
                 app(AuditTagger::class)->tag($activity);
             }
         });
+
+        // Names people type or import stay text in emails, never links.
+        Markdown::withSecuredEncoding();
 
         Event::listen(SocialiteWasCalled::class, [AuthentikExtendSocialite::class, 'handle']);
         foreach (array_keys(RecordSecurityEvent::EVENTS) as $securityEvent) {

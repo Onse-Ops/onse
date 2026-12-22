@@ -43,6 +43,19 @@ final class PaymentCalendar
             || $user->is_active && ExpectedPayment::query()->whereHas('commitment.responsibles', fn (Builder $q) => $q->whereKey($user->id))->exists();
     }
 
+    /** Past their date and still open, for someone who sees and can answer them (the Inbox badge). */
+    public static function waitingCount(User $user): int
+    {
+        $post = $user->access()->entityIdsWith(Permission::FinancePost);
+        $view = $user->access()->entityIdsWith(Permission::FinanceView);
+        $entityIds = $post === null ? $view : ($view === null ? $post : array_values(array_intersect($post, $view)));
+
+        return ExpectedPayment::query()->where('status', ExpectedPayment::OPEN)->whereDate('due_on', '<', CarbonImmutable::today()->toDateString())
+            ->when($entityIds !== null, fn (Builder $q) => $q->whereHas('commitment', fn (Builder $c) => $c->whereIn('entity_id', $entityIds)
+                ->orWhereHas('responsibles', fn (Builder $r) => $r->whereKey($user->id))))
+            ->count();
+    }
+
     /** @return array<string, mixed> */
     public function build(User $user, ?int $entityId = null): array
     {
@@ -61,7 +74,7 @@ final class PaymentCalendar
             $c = $p->commitment;
             $dataUntil = $data[$c->money_account_id] ?? null;
             $state = PaymentState::of($p, $c, $dataUntil, $today);
-            [$amount, $currencyCode, $exact] = $this->owed($user, $p);
+            [$amount, $currencyCode, $exact] = self::owed($user, $p);
 
             return [
                 'key' => "payment-{$p->id}",
@@ -77,6 +90,12 @@ final class PaymentCalendar
                 'currency' => $currencyCode,
                 'varies' => $c->amount_min !== null && ! $exact,
                 'method' => $c->payment_method?->label(),
+                'methodKey' => $c->payment_method?->value,
+                'entityId' => $c->entity_id,
+                'accountName' => $c->moneyAccount->name,
+                'mine' => $c->responsibles->contains('id', $user->id),
+                // Nobody active looks after it: finance has to.
+                'unattended' => ! $c->responsibles->contains(fn (User $u) => $u->is_active),
                 'paidWith' => $c->card?->name() ?? $c->moneyAccount->name,
                 'cardExpired' => $c->card !== null && $c->card->expires_on->lessThan($p->due_on),
                 'dataUntil' => $dataUntil?->toDateString(),
@@ -112,7 +131,7 @@ final class PaymentCalendar
             if ($p->status !== ExpectedPayment::OPEN || $p->due_on->lessThan($today)) {
                 continue;
             }
-            [$amount, $currencyCode] = $this->owed($user, $p);
+            [$amount, $currencyCode] = self::owed($user, $p);
             $value = $this->convert($amount, $currencyCode, $currency, $today);
             if ($value === null) {
                 $missing[$currencyCode] = true;
@@ -161,7 +180,7 @@ final class PaymentCalendar
      *
      * @return array{BigDecimal, string, bool} amount, currency, whether it is exact
      */
-    private function owed(User $user, ExpectedPayment $p): array
+    public static function owed(User $user, ExpectedPayment $p): array
     {
         $invoice = $p->openInvoice();
 
@@ -216,6 +235,11 @@ final class PaymentCalendar
             'amount' => $i->due(),
             'currency' => $i->currency_code,
             'varies' => false,
+            'methodKey' => null,
+            'entityId' => $i->entity_id,
+            'accountName' => null,
+            'mine' => false,
+            'unattended' => false,
             'method' => $i->kind === InvoiceKind::Sales ? __('Sales invoice') : __('Purchase bill'),
             'paidWith' => $i->number,
             'cardExpired' => false,
@@ -244,7 +268,7 @@ final class PaymentCalendar
         $entityIds = $user->access()->entityIdsWith(Permission::FinanceView);
 
         return ExpectedPayment::query()
-            ->with(['commitment' => fn ($q) => $q->with(['entity:id,code', 'counterparty:id,name', 'card', 'moneyAccount', 'responsibles:id,name', 'lastEntry.reversedBy']), 'resolver:id,name', 'invoice', 'journalEntry.reversedBy'])
+            ->with(['commitment' => fn ($q) => $q->with(['entity:id,code', 'counterparty:id,name', 'card', 'moneyAccount', 'responsibles:id,name,is_active', 'lastEntry.reversedBy']), 'resolver:id,name', 'invoice', 'journalEntry.reversedBy'])
             ->whereDate('due_on', '<=', $until->toDateString())
             // Unanswered ones however old; answered ones for a month after the
             // answer, so a wrong one can still be undone.
@@ -291,7 +315,7 @@ final class PaymentCalendar
             $needed = BigDecimal::zero();
             $complete = true;
             foreach ($due->get($m->id, collect()) as $p) {
-                [$amount, $currencyCode] = $this->owed($user, $p);
+                [$amount, $currencyCode] = self::owed($user, $p);
                 $value = $this->convert($amount, $currencyCode, $m->currency_code, $today);
                 $complete = $complete && $value !== null;
                 $needed = $needed->plus($value ?? BigDecimal::zero());
@@ -299,6 +323,7 @@ final class PaymentCalendar
             $balance = BigDecimal::of($balances[$m->id]['native']);
             $out[] = [
                 'id' => $m->id,
+                'entityId' => $m->entity_id,
                 'name' => $m->name,
                 'entity' => $m->entity->code,
                 'currency' => $m->currency_code,
