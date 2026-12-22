@@ -11,6 +11,7 @@ use App\Models\BankImport;
 use App\Models\BankImportRow;
 use App\Models\BudgetVersion;
 use App\Models\CalendarEvent;
+use App\Models\Commitment;
 use App\Models\Compensation;
 use App\Models\ComplianceRequest;
 use App\Models\Counterparty;
@@ -32,6 +33,7 @@ use App\Models\Integration;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
+use App\Models\PaymentCard;
 use App\Models\PayrollLine;
 use App\Models\PayrollPayment;
 use App\Models\PayrollRefund;
@@ -70,7 +72,7 @@ final class AuditScope
         BankImportRow::class => 'finance', Counterparty::class => 'finance', Currency::class => 'finance',
         ExchangeRate::class => 'finance', GlAccount::class => 'finance', JournalEntry::class => 'finance',
         Invoice::class => 'finance', TaxRate::class => 'finance',
-        MoneyAccount::class => 'finance', RecurringTemplate::class => 'finance', Wallet::class => 'finance',
+        MoneyAccount::class => 'finance', Commitment::class => 'finance', RecurringTemplate::class => 'finance', PaymentCard::class => 'finance', Wallet::class => 'finance',
         WalletRule::class => 'finance', WalletTransaction::class => 'finance',
         PayrollRun::class => 'payroll', PayrollLine::class => 'payroll', PayrollPayment::class => 'payroll', PayrollRefund::class => 'payroll',
         Person::class => 'people', PersonDocument::class => 'people', Engagement::class => 'people', Compensation::class => 'people',
@@ -122,9 +124,9 @@ final class AuditScope
 
         return match ($s::class) {
             Entity::class => [(int) $s->getKey(), [], []],
-            AccountingPeriod::class, EquityPlan::class, GlAccount::class, RecurringTemplate::class,
+            AccountingPeriod::class, EquityPlan::class, GlAccount::class, Commitment::class, RecurringTemplate::class,
             Wallet::class, WalletRule::class, JournalEntry::class, Invoice::class, TaxRate::class => [$a('entity_id'), [], []],
-            MoneyAccount::class => [$a('entity_id'), [], [$a('person_id')]],
+            MoneyAccount::class, PaymentCard::class => [$a('entity_id'), [], [$a('person_id')]],
             Engagement::class, EntityOfficer::class, Agreement::class, TimeOffRequest::class, ComplianceRequest::class => [$a('entity_id'), [$a('person_id')], []],
             Holiday::class, CalendarEvent::class => [$a('entity_id'), [], []],
             EntityOwnership::class => [$a('entity_id'), [$a('owner_person_id')], []],

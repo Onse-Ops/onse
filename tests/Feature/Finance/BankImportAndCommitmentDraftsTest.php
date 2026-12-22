@@ -4,14 +4,14 @@ namespace Tests\Feature\Finance;
 
 use App\Enums\SystemRole;
 use App\Models\BankImportRow;
+use App\Models\Commitment;
 use App\Models\JournalEntry;
-use App\Models\RecurringTemplate;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Testing\TestResponse;
 
-class BankImportAndRecurringTest extends LedgerTestCase
+class BankImportAndCommitmentDraftsTest extends LedgerTestCase
 {
     private function upload(int $accountId, string $csv, array $mapping = []): TestResponse
     {
@@ -71,31 +71,34 @@ class BankImportAndRecurringTest extends LedgerTestCase
         $this->get(route('finance.bank-inbox.index'))->assertInertia(fn ($p) => $p->has('rows.data', 0));
     }
 
-    public function test_recurring_templates_draft_on_schedule(): void
+    public function test_commitments_draft_on_schedule(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-11-27 12:00'));
         $entity = $this->entity();
         $bank = $this->moneyAccount($entity);
-        $this->actingAs($this->owner());
-        $this->post(route('finance.recurring.store'), [
+        $owner = $this->owner();
+        $this->actingAs($owner);
+        $this->post(route('finance.commitments.store'), [
             'entity_id' => $entity->id, 'type' => 'expense', 'money_account_id' => $bank->id, 'category_id' => $this->account($entity, '6500')->id,
             'amount' => '900', 'description' => 'Office rent', 'every_months' => 1, 'next_date' => '2026-09-30',
+            'payment_method' => 'transfer', 'creates_drafts' => true, 'responsible_ids' => [$owner->id],
         ])->assertSessionHasNoErrors();
 
-        $this->artisan('recurring:run')->assertSuccessful(); // Sep 30 and Oct 30 are due
+        $this->artisan('commitments:run')->assertSuccessful(); // Sep 30 and Oct 30 are due
 
         $this->assertSame(2, JournalEntry::query()->where('description', 'Office rent')->count());
         $this->assertFalse(JournalEntry::query()->first()->isPosted());
-        $this->assertSame('2026-11-30', RecurringTemplate::query()->sole()->next_date->toDateString());
+        $this->assertSame('2026-11-30', Commitment::query()->sole()->next_date->toDateString());
 
-        $this->artisan('recurring:run')->assertSuccessful();
+        $this->artisan('commitments:run')->assertSuccessful();
         $this->assertSame(2, JournalEntry::query()->count());
 
         // Categories of other entities are refused.
         $other = $this->entity('OTHER');
-        $this->post(route('finance.recurring.store'), [
+        $this->post(route('finance.commitments.store'), [
             'entity_id' => $entity->id, 'type' => 'expense', 'money_account_id' => $bank->id, 'category_id' => $this->account($other, '6500')->id,
             'amount' => '1', 'description' => 'x', 'every_months' => 1, 'next_date' => '2026-12-01',
+            'payment_method' => 'transfer', 'responsible_ids' => [$owner->id],
         ])->assertSessionHasErrors('category_id');
     }
 }

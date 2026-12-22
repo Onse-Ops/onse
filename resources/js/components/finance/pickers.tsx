@@ -50,6 +50,8 @@ export function MoneyAccountPicker({
     ...props
 }: Common & {
     accounts: { id: number; name: string; currency: string; type?: string }[];
+    /** For an optional account: adds a choice that clears it. */
+    clearable?: boolean;
 }) {
     const { t } = useTrans();
 

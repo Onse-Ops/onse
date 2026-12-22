@@ -19,7 +19,7 @@ import {
 import { useTrans } from '@/hooks/use-trans';
 import { formatDate, formatMonth } from '@/lib/intl';
 import { forecast } from '@/routes/finance';
-import recurring from '@/routes/finance/recurring';
+import commitments from '@/routes/finance/commitments';
 import payroll from '@/routes/payroll';
 
 type Item = {
@@ -181,10 +181,10 @@ export default function Forecast({
                             'Nothing planned yet. Add recurring payments or pay records to see the coming months.',
                         )}{' '}
                         <Link
-                            href={recurring.index()}
+                            href={commitments.index()}
                             className="underline underline-offset-4"
                         >
-                            {t('Add a recurring payment')}
+                            {t('Add a commitment')}
                         </Link>
                     </p>
                 ) : (
@@ -311,7 +311,7 @@ export default function Forecast({
                         'Built from active recurring payments (each on its date) and pay records (prorated like the payroll draft), at today’s rates. Employer taxes, one-off costs, drafts and unpaid bills are not included. Months whose payroll is already paid are skipped.',
                     )}{' '}
                     <Link
-                        href={recurring.index()}
+                        href={commitments.index()}
                         className="underline underline-offset-4"
                     >
                         {t('Recurring payments')}

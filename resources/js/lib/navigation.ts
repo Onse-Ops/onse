@@ -37,7 +37,8 @@ import moneyAccounts from '@/routes/finance/money-accounts';
 import periods from '@/routes/finance/periods';
 import reversals from '@/routes/finance/reversals';
 import { forecast } from '@/routes/finance';
-import recurring from '@/routes/finance/recurring';
+import commitments from '@/routes/finance/commitments';
+import cards from '@/routes/finance/cards';
 import reports from '@/routes/finance/reports';
 import financeSettings from '@/routes/finance/settings';
 import transactions from '@/routes/finance/transactions';
@@ -142,8 +143,8 @@ export function buildNavigation(
                     href: reversals.index(),
                 },
                 !!can['finance.view'] && {
-                    title: t('Recurring'),
-                    href: recurring.index(),
+                    title: t('Commitments'),
+                    href: commitments.index(),
                 },
             ),
         ),
@@ -176,6 +177,10 @@ export function buildNavigation(
                 !!can['finance.view'] && {
                     title: t('Bank and cash'),
                     href: moneyAccounts.index(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Cards'),
+                    href: cards.index(),
                 },
                 !!can['wallets.view'] && {
                     title: t('Crypto wallets'),

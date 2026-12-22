@@ -16,8 +16,8 @@ use Illuminate\Support\Facades\Storage;
  * budgets, payroll, equity or agreements goes with everything it only had set
  * up: the auto-installed chart, periods and numbering, group membership,
  * access grants, P&L alerts, and its wallets (synced transfers included) and
- * money accounts — as long as no bank import, recurring template or payroll
- * payment uses those accounts.
+ * money accounts and payment cards — as long as no bank import, commitment or
+ * payroll payment uses those accounts.
  */
 final class DeleteEntity
 {
@@ -30,6 +30,7 @@ final class DeleteEntity
      */
     public const REMOVED = [
         ['wallet_rules', 'entity_id'],
+        ['payment_cards', 'entity_id'],
         ['wallets', 'entity_id'],          // tokens and synced transfers cascade
         ['money_accounts', 'entity_id'],
         ['gl_accounts', 'entity_id'],
@@ -49,7 +50,7 @@ final class DeleteEntity
     /** @var list<array{string, string}> */
     public const BLOCKING = [
         ['journal_entries', 'entity_id'],
-        ['recurring_templates', 'entity_id'],
+        ['commitments', 'entity_id'],
         ['budget_amounts', 'entity_id'],
         ['entity_ownerships', 'entity_id'],
         ['entity_ownerships', 'owner_entity_id'],
@@ -69,7 +70,7 @@ final class DeleteEntity
     ];
 
     /** Tables whose rows would keep one of the entity's money accounts in use. */
-    private const ACCOUNT_USERS = ['bank_imports', 'bank_import_rows', 'recurring_templates', 'payroll_payments', 'payroll_refunds'];
+    private const ACCOUNT_USERS = ['bank_imports', 'bank_import_rows', 'commitments', 'payroll_payments', 'payroll_refunds'];
 
     /** Why the entity can't be deleted, or null when it can. */
     public function blocker(Entity $entity): ?string
@@ -83,7 +84,7 @@ final class DeleteEntity
         $accounts = DB::table('money_accounts')->where('entity_id', $entity->id)->select('id');
         foreach (self::ACCOUNT_USERS as $table) {
             if (DB::table($table)->whereIn('money_account_id', $accounts)->exists()) {
-                return __('One of its accounts has a bank import, recurring template or payroll payment, so the entity can only be archived: set its status to Dormant or Liquidated.');
+                return __('One of its accounts has a bank import, commitment or payroll payment, so the entity can only be archived: set its status to Dormant or Liquidated.');
             }
         }
 

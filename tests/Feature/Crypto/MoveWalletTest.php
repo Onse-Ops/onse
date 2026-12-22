@@ -7,6 +7,7 @@ use App\Enums\JournalType;
 use App\Enums\SystemRole;
 use App\Ledger\Operations\RecordCashflow;
 use App\Models\GlAccount;
+use App\Models\PaymentCard;
 use App\Models\WalletTransaction;
 
 class MoveWalletTest extends CryptoTestCase
@@ -19,6 +20,8 @@ class MoveWalletTest extends CryptoTestCase
         $this->chain->add($wallet, 'USDT', $this->transfer('0xa', self::OTHER, self::WALLET, '100'));
         app(SyncWallet::class)->handle($wallet);
         $oldGl = $wallet->tokens->map(fn ($t) => $t->moneyAccount->gl_account_id)->all();
+
+        $card = PaymentCard::query()->create(['entity_id' => $wrong->id, 'label' => 'Crypto card', 'last4' => '4242', 'expires_on' => '2030-01-31', 'money_account_id' => $wallet->tokens->first()->money_account_id]);
 
         $this->actingAs($this->owner());
         $this->get(route('finance.wallets.edit', $wallet))->assertInertia(fn ($p) => $p->where('moveBlocker', null));
@@ -35,6 +38,8 @@ class MoveWalletTest extends CryptoTestCase
         $this->assertSame(0, GlAccount::query()->whereIn('id', $oldGl)->count());
         $this->assertSame(1, WalletTransaction::query()->where('wallet_id', $wallet->id)->where('status', WalletTransaction::PENDING)->count());
         $this->assertDatabaseHas('activity_log', ['event' => 'wallet_moved']);
+        // A card stays with its company, so it no longer draws on the wallet.
+        $this->assertNull($card->fresh()->money_account_id);
 
         // Moving to the entity it already belongs to is refused.
         $this->post(route('finance.wallets.move', $wallet), ['entity_id' => $right->id])->assertSessionHasErrors('entity_id');

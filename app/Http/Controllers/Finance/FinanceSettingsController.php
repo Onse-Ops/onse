@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Finance;
 
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Models\Commitment;
 use App\Models\Currency;
 use App\Models\Entity;
 use App\Models\MoneyAccount;
@@ -46,6 +47,7 @@ class FinanceSettingsController extends Controller
             $inUse = [
                 ...Entity::query()->distinct()->pluck('functional_currency')->all(),
                 ...MoneyAccount::query()->distinct()->pluck('currency_code')->all(),
+                ...Commitment::query()->whereNotNull('currency_code')->distinct()->pluck('currency_code')->all(),
             ];
             $active = array_unique([...$data['active_currencies'], ...$inUse, $data['reporting_currency'], 'EUR']);
             Currency::query()->where('kind', 'fiat')->update(['is_active' => false]);
