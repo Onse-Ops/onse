@@ -3,9 +3,11 @@ import { AlertTriangle, Check, Undo2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
+import { AmountInput } from '@/components/finance/pickers';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -32,9 +34,19 @@ import { formatAmount } from '@/lib/money';
 import commitments from '@/routes/finance/commitments';
 import payments from '@/routes/finance/payments';
 
-type Payment = {
+type Suggestion = {
+    kind: 'bank' | 'wallet';
     id: number;
-    commitmentId: number;
+    date: string;
+    amount: string;
+    currency: string;
+    text: string;
+};
+
+type Payment = {
+    key: string;
+    /** Null for an open invoice or bill: it is answered on its own page. */
+    id: number | null;
     name: string;
     type: 'expense' | 'income';
     entity: string;
@@ -63,6 +75,16 @@ type Payment = {
     resolvedBy: string | null;
     responsibles: string[];
     canResolve: boolean;
+    /** Found in the bank or wallet data, not only said by a person. */
+    seen: boolean;
+    invoice: { number: string | null; url: string } | null;
+    entryUrl: string | null;
+    /** Lines that could be it (for those who may book them). */
+    suggestions: Suggestion[];
+    canRecord: boolean;
+    /** The amount to record, when it is in the account's currency. */
+    recordAmount: string | null;
+    accountCurrency: string | null;
 };
 
 type Account = {
@@ -303,14 +325,23 @@ function PaymentTable({ rows, today }: { rows: Payment[]; today: string }) {
         const covered = p.dataUntil !== null && p.dataUntil > p.dueOn;
         switch (p.state) {
             case 'at_risk':
+                if (p.suggestions.length > 0) {
+                    return `${t('Their grace days are over.')} ${t('Is it one of these?')}`;
+                }
+
                 return covered
-                    ? t(
-                          'Nobody confirmed the payment, and their grace days are over.',
-                      )
+                    ? t('No payment that fits, and their grace days are over.')
                     : `${t('Their grace days are over.')} ${data}`;
             case 'overdue':
+                if (p.id === null) {
+                    return null;
+                }
+                if (p.suggestions.length > 0) {
+                    return t('Is it one of these?');
+                }
+
                 return t(
-                    'The bank data covers this date, but nobody confirmed the payment.',
+                    'The data covers this date and has no payment that fits.',
                 );
             case 'unconfirmed':
                 return covered
@@ -318,6 +349,7 @@ function PaymentTable({ rows, today }: { rows: Payment[]; today: string }) {
                     : data;
             case 'paid':
                 return [
+                    p.seen && t('Seen in the data'),
                     p.paidOn && formatDate(p.paidOn, locale),
                     p.resolvedBy,
                     p.note,
@@ -348,14 +380,27 @@ function PaymentTable({ rows, today }: { rows: Payment[]; today: string }) {
                 </TableHeader>
                 <TableBody>
                     {rows.map((p, i) => (
-                        <TableRow key={p.id}>
+                        <TableRow key={p.key}>
                             <TableCell className="align-top whitespace-nowrap">
                                 {/* The day once, for all its payments. */}
                                 {rows[i - 1]?.dueOn !== p.dueOn &&
                                     formatDate(p.dueOn, locale)}
                             </TableCell>
                             <TableCell>
-                                <div className="font-medium">{p.name}</div>
+                                <div className="font-medium">
+                                    {p.name}
+                                    {(p.invoice || p.entryUrl) && (
+                                        <Link
+                                            href={p.invoice?.url ?? p.entryUrl!}
+                                            className="ms-2 text-xs font-normal text-muted-foreground hover:underline"
+                                        >
+                                            {p.invoice
+                                                ? (p.invoice.number ??
+                                                  t('Draft'))
+                                                : t('Transaction')}
+                                        </Link>
+                                    )}
+                                </div>
                                 <div className="text-xs text-muted-foreground">
                                     {[
                                         p.counterparty,
@@ -411,9 +456,46 @@ function PaymentTable({ rows, today }: { rows: Payment[]; today: string }) {
                                             ),
                                         })}`}
                                 </div>
+                                {p.suggestions.map((s) => (
+                                    <div
+                                        key={`${s.kind}-${s.id}`}
+                                        className="mt-1 flex max-w-80 items-center justify-between gap-2 rounded-md border px-2 py-1 text-xs"
+                                    >
+                                        <span className="min-w-0">
+                                            <span className="whitespace-nowrap">
+                                                {formatDate(s.date, locale)}{' '}
+                                                {formatAmount(
+                                                    s.amount,
+                                                    s.currency,
+                                                    locale,
+                                                    { signed: true },
+                                                )}
+                                            </span>
+                                            <span
+                                                className="block truncate text-muted-foreground"
+                                                title={s.text}
+                                            >
+                                                {s.text}
+                                            </span>
+                                        </span>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() =>
+                                                action.put(
+                                                    payments.match.url(p.id!),
+                                                    { kind: s.kind, id: s.id },
+                                                )
+                                            }
+                                        >
+                                            {t('It’s this one')}
+                                        </Button>
+                                    </div>
+                                ))}
                             </TableCell>
                             <TableCell className="text-right whitespace-nowrap">
                                 {p.canResolve &&
+                                    p.id !== null &&
                                     (p.state === 'paid' ||
                                     p.state === 'skipped' ? (
                                         <Button
@@ -421,7 +503,7 @@ function PaymentTable({ rows, today }: { rows: Payment[]; today: string }) {
                                             size="sm"
                                             onClick={() =>
                                                 action.put(
-                                                    payments.reopen.url(p.id),
+                                                    payments.reopen.url(p.id!),
                                                 )
                                             }
                                         >
@@ -444,7 +526,9 @@ function PaymentTable({ rows, today }: { rows: Payment[]; today: string }) {
                                                 confirmLabel={t('Skip')}
                                                 onConfirm={() =>
                                                     action.put(
-                                                        payments.skip.url(p.id),
+                                                        payments.skip.url(
+                                                            p.id!,
+                                                        ),
                                                     )
                                                 }
                                             >
@@ -474,12 +558,18 @@ function PaidDialog({
     const form = useForm({
         paid_on: p.dueOn < today ? p.dueOn : today,
         note: '',
+        record: false,
+        record_amount: p.recordAmount ?? '',
     });
     const errors = form.errors as Record<string, string | undefined>;
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
-        form.put(payments.paid.url(p.id), {
+        form.transform(({ record, ...d }) => ({
+            ...d,
+            record_amount: record ? d.record_amount : null,
+        }));
+        form.put(payments.paid.url(p.id!), {
             preserveScroll: true,
             onSuccess: () => setOpen(false),
         });
@@ -499,7 +589,7 @@ function PaidDialog({
                         <DialogTitle>{p.name}</DialogTitle>
                         <DialogDescription>
                             {t(
-                                'Confirms the payment here. It does not record a transaction: that comes from the bank import or a draft.',
+                                'Confirms the payment. When its bank line or transfer arrives, Onse links the two.',
                             )}
                         </DialogDescription>
                     </DialogHeader>
@@ -533,6 +623,33 @@ function PaidDialog({
                         />
                         <InputError message={errors.note ?? errors.payment} />
                     </div>
+                    {p.canRecord && (
+                        <div className="grid gap-2">
+                            <label className="flex items-center gap-2 text-sm">
+                                <Checkbox
+                                    checked={form.data.record}
+                                    onCheckedChange={(v) =>
+                                        form.setData('record', v === true)
+                                    }
+                                />
+                                {t(
+                                    'Record the transaction too (when no import will bring it)',
+                                )}
+                            </label>
+                            {form.data.record && (
+                                <AmountInput
+                                    aria-label={t('Amount')}
+                                    currency={p.accountCurrency ?? ''}
+                                    value={form.data.record_amount}
+                                    onChange={(v) =>
+                                        form.setData('record_amount', v)
+                                    }
+                                    required
+                                />
+                            )}
+                            <InputError message={errors.record_amount} />
+                        </div>
+                    )}
                     <DialogFooter>
                         <Button type="submit" disabled={form.processing}>
                             {t('Confirm')}

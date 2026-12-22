@@ -129,6 +129,12 @@ class Commitment extends Model
         return $this->belongsTo(CounterpartyDocument::class, 'counterparty_document_id');
     }
 
+    /** @return BelongsTo<JournalEntry, $this> */
+    public function lastEntry(): BelongsTo
+    {
+        return $this->belongsTo(JournalEntry::class, 'last_entry_id');
+    }
+
     /**
      * Who looks after it: reminded about it and able to confirm payments.
      *

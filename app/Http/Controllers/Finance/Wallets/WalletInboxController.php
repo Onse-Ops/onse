@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Finance\Wallets;
 
+use App\Commitments\InboxPayment;
 use App\Crypto\CategoriseTransaction;
 use App\Crypto\Dust;
 use App\Enums\AccountType;
@@ -58,27 +59,30 @@ class WalletInboxController extends Controller
                 default => $q->orderByDesc('occurred_at')->orderBy('id'),
             })
             ->paginate(50)
-            ->withQueryString()
-            ->through(fn (WalletTransaction $tx) => [
-                'id' => $tx->id,
-                'wallet' => ['id' => $tx->wallet->id, 'label' => $tx->wallet->label, 'entityId' => $tx->wallet->entity_id, 'entity' => $tx->wallet->entity->code, 'chain' => $tx->wallet->chain],
-                'hash' => $tx->tx_hash,
-                'explorerUrl' => $tx->wallet->explorerTxUrl($tx->tx_hash),
-                'occurredAt' => $tx->occurred_at->toIso8601String(),
-                'direction' => $tx->direction,
-                'counterparty' => $tx->counterpartyAddress(),
-                'amount' => (string) BigDecimal::of($tx->amount)->strippedOfTrailingZeros(),
-                'currency' => $tx->currency_code,
-                'fee' => $tx->fee_amount !== null ? (string) BigDecimal::of($tx->fee_amount)->strippedOfTrailingZeros() : null,
-                'feeCurrency' => $tx->fee_currency,
-                'feeOnly' => BigDecimal::of($tx->amount)->isZero(),
-                'smallFee' => $tx->looksLikeFee(),
-                'dust' => $tx->status === WalletTransaction::PENDING && $dust->is($tx),
-                'status' => $tx->status,
-                'entry' => $tx->journalEntry ? ['id' => $tx->journalEntry->id, 'number' => $tx->journalEntry->number, 'status' => $tx->journalEntry->status->value] : null,
-                'rule' => $tx->rule?->name,
-                'canResolve' => $user->can(Permission::WalletsManage->value, $tx->wallet->entity_id) && $user->can(Permission::FinancePost->value, $tx->wallet->entity_id),
-            ]);
+            ->withQueryString();
+        // What a transfer pays is finance's to see.
+        $payments = $user->access()->canAnywhere(Permission::FinancePost) ? InboxPayment::forLines('wallet_transaction_id', $items->pluck('id')->all()) : [];
+        $items = $items->through(fn (WalletTransaction $tx) => [
+            'id' => $tx->id,
+            'wallet' => ['id' => $tx->wallet->id, 'label' => $tx->wallet->label, 'entityId' => $tx->wallet->entity_id, 'entity' => $tx->wallet->entity->code, 'chain' => $tx->wallet->chain],
+            'hash' => $tx->tx_hash,
+            'explorerUrl' => $tx->wallet->explorerTxUrl($tx->tx_hash),
+            'occurredAt' => $tx->occurred_at->toIso8601String(),
+            'direction' => $tx->direction,
+            'counterparty' => $tx->counterpartyAddress(),
+            'amount' => (string) BigDecimal::of($tx->amount)->strippedOfTrailingZeros(),
+            'currency' => $tx->currency_code,
+            'fee' => $tx->fee_amount !== null ? (string) BigDecimal::of($tx->fee_amount)->strippedOfTrailingZeros() : null,
+            'feeCurrency' => $tx->fee_currency,
+            'feeOnly' => BigDecimal::of($tx->amount)->isZero(),
+            'smallFee' => $tx->looksLikeFee(),
+            'dust' => $tx->status === WalletTransaction::PENDING && $dust->is($tx),
+            'status' => $tx->status,
+            'payment' => $user->can(Permission::FinancePost->value, $tx->wallet->entity_id) ? ($payments[$tx->id] ?? null) : null,
+            'entry' => $tx->journalEntry ? ['id' => $tx->journalEntry->id, 'number' => $tx->journalEntry->number, 'status' => $tx->journalEntry->status->value] : null,
+            'rule' => $tx->rule?->name,
+            'canResolve' => $user->can(Permission::WalletsManage->value, $tx->wallet->entity_id) && $user->can(Permission::FinancePost->value, $tx->wallet->entity_id),
+        ]);
 
         $postable = Entity::query()->accessibleBy($user, Permission::FinancePost)->get()->map(fn (Entity $e) => $e->id)->values();
 

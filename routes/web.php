@@ -154,6 +154,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('bank-inbox/{row}/reopen', [BankImportController::class, 'reopen'])->name('bank-inbox.reopen');
         Route::get('payments', [PaymentCalendarController::class, 'index'])->name('payments.index');
         Route::put('payments/{payment}/paid', [PaymentCalendarController::class, 'paid'])->name('payments.paid');
+        Route::put('payments/{payment}/match', [PaymentCalendarController::class, 'match'])->name('payments.match');
         Route::put('payments/{payment}/skip', [PaymentCalendarController::class, 'skip'])->name('payments.skip');
         Route::put('payments/{payment}/reopen', [PaymentCalendarController::class, 'reopen'])->name('payments.reopen');
         Route::resource('commitments', CommitmentController::class)->except(['show']);

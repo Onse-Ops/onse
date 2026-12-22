@@ -4,6 +4,11 @@ import { TriangleAlert, Upload } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
+import {
+    LinePaymentAction,
+    LinePaymentNote,
+    type LinePayment,
+} from '@/components/finance/line-payment';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -57,6 +62,8 @@ type Row = {
     status: string;
     entry: { id: number; number: string | null } | null;
     canBook: boolean;
+    /** The expected payment it pays. */
+    payment: LinePayment | null;
 };
 
 type Mapping = Record<string, string | number | boolean | null>;
@@ -192,6 +199,11 @@ export default function BankInbox({
                                                 .filter(Boolean)
                                                 .join(' · ')}
                                         </div>
+                                        {r.payment && (
+                                            <LinePaymentNote
+                                                payment={r.payment}
+                                            />
+                                        )}
                                     </TableCell>
                                     <TableCell className="whitespace-nowrap">
                                         {r.account}{' '}
@@ -223,6 +235,46 @@ export default function BankInbox({
                                             (r.status === 'pending' ||
                                                 r.status === 'duplicate') && (
                                                 <>
+                                                    {r.payment &&
+                                                        r.status ===
+                                                            'pending' && (
+                                                            <LinePaymentAction
+                                                                payment={
+                                                                    r.payment
+                                                                }
+                                                                book={{
+                                                                    url: bankInbox.book.url(
+                                                                        r.id,
+                                                                    ),
+                                                                    data: {
+                                                                        category_id:
+                                                                            r
+                                                                                .payment
+                                                                                .categoryId,
+                                                                        counterparty_id:
+                                                                            r
+                                                                                .payment
+                                                                                .counterpartyId,
+                                                                        description:
+                                                                            r
+                                                                                .payment
+                                                                                .name,
+                                                                        post: true,
+                                                                    },
+                                                                }}
+                                                                match={{
+                                                                    url: bankInbox.link.url(
+                                                                        r.id,
+                                                                    ),
+                                                                    data: {
+                                                                        journal_entry_id:
+                                                                            r
+                                                                                .payment
+                                                                                .entryId,
+                                                                    },
+                                                                }}
+                                                            />
+                                                        )}
                                                     <BookDialog
                                                         row={r}
                                                         categories={(r.amount.startsWith(
@@ -368,7 +420,9 @@ function BookDialog({
             }}
         >
             <DialogTrigger asChild>
-                <Button size="sm">{t('Book')}</Button>
+                <Button size="sm" variant={row.payment ? 'ghost' : 'default'}>
+                    {row.payment ? t('Book otherwise') : t('Book')}
+                </Button>
             </DialogTrigger>
             <DialogContent>
                 <form onSubmit={submit} className="grid gap-4">

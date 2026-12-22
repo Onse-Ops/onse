@@ -3,6 +3,8 @@
 namespace App\Ledger;
 
 use App\Banking\BankInbox;
+use App\Commitments\ExpectedPayments;
+use App\Commitments\PaymentMatcher;
 use App\Crypto\CategoriseTransaction;
 use App\Enums\JournalStatus;
 use App\Enums\JournalType;
@@ -73,7 +75,11 @@ final class EntryChanges
 
         // postGroup locks both entries and entities in id order (no deadlocks
         // between opposite intercompany transfers).
-        return $this->ledger->postGroup(array_values($group->all()), $user);
+        $posted = $this->ledger->postGroup(array_values($group->all()), $user);
+
+        PaymentMatcher::entryPostedAfterCommit($entry);
+
+        return $posted;
     }
 
     /**
@@ -126,7 +132,8 @@ final class EntryChanges
 
     /**
      * Send what the inboxes matched to these (now reversed) entries back to
-     * pending: wallet transfers and bank statement lines.
+     * pending: wallet transfers and bank statement lines. Expected payments
+     * they alone confirmed are open again.
      *
      * @param  list<int>  $entryIds
      */
@@ -141,6 +148,8 @@ final class EntryChanges
         $bank = app(BankInbox::class);
         BankImportRow::query()->whereIn('journal_entry_id', $entryIds)->where('status', 'booked')->orderBy('id')->get()
             ->each(fn (BankImportRow $row) => $bank->reopen($row, $user));
+
+        app(ExpectedPayments::class)->releaseEntries($entryIds, $user);
     }
 
     /**
