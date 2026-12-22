@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $wallet_transaction_id the transfer that paid it
  * @property int|null $invoice_id the bill or invoice it comes as
  * @property int|null $journal_entry_id the transaction recorded for it
+ * @property CarbonImmutable|null $urgent_notified_at
  * @property bool $manual_only undone by a person: the matcher leaves it alone
  */
 class ExpectedPayment extends Model
@@ -42,7 +43,7 @@ class ExpectedPayment extends Model
 
     protected function casts(): array
     {
-        return ['due_on' => 'immutable_date', 'paid_on' => 'immutable_date', 'resolved_at' => 'immutable_datetime', 'amount' => 'decimal:18', 'manual_only' => 'boolean'];
+        return ['due_on' => 'immutable_date', 'paid_on' => 'immutable_date', 'resolved_at' => 'immutable_datetime', 'amount' => 'decimal:18', 'manual_only' => 'boolean', 'urgent_notified_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsTo<Commitment, $this> */

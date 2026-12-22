@@ -28,12 +28,29 @@ class PaymentCalendarController extends Controller
         /** @var User $user */
         $user = $request->user();
         abort_unless(PaymentCalendar::canOpen($user), 403);
-        $current = CurrentEntity::get($request);
+        // An email's link opens its payment, whatever company is being viewed.
+        $open = $request->integer('payment') ?: null;
+        $current = $open === null ? CurrentEntity::get($request) : null;
 
         return Inertia::render('finance/payments', [
+            'open' => $open,
             ...$calendar->build($user, $current !== null && $user->can(Permission::FinanceView->value, $current) ? $current->id : null),
             // Someone who only looks after a commitment can't open the list.
             'canOpenCommitments' => $user->access()->canAnywhere(Permission::FinanceView),
+        ]);
+    }
+
+    /** Inbox → Payments: only what waits for this person's answer. */
+    public function waiting(Request $request, PaymentCalendar $calendar): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless(PaymentCalendar::canOpen($user), 403);
+        $page = $calendar->build($user);
+
+        return Inertia::render('finance/payments-waiting', [
+            'today' => $page['today'],
+            'payments' => array_values(array_filter($page['attention'], fn (array $r) => $r['id'] !== null && $r['canResolve'])),
         ]);
     }
 

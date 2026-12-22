@@ -22,6 +22,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property int|null $money_account_id the account it draws on
  * @property int|null $person_id who holds it
  * @property CarbonImmutable|null $archived_at
+ * @property CarbonImmutable|null $expiry_reminded_at
  */
 class PaymentCard extends Model
 {
@@ -31,7 +32,17 @@ class PaymentCard extends Model
 
     protected function casts(): array
     {
-        return ['expires_on' => 'immutable_date', 'archived_at' => 'immutable_datetime'];
+        return ['expires_on' => 'immutable_date', 'archived_at' => 'immutable_datetime', 'expiry_reminded_at' => 'immutable_datetime'];
+    }
+
+    protected static function booted(): void
+    {
+        // Replaced by a new one: warn again before that one expires.
+        static::updating(function (self $card) {
+            if ($card->isDirty('expires_on')) {
+                $card->expiry_reminded_at = null;
+            }
+        });
     }
 
     public function getActivitylogOptions(): LogOptions
