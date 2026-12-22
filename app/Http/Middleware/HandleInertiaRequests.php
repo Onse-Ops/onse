@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Commitments\PaymentCalendar;
 use App\Enums\JournalStatus;
 use App\Enums\Permission;
 use App\Models\BankImportRow;
@@ -71,6 +72,8 @@ class HandleInertiaRequests extends Middleware
                     'compliance.manage:global' => $user->access()->can(Permission::ComplianceManage),
                     // The people calendar: anyone with a person record, or who reads people.
                     'calendar' => PeopleCalendar::canOpen($user),
+                    // The payments calendar: finance, or whoever looks after a commitment.
+                    'payments' => PaymentCalendar::canOpen($user),
                 ] : [],
             ],
             // Header entity switcher: "All entities" (null) or one entity.

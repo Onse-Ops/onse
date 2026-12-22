@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class Commitments
 {
-    public function __construct(private readonly OperationSupport $support) {}
+    public function __construct(private readonly OperationSupport $support, private readonly ExpectedPayments $expected) {}
 
     /**
      * @param  array<string, mixed>  $data  validated input
@@ -41,6 +41,7 @@ final class Commitments
             $this->checkResponsibles($c, $responsibles);
 
             $wasActive = $c->is_active;
+            $stoodAt = $c->exists ? $c->next_date : null;
             $c->fill($this->attributes($user, $entity, $data, $c));
             $c->entity_id = $entity->id;
             $this->reschedule($c, $wasActive);
@@ -51,6 +52,7 @@ final class Commitments
             $c->updated_by = $user->id;
             $c->save();
             $this->syncResponsibles($user, $c, $responsibles);
+            $this->expected->plan($c->load('moneyAccount'), $stoodAt);
 
             return $c;
         });

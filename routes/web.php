@@ -24,6 +24,7 @@ use App\Http\Controllers\Finance\InvoiceController;
 use App\Http\Controllers\Finance\MoneyAccountController;
 use App\Http\Controllers\Finance\OperationController;
 use App\Http\Controllers\Finance\OverviewController;
+use App\Http\Controllers\Finance\PaymentCalendarController;
 use App\Http\Controllers\Finance\PaymentCardController;
 use App\Http\Controllers\Finance\PeriodController;
 use App\Http\Controllers\Finance\ReportController;
@@ -151,6 +152,10 @@ Route::middleware(['auth'])->group(function () {
         Route::post('bank-inbox/{row}/link', [BankImportController::class, 'link'])->name('bank-inbox.link');
         Route::post('bank-inbox/{row}/ignore', [BankImportController::class, 'ignore'])->name('bank-inbox.ignore');
         Route::post('bank-inbox/{row}/reopen', [BankImportController::class, 'reopen'])->name('bank-inbox.reopen');
+        Route::get('payments', [PaymentCalendarController::class, 'index'])->name('payments.index');
+        Route::put('payments/{payment}/paid', [PaymentCalendarController::class, 'paid'])->name('payments.paid');
+        Route::put('payments/{payment}/skip', [PaymentCalendarController::class, 'skip'])->name('payments.skip');
+        Route::put('payments/{payment}/reopen', [PaymentCalendarController::class, 'reopen'])->name('payments.reopen');
         Route::resource('commitments', CommitmentController::class)->except(['show']);
         // Commitments used to be recurring templates.
         Route::redirect('recurring', '/finance/commitments');

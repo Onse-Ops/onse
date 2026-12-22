@@ -34,6 +34,7 @@ import exchangeRates from '@/routes/finance/exchange-rates';
 import bills from '@/routes/finance/bills';
 import invoices from '@/routes/finance/invoices';
 import moneyAccounts from '@/routes/finance/money-accounts';
+import payments from '@/routes/finance/payments';
 import periods from '@/routes/finance/periods';
 import reversals from '@/routes/finance/reversals';
 import { forecast } from '@/routes/finance';
@@ -128,6 +129,10 @@ export function buildNavigation(
         ),
     ];
 
+    const paymentsPage: NavPage = {
+        title: t('Payments calendar'),
+        href: payments.index(),
+    };
     const money: NavSection[] = [
         ...section(
             'transactions',
@@ -138,13 +143,14 @@ export function buildNavigation(
                     title: t('All'),
                     href: transactions.index(),
                 },
-                !!can['finance.view'] && {
-                    title: t('Reversals'),
-                    href: reversals.index(),
-                },
+                !!can['finance.view'] && paymentsPage,
                 !!can['finance.view'] && {
                     title: t('Commitments'),
                     href: commitments.index(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Reversals'),
+                    href: reversals.index(),
                 },
             ),
         ),
@@ -410,6 +416,15 @@ export function buildNavigation(
             badge: timeOffCount || undefined,
         });
     }
+    // So do staff who look after a commitment without reading finances.
+    if (staff && !can['finance.view'] && can['payments']) {
+        money.unshift({
+            key: 'payments',
+            title: t('Payments calendar'),
+            icon: ArrowLeftRight,
+            pages: [paymentsPage],
+        });
+    }
     const home: NavSection[] = [
         {
             key: 'dashboard',
@@ -441,6 +456,7 @@ export function buildNavigation(
                       pages: [
                           { title: t('My portal'), href: portal() },
                           ...(can['calendar'] ? [calendarPage] : []),
+                          ...(can['payments'] ? [paymentsPage] : []),
                           { title: t('My activity'), href: activity.index() },
                       ],
                   },
