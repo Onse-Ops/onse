@@ -51,6 +51,9 @@ class Commitment extends Model
 
     protected $table = 'commitments';
 
+    /** The column's default, known before the row is read back. */
+    protected $attributes = ['is_active' => true];
+
     protected $fillable = [
         'entity_id', 'type', 'money_account_id', 'category_id', 'counterparty_id', 'amount', 'amount_min', 'amount_max', 'currency_code',
         'description', 'every_months', 'next_date', 'end_date', 'is_active', 'payment_method', 'payment_card_id', 'grace_days',

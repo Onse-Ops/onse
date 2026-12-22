@@ -108,6 +108,25 @@ describe('navigation', () => {
         ).toBe('Calendar');
     });
 
+    it('leads whoever looks after a commitment to the payments calendar', () => {
+        const titles = (can: Record<string, boolean>, key: string) =>
+            buildNavigation(t, can, 0)
+                .main.flatMap((g) => g.sections)
+                .find((s) => s.key === key)
+                ?.pages.map((p) => p.title);
+
+        expect(titles({ payments: true }, 'portal')).toContain(
+            'Payments calendar',
+        );
+        expect(
+            titles({ 'people.view': true, payments: true }, 'payments'),
+        ).toEqual(['Payments calendar']);
+        // With finance access it is a tab of Transactions.
+        expect(
+            titles({ 'finance.view': true, payments: true }, 'payments'),
+        ).toBeUndefined();
+    });
+
     it('gives employees their portal instead of an empty menu', () => {
         const nav = buildNavigation(t, {}, 0);
         expect(nav.main.flatMap((g) => g.sections).map((s) => s.key)).toEqual([

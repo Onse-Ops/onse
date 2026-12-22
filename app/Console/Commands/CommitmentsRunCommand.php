@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Commitments\ExpectedPayments;
 use App\Commitments\Schedule;
 use App\Enums\JournalType;
 use App\Ledger\LedgerException;
@@ -13,7 +14,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Daily: moves due commitments on to their next date, drafting a transaction
+ * Daily: lays out expected payments, then moves due commitments on to their next date, drafting a transaction
  * for those set to (PRD §5.4). Drafts are reviewed and posted by people; a
  * missed run catches up (max 12 drafts at once).
  */
@@ -24,11 +25,13 @@ class CommitmentsRunCommand extends Command
     /** @var list<string> the name it had when commitments were recurring templates */
     protected $aliases = ['recurring:run'];
 
-    protected $description = 'Move due commitments on and create their drafts';
+    protected $description = 'Lay out expected payments, move due commitments on and create their drafts';
 
-    public function handle(RecordCashflow $cashflow): int
+    public function handle(RecordCashflow $cashflow, ExpectedPayments $expected): int
     {
         $today = CarbonImmutable::today();
+        // First the expected payments, while each commitment still stands at its due date.
+        $expected->planAll();
 
         foreach (Commitment::query()->where('is_active', true)->whereDate('next_date', '<=', $today->toDateString())->pluck('id') as $id) {
             try {
