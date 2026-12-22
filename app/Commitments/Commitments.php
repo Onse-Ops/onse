@@ -53,6 +53,7 @@ final class Commitments
             $c->save();
             $this->syncResponsibles($user, $c, $responsibles);
             $this->expected->plan($c->load('moneyAccount'), $stoodAt);
+            PaymentMatcher::runAfterCommit([$c->money_account_id]);
 
             return $c;
         });

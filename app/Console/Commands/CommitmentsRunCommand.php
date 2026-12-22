@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Commitments\ExpectedPayments;
+use App\Commitments\PaymentMatcher;
 use App\Commitments\Schedule;
 use App\Enums\JournalType;
 use App\Ledger\LedgerException;
@@ -27,15 +28,20 @@ class CommitmentsRunCommand extends Command
 
     protected $description = 'Lay out expected payments, move due commitments on and create their drafts';
 
-    public function handle(RecordCashflow $cashflow, ExpectedPayments $expected): int
+    public function handle(RecordCashflow $cashflow, ExpectedPayments $expected, PaymentMatcher $matcher): int
     {
         $today = CarbonImmutable::today();
         // First the expected payments, while each commitment still stands at its due date.
         $expected->planAll();
+        try {
+            $matcher->run();
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         foreach (Commitment::query()->where('is_active', true)->whereDate('next_date', '<=', $today->toDateString())->pluck('id') as $id) {
             try {
-                DB::transaction(function () use ($id, $cashflow, $today) {
+                DB::transaction(function () use ($id, $cashflow, $expected, $today) {
                     /** @var Commitment|null $c */
                     $c = Commitment::query()->with('creator')->whereKey($id)->lockForUpdate()->first();
                     // Changed or deleted while the run was busy with others.
@@ -43,7 +49,7 @@ class CommitmentsRunCommand extends Command
                         return;
                     }
                     if ($c->creates_drafts) {
-                        $this->draft($c, $cashflow, $today);
+                        $this->draft($c, $cashflow, $expected, $today);
                     } else {
                         // Still "next" on its day; passed the day after.
                         Schedule::skipTo($c, $today);
@@ -65,7 +71,7 @@ class CommitmentsRunCommand extends Command
         return self::SUCCESS;
     }
 
-    private function draft(Commitment $c, RecordCashflow $cashflow, CarbonImmutable $today): void
+    private function draft(Commitment $c, RecordCashflow $cashflow, ExpectedPayments $expected, CarbonImmutable $today): void
     {
         $creator = $c->creator;
         if ($creator === null || ! $c->authorCanPost()) {
@@ -73,6 +79,11 @@ class CommitmentsRunCommand extends Command
         }
 
         for ($i = 0; $i < 12 && ! $c->next_date->greaterThan($today) && ! Schedule::isPastEnd($c); $i++) {
+            if (ExpectedPayments::bookedElsewhere($c, $c->next_date)) {
+                Schedule::advance($c);
+
+                continue;
+            }
             $entry = $cashflow->handle($c->type === 'income' ? JournalType::Income : JournalType::Expense, [
                 'entity_id' => $c->entity_id,
                 'date' => $c->next_date->toDateString(),
@@ -87,6 +98,7 @@ class CommitmentsRunCommand extends Command
                 $entry->forceFill(['last_edited_by' => $c->updated_by])->save();
             }
             $c->last_entry_id = $entry->id;
+            $expected->drafted($c, $c->next_date, $entry);
             Schedule::advance($c);
         }
     }

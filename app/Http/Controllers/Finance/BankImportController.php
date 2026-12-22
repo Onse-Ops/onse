@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Banking\BankInbox;
+use App\Commitments\InboxPayment;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Ledger\LedgerException;
@@ -46,6 +47,8 @@ class BankImportController extends Controller
             ->orderByDesc('date')->orderByDesc('id')
             ->paginate(50)->withQueryString();
 
+        $payments = InboxPayment::forLines('bank_import_row_id', $rows->pluck('id')->all());
+
         $accounts = MoneyAccount::query()->active()->with('entity:id,code')->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinancePost)->select('id'))->orderBy('name')->get();
         $last = BankImport::query()->whereIn('money_account_id', $accounts->pluck('id'))->latest('id')->get()->unique('money_account_id')->mapWithKeys(fn (BankImport $i) => [$i->money_account_id => $i->mapping]);
 
@@ -63,6 +66,7 @@ class BankImportController extends Controller
                 'reference' => $r->reference,
                 'counterparty' => $r->counterparty_name,
                 'status' => $r->status,
+                'payment' => $payments[$r->id] ?? null,
                 'entry' => $r->journalEntry ? ['id' => $r->journalEntry->id, 'number' => $r->journalEntry->number] : null,
                 'canBook' => $user->can(Permission::FinancePost->value, $r->moneyAccount->entity_id),
             ]),

@@ -12,6 +12,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
+import {
+    LinePaymentAction,
+    LinePaymentNote,
+    type LinePayment,
+} from '@/components/finance/line-payment';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -76,6 +81,8 @@ type Item = {
     entry: { id: number; number: string | null; status: string } | null;
     rule: string | null;
     canResolve: boolean;
+    /** The expected payment it pays. */
+    payment: LinePayment | null;
 };
 
 type Options = {
@@ -363,6 +370,11 @@ export default function WalletInbox({
                                                 })}
                                             </div>
                                         )}
+                                        {item.payment && (
+                                            <LinePaymentNote
+                                                payment={item.payment}
+                                            />
+                                        )}
                                     </TableCell>
                                     <TableCell className="text-right whitespace-nowrap tabular-nums">
                                         {item.feeOnly ? (
@@ -402,6 +414,50 @@ export default function WalletInbox({
                                         {item.status === 'pending' &&
                                             item.canResolve && (
                                                 <div className="flex items-center justify-end gap-2">
+                                                    {item.payment && (
+                                                        <LinePaymentAction
+                                                            payment={
+                                                                item.payment
+                                                            }
+                                                            book={{
+                                                                url: wallets.inbox.categorise.url(
+                                                                    item.id,
+                                                                ),
+                                                                data: {
+                                                                    action:
+                                                                        item.direction ===
+                                                                        'in'
+                                                                            ? 'income'
+                                                                            : 'expense',
+                                                                    category_id:
+                                                                        item
+                                                                            .payment
+                                                                            .categoryId,
+                                                                    counterparty_id:
+                                                                        item
+                                                                            .payment
+                                                                            .counterpartyId,
+                                                                    description:
+                                                                        item
+                                                                            .payment
+                                                                            .name,
+                                                                    post: true,
+                                                                },
+                                                            }}
+                                                            match={{
+                                                                url: wallets.inbox.categorise.url(
+                                                                    item.id,
+                                                                ),
+                                                                data: {
+                                                                    action: 'link',
+                                                                    journal_entry_id:
+                                                                        item
+                                                                            .payment
+                                                                            .entryId,
+                                                                },
+                                                            }}
+                                                        />
+                                                    )}
                                                     {item.dust && (
                                                         <Button
                                                             size="sm"

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Finance;
 
+use App\Commitments\PaymentMatcher;
 use App\Enums\JournalType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
@@ -130,12 +131,17 @@ class OperationController extends Controller
                 throw new LedgerException(__('A draft cannot be moved to another entity. Delete it and record a new one.'), 'entity_id');
             }
 
-            return match ($type) {
+            $entry = match ($type) {
                 JournalType::Expense, JournalType::Income => app(RecordCashflow::class)->handle($type, $data, $user, $post, $draft),
                 JournalType::Transfer => app(RecordTransfer::class)->handle($data, $user, $post, $draft),
                 JournalType::Manual => app(RecordManualJournal::class)->handle($data, $user, $post, $draft),
                 default => abort(404),
             };
+            if ($draft !== null && $entry->isPosted()) {
+                PaymentMatcher::entryPostedAfterCommit($entry);
+            }
+
+            return $entry;
         } catch (LedgerException $e) {
             throw $e->toValidation();
         }

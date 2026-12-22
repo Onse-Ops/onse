@@ -2,6 +2,7 @@
 
 namespace App\Crypto;
 
+use App\Commitments\PaymentMatcher;
 use App\Models\Wallet;
 use App\Models\WalletToken;
 use App\Models\WalletTransaction;
@@ -51,6 +52,7 @@ final class SyncWallet
         }
 
         $this->rules->handle($wallet);
+        PaymentMatcher::runAfterCommit(array_values($wallet->tokens()->pluck('money_account_id')->all()));
 
         return ['imported' => $imported, 'error' => null];
     }

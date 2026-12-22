@@ -3,6 +3,7 @@
 namespace App\Invoicing;
 
 use App\Banking\BankInbox;
+use App\Commitments\PaymentMatcher;
 use App\Enums\AccountType;
 use App\Enums\InvoiceKind;
 use App\Enums\InvoiceStatus;
@@ -210,6 +211,8 @@ final class Invoices
             activity('finance')->causedBy($user)->performedOn($invoice)->event('invoice_issued')
                 ->withProperties(['number' => $invoice->number, 'total' => Money::str(Money::of($invoice->total)), 'currency' => $invoice->currency_code])
                 ->log('invoice_issued');
+            // It may be how an expected payment arrives.
+            PaymentMatcher::invoiceChangedAfterCommit($invoice);
 
             return $invoice;
         });
@@ -311,6 +314,7 @@ final class Invoices
             activity('finance')->causedBy($user)->performedOn($invoice)->event('invoice_paid')
                 ->withProperties(['amount' => Money::str($amount), 'currency' => $invoice->currency_code, 'mirror_payment' => $mirrorPayment?->id])
                 ->log('invoice_paid');
+            PaymentMatcher::invoiceChangedAfterCommit($invoice);
 
             return $payment;
         });

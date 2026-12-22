@@ -9,7 +9,7 @@ use Carbon\CarbonImmutable;
 /**
  * What an expected payment means on a day. An open one whose date has
  * passed is only "overdue" when the account's data reaches past that date
- * and still nobody confirmed it (the lines themselves are not searched);
+ * and the matcher found nothing in it (PaymentMatcher);
  * before that nobody can tell, so it is "unconfirmed".
  * Once the grace days are up a payment of ours is "at risk" either way:
  * waiting for the next statement would be too late.

@@ -2,6 +2,7 @@
 
 namespace App\Banking;
 
+use App\Commitments\PaymentMatcher;
 use App\Enums\JournalType;
 use App\Ledger\Ledger;
 use App\Ledger\LedgerException;
@@ -100,6 +101,7 @@ final class BankInbox
 
             $import->update(['rows_count' => count($lines), 'duplicates_count' => $duplicates]);
             activity('finance')->causedBy($user)->performedOn($import)->withProperties(['rows' => count($lines), 'duplicates' => $duplicates])->event('bank_imported')->log('bank_imported');
+            PaymentMatcher::runAfterCommit([$account->id]);
 
             return $import;
         });
@@ -262,5 +264,9 @@ final class BankInbox
             'resolved_by' => $user->id,
             'resolved_at' => now(),
         ])->save();
+        if ($status === 'booked') {
+            // The entry names the counterparty: a payment may be recognised now.
+            PaymentMatcher::runAfterCommit([$row->money_account_id]);
+        }
     }
 }
