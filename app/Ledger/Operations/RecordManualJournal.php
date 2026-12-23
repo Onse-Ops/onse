@@ -34,11 +34,33 @@ final class RecordManualJournal
         $date = CarbonImmutable::parse($input['date'])->startOfDay();
         $description = (string) $input['description'];
 
+        $lines = $this->lines($entity, $date, $description, array_values($input['lines'] ?? []));
+
+        $meta = ['lines' => array_values($input['lines'])];
+
+        return DB::transaction(function () use ($entity, $date, $description, $lines, $user, $meta, $post, $draft) {
+            $entry = $draft
+                ? $this->ledger->updateDraft($draft, $date, $description, $lines, $user, $meta)
+                : $this->ledger->createDraft($entity, $date, $description, JournalType::Manual, $lines, $user, $meta);
+
+            return $post ? app(Approvals::class)->postOrHold($this->ledger, $entry, $user) : $entry;
+        });
+    }
+
+    /**
+     * Rows as ledger lines, balanced to the last minor unit. Errors name the
+     * row by its key in $rows ("lines.3.amount").
+     *
+     * @param  array<int, array<string, mixed>>  $rows  {account_id, side, amount, currency?, rate?, counterparty_id?, description?}
+     * @return list<LineInput>
+     */
+    public function lines(Entity $entity, CarbonImmutable $date, string $description, array $rows): array
+    {
         $lines = [];
         $balance = BigDecimal::zero();
         $converted = 0;
 
-        foreach (array_values($input['lines'] ?? []) as $i => $row) {
+        foreach ($rows as $i => $row) {
             $field = "lines.$i";
             $account = GlAccount::query()->where('entity_id', $entity->id)->whereKey((int) ($row['account_id'] ?? 0))->first();
             if ($account === null) {
@@ -83,14 +105,6 @@ final class RecordManualJournal
             }
         }
 
-        $meta = ['lines' => array_values($input['lines'])];
-
-        return DB::transaction(function () use ($entity, $date, $description, $lines, $user, $meta, $post, $draft) {
-            $entry = $draft
-                ? $this->ledger->updateDraft($draft, $date, $description, $lines, $user, $meta)
-                : $this->ledger->createDraft($entity, $date, $description, JournalType::Manual, $lines, $user, $meta);
-
-            return $post ? app(Approvals::class)->postOrHold($this->ledger, $entry, $user) : $entry;
-        });
+        return $lines;
     }
 }

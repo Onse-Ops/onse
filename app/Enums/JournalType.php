@@ -16,6 +16,8 @@ enum JournalType: string
     case Invoice = 'invoice';
     case Bill = 'bill';
     case InvoicePayment = 'invoice_payment';
+    /** Recorded with a posting rule (App\Ledger\Rules). */
+    case Rule = 'rule';
 
     public function label(): string
     {
@@ -32,6 +34,7 @@ enum JournalType: string
             self::Invoice => __('Sales invoice'),
             self::Bill => __('Purchase bill'),
             self::InvoicePayment => __('Invoice payment'),
+            self::Rule => __('By posting rule'),
         };
     }
 

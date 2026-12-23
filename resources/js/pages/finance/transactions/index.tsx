@@ -20,6 +20,8 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -34,6 +36,7 @@ import {
 } from '@/components/ui/table';
 import { useTrans } from '@/hooks/use-trans';
 import { formatDate } from '@/lib/intl';
+import postingRules from '@/routes/finance/rules';
 import transactions from '@/routes/finance/transactions';
 import type { Paginated } from '@/types';
 import { Combobox } from '@/components/ui/combobox';
@@ -71,6 +74,8 @@ type Props = {
     filters: Filters;
     entities: { id: number; code: string; name: string }[];
     types: { value: string; label: string }[];
+    /** Posting rules the viewer can record by. */
+    rules: { id: number; name: string; entity: string }[];
     canPost: boolean;
     canManual: boolean;
 };
@@ -80,6 +85,7 @@ export default function TransactionsIndex({
     filters,
     entities,
     types,
+    rules,
     canPost,
     canManual,
 }: Props) {
@@ -162,6 +168,31 @@ export default function TransactionsIndex({
                                                 {t('Manual journal')}
                                             </Link>
                                         </DropdownMenuItem>
+                                    )}
+                                    {rules.length > 0 && (
+                                        <>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuLabel>
+                                                {t('By posting rule')}
+                                            </DropdownMenuLabel>
+                                            {rules.map((r) => (
+                                                <DropdownMenuItem
+                                                    key={r.id}
+                                                    asChild
+                                                >
+                                                    <Link
+                                                        href={postingRules.entries.create(
+                                                            r.id,
+                                                        )}
+                                                    >
+                                                        {r.name}
+                                                        <span className="ms-auto ps-3 text-xs text-muted-foreground">
+                                                            {r.entity}
+                                                        </span>
+                                                    </Link>
+                                                </DropdownMenuItem>
+                                            ))}
+                                        </>
                                     )}
                                 </DropdownMenuContent>
                             </DropdownMenu>

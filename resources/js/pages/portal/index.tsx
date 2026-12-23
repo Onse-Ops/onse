@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { action } from '@/lib/action';
-import { formatMonth } from '@/lib/intl';
+import { formatDate, formatMonth } from '@/lib/intl';
+import { Badge } from '@/components/ui/badge';
 import {
     CircleCheck,
     Download,
@@ -51,6 +52,7 @@ import { portal } from '@/routes';
 import { calendar } from '@/routes/people';
 import equity from '@/routes/equity';
 import payroll from '@/routes/payroll';
+import postingRules from '@/routes/finance/rules';
 import portalRoutes from '@/routes/portal';
 
 type Props = {
@@ -73,6 +75,7 @@ type Props = {
     toSign: { id: number; title: string; entity: string; role: string }[];
     profile: ProfileSummary | null;
     activity: ActivityRow[];
+    recordings: Recordings;
     grants?: {
         id: number;
         entity: string;
@@ -98,6 +101,21 @@ type Props = {
     }[];
 };
 
+type Recordings = {
+    rules: {
+        id: number;
+        name: string;
+        description: string | null;
+        entity: string;
+    }[];
+    sent: {
+        id: number;
+        date: string;
+        description: string;
+        status: 'waiting' | 'posted' | 'reversed';
+    }[];
+};
+
 export default function Portal({
     person,
     engagements = [],
@@ -114,6 +132,7 @@ export default function Portal({
     timeOffTypes = [],
     comingUp,
     toDecide,
+    recordings,
 }: Props) {
     const { t } = useTrans();
 
@@ -129,6 +148,11 @@ export default function Portal({
                     }
                     description={t('Your work, documents and payout details.')}
                 />
+
+                {(recordings.rules.length > 0 ||
+                    recordings.sent.length > 0) && (
+                    <RecordingsCard data={recordings} />
+                )}
 
                 {!person ? (
                     <Alert>
@@ -255,6 +279,73 @@ type ComingUpItem =
       };
 
 /** The next two weeks: who's away, birthdays, holidays, company events. */
+/** Posting rules shared with this person, and what they sent to finance. */
+function RecordingsCard({ data }: { data: Recordings }) {
+    const { t, locale } = useTrans();
+    const status = {
+        waiting: t('Waiting for finance'),
+        posted: t('In the books'),
+        reversed: t('Cancelled'),
+    };
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>{t('Record for finance')}</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-4 text-sm">
+                {data.rules.length > 0 && (
+                    <ul className="divide-y">
+                        {data.rules.map((r) => (
+                            <li
+                                key={r.id}
+                                className="flex items-center justify-between gap-3 py-2"
+                            >
+                                <div>
+                                    <div className="font-medium">{r.name}</div>
+                                    <div className="text-xs text-muted-foreground">
+                                        {[r.entity, r.description]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                    </div>
+                                </div>
+                                <Button size="sm" variant="outline" asChild>
+                                    <Link
+                                        href={postingRules.entries.create(r.id)}
+                                    >
+                                        {t('Record')}
+                                    </Link>
+                                </Button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {data.sent.length > 0 && (
+                    <div>
+                        <p className="font-medium">{t('Sent by you')}</p>
+                        <ul className="divide-y">
+                            {data.sent.map((e) => (
+                                <li
+                                    key={e.id}
+                                    className="flex items-center justify-between gap-3 py-2"
+                                >
+                                    <span>
+                                        {formatDate(e.date, locale)} ·{' '}
+                                        {e.description}
+                                    </span>
+                                    <Badge variant="outline">
+                                        {status[e.status]}
+                                    </Badge>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+            </CardContent>
+        </Card>
+    );
+}
+
 function ComingUpCard({ items }: { items: ComingUpItem[] }) {
     const { t, locale } = useTrans();
     const sorted = [...items].sort((a, b) => a.start.localeCompare(b.start));

@@ -53,6 +53,7 @@ type Props = {
     entities: { id: number; code: string; name: string }[];
     accounts: Account[];
     types: { value: string; label: string }[];
+    currencies: string[];
     canManage: boolean;
 };
 
@@ -61,6 +62,7 @@ export default function ChartOfAccounts({
     entities,
     accounts,
     types,
+    currencies,
     canManage,
 }: Props) {
     const { t } = useTrans();
@@ -96,6 +98,7 @@ export default function ChartOfAccounts({
                                     entity={entity}
                                     accounts={accounts}
                                     types={types}
+                                    currencies={currencies}
                                 />
                             )}
                         </>
@@ -193,7 +196,8 @@ function AddAccountDialog({
     entity,
     accounts,
     types,
-}: Pick<Props, 'entity' | 'accounts' | 'types'>) {
+    currencies,
+}: Pick<Props, 'entity' | 'accounts' | 'types' | 'currencies'>) {
     const { t } = useTrans();
     const [open, setOpen] = useState(false);
     const form = useForm({
@@ -203,6 +207,7 @@ function AddAccountDialog({
         type: 'expense',
         parent_id: '',
         is_postable: true,
+        currency_code: '',
         is_intercompany: false,
         description: '',
     });
@@ -214,6 +219,7 @@ function AddAccountDialog({
             ...d,
             entity_id: entity.id,
             parent_id: d.parent_id ? Number(d.parent_id) : null,
+            currency_code: d.is_postable ? d.currency_code || null : null,
         }));
         form.post(chart.store.url(), {
             preserveScroll: true,
@@ -299,6 +305,35 @@ function AddAccountDialog({
                             </NativeSelect>
                             <InputError message={form.errors.parent_id} />
                         </div>
+                        {form.data.is_postable && (
+                            <div className="grid gap-2 sm:col-span-2">
+                                <Label htmlFor="acc-currency">
+                                    {t('Kept in one currency (optional)')}
+                                </Label>
+                                <NativeSelect
+                                    id="acc-currency"
+                                    value={form.data.currency_code}
+                                    onChange={(e) =>
+                                        form.setData(
+                                            'currency_code',
+                                            e.target.value,
+                                        )
+                                    }
+                                >
+                                    <option value="">
+                                        {t('Any currency')}
+                                    </option>
+                                    {currencies.map((c) => (
+                                        <option key={c} value={c}>
+                                            {c}
+                                        </option>
+                                    ))}
+                                </NativeSelect>
+                                <InputError
+                                    message={form.errors.currency_code}
+                                />
+                            </div>
+                        )}
                         <label className="flex items-center gap-2 text-sm">
                             <Checkbox
                                 checked={!form.data.is_postable}

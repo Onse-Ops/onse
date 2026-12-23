@@ -29,6 +29,7 @@ final class DeleteEntity
      * @var list<array{string, string}>
      */
     public const REMOVED = [
+        ['posting_rules', 'entity_id'],    // versions and shares cascade
         ['wallet_rules', 'entity_id'],
         ['payment_cards', 'entity_id'],
         ['wallets', 'entity_id'],          // tokens and synced transfers cascade

@@ -41,6 +41,7 @@ use App\Models\PayrollRun;
 use App\Models\Person;
 use App\Models\PersonDocument;
 use App\Models\PnlLine;
+use App\Models\PostingRule;
 use App\Models\RecurringTemplate;
 use App\Models\Role;
 use App\Models\SsoGroupMapping;
@@ -72,7 +73,7 @@ final class AuditScope
         BankImportRow::class => 'finance', Counterparty::class => 'finance', Currency::class => 'finance',
         ExchangeRate::class => 'finance', GlAccount::class => 'finance', JournalEntry::class => 'finance',
         Invoice::class => 'finance', TaxRate::class => 'finance',
-        MoneyAccount::class => 'finance', Commitment::class => 'finance', RecurringTemplate::class => 'finance', PaymentCard::class => 'finance', Wallet::class => 'finance',
+        MoneyAccount::class => 'finance', Commitment::class => 'finance', PostingRule::class => 'finance', RecurringTemplate::class => 'finance', PaymentCard::class => 'finance', Wallet::class => 'finance',
         WalletRule::class => 'finance', WalletTransaction::class => 'finance',
         PayrollRun::class => 'payroll', PayrollLine::class => 'payroll', PayrollPayment::class => 'payroll', PayrollRefund::class => 'payroll',
         Person::class => 'people', PersonDocument::class => 'people', Engagement::class => 'people', Compensation::class => 'people',
@@ -124,7 +125,7 @@ final class AuditScope
 
         return match ($s::class) {
             Entity::class => [(int) $s->getKey(), [], []],
-            AccountingPeriod::class, EquityPlan::class, GlAccount::class, Commitment::class, RecurringTemplate::class,
+            AccountingPeriod::class, EquityPlan::class, GlAccount::class, Commitment::class, PostingRule::class, RecurringTemplate::class,
             Wallet::class, WalletRule::class, JournalEntry::class, Invoice::class, TaxRate::class => [$a('entity_id'), [], []],
             MoneyAccount::class, PaymentCard::class => [$a('entity_id'), [], [$a('person_id')]],
             Engagement::class, EntityOfficer::class, Agreement::class, TimeOffRequest::class, ComplianceRequest::class => [$a('entity_id'), [$a('person_id')], []],

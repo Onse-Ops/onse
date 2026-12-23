@@ -40,6 +40,7 @@ import reversals from '@/routes/finance/reversals';
 import { forecast } from '@/routes/finance';
 import commitments from '@/routes/finance/commitments';
 import cards from '@/routes/finance/cards';
+import postingRules from '@/routes/finance/rules';
 import reports from '@/routes/finance/reports';
 import financeSettings from '@/routes/finance/settings';
 import transactions from '@/routes/finance/transactions';
@@ -155,6 +156,10 @@ export function buildNavigation(
                 !!can['finance.view'] && {
                     title: t('Commitments'),
                     href: commitments.index(),
+                },
+                !!can['finance.view'] && {
+                    title: t('Posting rules'),
+                    href: postingRules.index(),
                 },
                 !!can['finance.view'] && {
                     title: t('Reversals'),

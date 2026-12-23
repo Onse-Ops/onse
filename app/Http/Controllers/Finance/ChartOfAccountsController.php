@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Finance;
 use App\Enums\AccountType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Models\Currency;
 use App\Models\GlAccount;
 use App\Models\User;
 use App\Support\FinanceContext;
@@ -50,6 +51,7 @@ class ChartOfAccountsController extends Controller
                 'hasPostings' => $a->lines_count > 0,
             ])->values(),
             'types' => AccountType::options(),
+            'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->pluck('code'),
             'canManage' => $user->can(Permission::FinanceJournalManual->value, $entity),
         ]);
     }
@@ -63,10 +65,15 @@ class ChartOfAccountsController extends Controller
             'type' => ['required', Rule::enum(AccountType::class)],
             'parent_id' => ['nullable', 'integer', Rule::exists('gl_accounts', 'id')->where('entity_id', $request->integer('entity_id'))->where('is_postable', false)],
             'is_postable' => ['required', 'boolean'],
+            // Kept in one currency, e.g. client funds in EUR and in USD.
+            'currency_code' => ['nullable', 'string', Rule::exists('currencies', 'code')],
             'is_intercompany' => ['sometimes', 'boolean'],
         ]);
         Gate::authorize(Permission::FinanceJournalManual->value, (int) $data['entity_id']);
 
+        if (! $data['is_postable']) {
+            $data['currency_code'] = null;
+        }
         GlAccount::query()->create($data);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Account added.')]);

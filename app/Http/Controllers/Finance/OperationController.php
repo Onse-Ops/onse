@@ -55,8 +55,12 @@ class OperationController extends Controller
         return to_route('finance.transactions.show', $entry);
     }
 
-    public function edit(Request $request, JournalEntry $entry): Response
+    public function edit(Request $request, JournalEntry $entry): Response|RedirectResponse
     {
+        // It has the form of its posting rule.
+        if ($entry->type === JournalType::Rule) {
+            return to_route('finance.rules.entries.edit', ['entry' => $entry->id, ...($request->query('back') === 'drafts' ? ['back' => 'drafts'] : [])]);
+        }
         $this->authorizeDraft($request->user(), $entry);
 
         return Inertia::render('finance/transactions/form', [
