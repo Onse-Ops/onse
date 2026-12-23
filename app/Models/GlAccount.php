@@ -116,6 +116,8 @@ class GlAccount extends Model
             ->where('is_active', true)
             ->whereNull('counterpart_entity_id')
             ->whereDoesntHave('moneyAccount')
+            // Kept in one currency (client funds): booked by rules and manual journals.
+            ->whereNull('currency_code')
             // `NOT IN` alone would also drop NULL keys (SQL three-valued logic).
             ->where(fn (Builder $q) => $q->whereNull('system_key')
                 ->orWhereNotIn('system_key', self::ENGINE_ONLY_KEYS));

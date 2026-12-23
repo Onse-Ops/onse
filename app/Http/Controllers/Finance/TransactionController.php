@@ -8,14 +8,21 @@ use App\Enums\JournalType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Ledger\Approvals;
+use App\Ledger\EntryAttachments;
 use App\Ledger\EntryChanges;
 use App\Ledger\LedgerException;
 use App\Ledger\Money;
+use App\Ledger\Rules\PostingRules;
+use App\Ledger\Rules\RuleStarters;
 use App\Models\Attachment;
+use App\Models\Counterparty;
 use App\Models\Entity;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryDescriptionChange;
 use App\Models\JournalLine;
+use App\Models\MoneyAccount;
+use App\Models\PostingRule;
+use App\Models\PostingRuleVersion;
 use App\Models\User;
 use App\Models\WalletToken;
 use App\Models\WalletTransaction;
@@ -118,6 +125,9 @@ class TransactionController extends Controller
             'filters' => $filters,
             'entities' => Entity::query()->accessibleBy($user, Permission::FinanceView)->orderBy('code')->get(['id', 'code', 'name']),
             'types' => JournalType::options(),
+            'rules' => PostingRules::usableBy($user)->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinancePost)->select('id'))
+                ->when($filters['entity'], fn ($q, $id) => $q->where('entity_id', $id))->with('entity:id,code')->get()
+                ->map(fn (PostingRule $r) => ['id' => $r->id, 'name' => $r->name, 'entity' => $r->entity->code])->values(),
             'canPost' => $user->access()->canAnywhere(Permission::FinancePost),
             'canManual' => $user->access()->canAnywhere(Permission::FinanceJournalManual),
         ]);
@@ -142,6 +152,7 @@ class TransactionController extends Controller
 
         return Inertia::render('finance/transactions/show', [
             'needsApproval' => $needsApproval,
+            'rule' => $this->rule($entry),
             'onchain' => $user->can(Permission::WalletsView->value, $entry->entity_id) ? $this->onchain($entry) : null,
             'entry' => [
                 'id' => $entry->id,
@@ -190,6 +201,7 @@ class TransactionController extends Controller
                 ])->values(),
             ],
             'can' => [
+                'makeRule' => $user->can(Permission::FinanceJournalManual->value, $entry->entity_id) && RuleStarters::canStartFrom($entry),
                 'edit' => ! $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! in_array($entry->meta['source'] ?? null, ['wallet', 'bank_import', 'invoice'], true),
                 'post' => ! $entry->isPosted() && $canPost && (! $needsApproval || $approvals->canApprove($held, $user)),
                 'delete' => ! $entry->isPosted() && $canPost && ! in_array($entry->meta['source'] ?? null, ['bank_import', 'invoice'], true),
@@ -201,6 +213,34 @@ class TransactionController extends Controller
                     && ! in_array($entry->meta['source'] ?? null, ['payroll', 'invoice'], true),
             ],
         ]);
+    }
+
+    /**
+     * The posting rule it was recorded by, with the values given then.
+     *
+     * @return array{id: int, name: string, version: int, values: list<array{label: string, value: string}>}|null
+     */
+    private function rule(JournalEntry $entry): ?array
+    {
+        $version = isset($entry->meta['rule_version_id']) ? PostingRuleVersion::query()->with('rule')->find((int) $entry->meta['rule_version_id']) : null;
+        if ($version === null) {
+            return null;
+        }
+        $given = (array) ($entry->meta['values'] ?? []);
+        $values = [];
+        foreach ($version->definition['fields'] as $f) {
+            $raw = (string) ($given[$f['key']] ?? '');
+            if ($raw === '') {
+                continue;
+            }
+            $values[] = ['label' => (string) $f['label'], 'value' => match ($f['kind']) {
+                'account' => MoneyAccount::query()->whereKey((int) $raw)->value('name') ?? $raw,
+                'counterparty' => Counterparty::query()->whereKey((int) $raw)->value('name') ?? $raw,
+                default => $raw,
+            }];
+        }
+
+        return ['id' => $version->rule->id, 'name' => $version->rule->name, 'version' => $version->version, 'values' => $values];
     }
 
     /**
@@ -293,27 +333,8 @@ class TransactionController extends Controller
     {
         Gate::authorize(Permission::FinancePost->value, $entry->entity_id);
 
-        $request->validate([
-            'files' => ['required', 'array', 'max:10'],
-            'files.*' => ['file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,heic,xlsx,xls,csv,docx,doc,txt'],
-        ]);
-
-        $disk = (string) config('filesystems.documents');
-
-        foreach ($request->file('files') as $file) {
-            $entry->attachments()->create([
-                'disk' => $disk,
-                'path' => $file->store('journal/'.$entry->entity_id.'/'.$entry->id, ['disk' => $disk]),
-                'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
-                'mime_type' => (string) $file->getMimeType(),
-                'size' => (int) $file->getSize(),
-                'uploaded_by' => $request->user()->id,
-            ]);
-        }
-
-        activity('finance')->performedOn($entry)->event('attachment_added')
-            ->withProperties(['files' => collect($request->file('files'))->map->getClientOriginalName()->all()])
-            ->log('attachment_added');
+        $request->validate(['files' => ['required', 'array', 'max:10'], 'files.*' => EntryAttachments::RULES]);
+        EntryAttachments::add($entry, array_values($request->file('files')), $request->user());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Files attached.')]);
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\JournalType;
 use App\Models\Agreement;
 use App\Models\BudgetVersion;
 use App\Models\Entity;
@@ -10,6 +11,7 @@ use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
 use App\Models\PayrollRun;
 use App\Models\Person;
+use App\Models\PostingRule;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -36,6 +38,24 @@ class PageSmokeTest extends TestCase
         parent::setUp();
         config(['onse.seed_demo_data' => true, 'onse.admin.email' => 'owner@example.com']);
         $this->seed(DatabaseSeeder::class);
+        $this->ruleWithDraft();
+    }
+
+    /** The demo data has no posting rule: add one, with a draft recorded by it. */
+    private function ruleWithDraft(): void
+    {
+        $owner = User::query()->owners()->firstOrFail();
+        $entity = Entity::query()->firstOrFail();
+        $account = fn (string $code): string => (string) $entity->glAccounts()->where('code', $code)->value('id');
+        $line = fn (string $side, string $code): array => ['side' => $side, 'account' => $account($code), 'amount' => 'amount', 'currency' => '', 'rate' => '', 'counterparty' => '', 'description' => ''];
+        $this->actingAs($owner)->post(route('finance.rules.store'), ['entity_id' => $entity->id, 'name' => 'Smoke', 'definition' => [
+            'description' => '',
+            'fields' => [['key' => 'amount', 'label' => 'Amount', 'kind' => 'amount', 'required' => true, 'currency' => '', 'help' => '']],
+            'lines' => [$line('debit', '6800'), $line('credit', '2100')],
+        ]])->assertSessionHasNoErrors();
+        $rule = PostingRule::query()->sole();
+        $this->post(route('finance.rules.entries.store', $rule), ['version_id' => $rule->current()->id, 'date' => now()->toDateString(), 'values' => ['amount' => '10'], 'post' => false])
+            ->assertSessionHasNoErrors();
     }
 
     /** @return array<string, int> */
@@ -48,7 +68,8 @@ class PageSmokeTest extends TestCase
             'version' => BudgetVersion::query()->value('id'),
             'grant' => EquityGrant::query()->value('id'),
             'agreement' => Agreement::query()->value('id'),
-            'entry' => JournalEntry::query()->where('status', 'draft')->value('id'),
+            'entry' => JournalEntry::query()->where('status', 'draft')->whereNot('type', JournalType::Rule)->value('id'),
+            'rule' => PostingRule::query()->value('id'),
             'moneyAccount' => MoneyAccount::query()->value('id'),
             'money_account' => MoneyAccount::query()->value('id'),
         ]);
@@ -72,7 +93,8 @@ class PageSmokeTest extends TestCase
             if (array_diff($params, array_keys($bindings)) !== []) {
                 continue; // nothing to bind in demo data
             }
-            $pages[] = [$name, route($name, array_intersect_key($bindings, array_flip($params)))];
+            $own = $name === 'finance.rules.entries.edit' ? ['entry' => JournalEntry::query()->where('type', JournalType::Rule)->value('id')] : [];
+            $pages[] = [$name, route($name, array_intersect_key([...$bindings, ...$own], array_flip($params)))];
         }
 
         return $pages;

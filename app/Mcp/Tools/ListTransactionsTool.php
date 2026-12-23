@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Enums\JournalType;
 use App\Enums\Permission;
 use App\Models\Entity;
 use App\Models\JournalEntry;
@@ -64,7 +65,7 @@ class ListTransactionsTool extends OnseTool
             'entity' => $schema->string()->description('Entity id or code.'),
             'from' => $schema->string()->description('YYYY-MM-DD'),
             'to' => $schema->string()->description('YYYY-MM-DD'),
-            'type' => $schema->string()->enum(['expense', 'income', 'transfer', 'intercompany', 'manual', 'opening_balance', 'reversal', 'payroll_accrual', 'payroll_payment', 'invoice', 'bill', 'invoice_payment']),
+            'type' => $schema->string()->enum(array_column(JournalType::cases(), 'value')),
             'status' => $schema->string()->enum(['draft', 'posted']),
             'limit' => $schema->integer()->description('1–100, default 25'),
             'include_reversed' => $schema->boolean()->description('Also list reversed entries and their reversals (default false: they cancel out).'),

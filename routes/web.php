@@ -27,8 +27,10 @@ use App\Http\Controllers\Finance\OverviewController;
 use App\Http\Controllers\Finance\PaymentCalendarController;
 use App\Http\Controllers\Finance\PaymentCardController;
 use App\Http\Controllers\Finance\PeriodController;
+use App\Http\Controllers\Finance\PostingRuleController;
 use App\Http\Controllers\Finance\ReportController;
 use App\Http\Controllers\Finance\ReversalController;
+use App\Http\Controllers\Finance\RuleEntryController;
 use App\Http\Controllers\Finance\TransactionController;
 use App\Http\Controllers\Finance\Wallets\WalletController;
 use App\Http\Controllers\Finance\Wallets\WalletInboxController;
@@ -161,6 +163,14 @@ Route::middleware(['auth'])->group(function () {
         Route::resource('commitments', CommitmentController::class)->except(['show']);
         // Commitments used to be recurring templates.
         Route::redirect('recurring', '/finance/commitments');
+        // Posting rules: the rules themselves, then recording by one.
+        Route::post('rules/preview', [PostingRuleController::class, 'preview'])->name('rules.preview');
+        Route::resource('rules', PostingRuleController::class)->except(['show'])->parameters(['rules' => 'rule']);
+        Route::get('rules/{rule}/record', [RuleEntryController::class, 'create'])->name('rules.entries.create');
+        Route::post('rules/{rule}/record', [RuleEntryController::class, 'store'])->middleware('throttle:60,1')->name('rules.entries.store');
+        Route::post('rules/{rule}/preview', [RuleEntryController::class, 'preview'])->name('rules.entries.preview');
+        Route::get('transactions/{entry}/rule', [RuleEntryController::class, 'edit'])->name('rules.entries.edit');
+        Route::put('transactions/{entry}/rule', [RuleEntryController::class, 'update'])->name('rules.entries.update');
         Route::get('cards', [PaymentCardController::class, 'index'])->name('cards.index');
         Route::post('cards', [PaymentCardController::class, 'store'])->name('cards.store');
         Route::put('cards/{card}', [PaymentCardController::class, 'update'])->name('cards.update');

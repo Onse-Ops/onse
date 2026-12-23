@@ -7,6 +7,7 @@ use App\Compliance\ComplianceRequests;
 use App\Enums\PayrollStatus;
 use App\Equity\Vesting;
 use App\Http\Controllers\People\PersonDocumentController;
+use App\Ledger\Rules\RuleSubmissions;
 use App\Models\AgreementSigner;
 use App\Models\EquityGrant;
 use App\Models\PayrollLine;
@@ -49,6 +50,7 @@ class PortalController extends Controller
                 'phone' => $person->phone,
             ] : null,
             ...($person ? app(PersonEngagementData::class)->forShow($user, $person) : []),
+            'recordings' => app(RuleSubmissions::class)->for($user),
             'payslips' => $person ? $this->payslips($person) : [],
             'grants' => $person ? EquityGrant::query()->with(['plan.entity:id,code', 'events'])->where('person_id', $person->id)->get()
                 ->map(fn (EquityGrant $g) => [

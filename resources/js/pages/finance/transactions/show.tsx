@@ -11,6 +11,7 @@ import {
     RotateCcw,
     Send,
     Trash2,
+    Workflow,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
@@ -44,6 +45,7 @@ import { useTrans } from '@/hooks/use-trans';
 import { formatDateTime } from '@/lib/format';
 import { formatDate, todayLocal } from '@/lib/intl';
 import { formatAmount, isZero } from '@/lib/money';
+import postingRules from '@/routes/finance/rules';
 import transactions from '@/routes/finance/transactions';
 
 type Line = {
@@ -112,7 +114,15 @@ type Props = {
     entry: Entry;
     onchain?: Onchain | null;
     needsApproval?: boolean;
+    /** The posting rule it was recorded by, and what was entered. */
+    rule?: {
+        id: number;
+        name: string;
+        version: number;
+        values: { label: string; value: string }[];
+    } | null;
     can: {
+        makeRule: boolean;
         edit: boolean;
         post: boolean;
         delete: boolean;
@@ -127,6 +137,7 @@ export default function TransactionShow({
     onchain = null,
     can,
     needsApproval = false,
+    rule = null,
 }: Props) {
     const { t, locale } = useTrans();
     const errors = usePage().props.errors as Record<string, string>;
@@ -175,6 +186,18 @@ export default function TransactionShow({
                                 >
                                     <Send />
                                     {t('Post')}
+                                </Button>
+                            )}
+                            {can.makeRule && (
+                                <Button variant="outline" asChild>
+                                    <Link
+                                        href={postingRules.create({
+                                            query: { entry: entry.id },
+                                        })}
+                                    >
+                                        <Workflow />
+                                        {t('Make a rule')}
+                                    </Link>
                                 </Button>
                             )}
                             {can.describe && (
@@ -364,6 +387,31 @@ export default function TransactionShow({
                         </Table>
                     </CardContent>
                 </Card>
+
+                {rule && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>
+                                {t('Recorded by “:rule”, version :n', {
+                                    rule: rule.name,
+                                    n: rule.version,
+                                })}
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+                                {rule.values.map((v, i) => (
+                                    <div key={i}>
+                                        <dt className="text-muted-foreground">
+                                            {v.label}
+                                        </dt>
+                                        <dd>{v.value}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </CardContent>
+                    </Card>
+                )}
 
                 {onchain &&
                     (onchain.transfers.length > 0 ||
