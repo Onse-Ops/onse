@@ -35,36 +35,39 @@ class WalletRenameTest extends CryptoTestCase
         ], $this->names());
     }
 
-    public function test_renaming_a_crypto_money_account_renames_its_gl_account(): void
+    public function test_a_wallet_account_is_named_on_the_wallet_only(): void
     {
         $wallet = $this->wallet($this->entity(), label: 'Rain Collateral Contract');
         $money = $this->asset($wallet, 'USDT')->moneyAccount;
+        $finance = $this->userWithRole(SystemRole::Finance);
+        $this->actingAs($finance);
 
-        $this->actingAs($this->userWithRole(SystemRole::Finance))
-            ->put(route('finance.money-accounts.update', $money), ['name' => 'Rain Wallet · USDT (Ethereum)'])
+        // The form shows where the name comes from (finance also manages wallets, so it gets the link).
+        $this->get(route('finance.money-accounts.edit', $money))->assertInertia(fn ($p) => $p
+            ->where('account.wallet', ['id' => $wallet->id, 'label' => 'Rain Collateral Contract', 'editable' => true]));
+
+        // A posted name is ignored; the rest still saves.
+        $this->put(route('finance.money-accounts.update', $money), ['name' => 'Something else', 'notes' => 'collateral'])
             ->assertSessionHasNoErrors();
-
-        $this->assertSame([
-            ['Rain Collateral Contract · ETH (Ethereum)', 'Rain Collateral Contract · ETH (Ethereum)'],
-            ['Rain Wallet · USDT (Ethereum)', 'Rain Wallet · USDT (Ethereum)'],
-        ], $this->names());
+        $this->assertSame(['Rain Collateral Contract · USDT (Ethereum)', 'collateral'], [$money->fresh()->name, $money->fresh()->notes]);
+        $this->assertSame('Rain Collateral Contract · USDT (Ethereum)', $money->fresh()->glAccount->name);
     }
 
-    public function test_names_given_on_purpose_are_kept(): void
+    public function test_saving_the_wallet_brings_its_accounts_back_in_step(): void
     {
-        $wallet = $this->wallet($this->entity(), tokens: ['USDT', 'ETH'], label: 'Treasury');
-        $usdt = $this->asset($wallet, 'USDT')->moneyAccount;
-        $eth = $this->asset($wallet, 'ETH')->moneyAccount;
-        $usdt->update(['name' => 'Payroll float']);            // its own name
-        $eth->glAccount->update(['name' => 'Ether reserve']);  // renamed in the chart
+        // Accounts renamed by hand before the label was the one name.
+        $wallet = $this->wallet($this->entity(), tokens: ['USDT', 'ETH'], label: 'Rain Collateral Contract');
+        $this->asset($wallet, 'USDT')->moneyAccount->update(['name' => 'Rain Wallet · USDT (Ethereum)']);
+        $this->asset($wallet, 'ETH')->moneyAccount->update(['name' => 'Payroll float']);
+        $this->asset($wallet, 'ETH')->moneyAccount->glAccount->update(['name' => 'Ether reserve']); // named in the chart
 
         $this->actingAs($this->owner())->put(route('finance.wallets.update', $wallet), [
-            'label' => 'Main', 'custodian' => 'self', 'is_active' => true, 'tokens' => ['USDT', 'ETH'],
+            'label' => 'Rain Wallet', 'custodian' => 'self', 'is_active' => true, 'tokens' => ['USDT', 'ETH'],
         ])->assertSessionHasNoErrors();
 
         $this->assertSame([
-            ['Main · ETH (Ethereum)', 'Ether reserve'],
-            ['Payroll float', 'Treasury · USDT (Ethereum)'],
+            ['Rain Wallet · ETH (Ethereum)', 'Ether reserve'],
+            ['Rain Wallet · USDT (Ethereum)', 'Rain Collateral Contract · USDT (Ethereum)'],
         ], $this->names());
     }
 
