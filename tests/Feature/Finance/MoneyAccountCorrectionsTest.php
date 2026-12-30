@@ -39,6 +39,8 @@ class MoneyAccountCorrectionsTest extends LedgerTestCase
         $this->put(route('finance.money-accounts.update', $card), ['name' => 'Card *5409', 'currency_code' => 'USD'])->assertSessionHasNoErrors();
         $this->put(route('finance.money-accounts.update', $card), ['name' => 'Card *5409', 'notes' => 'old'])->assertSessionHasNoErrors();
         $this->assertSame('old', $card->fresh()->notes);
+        // The GL account (shown in journals) follows the new name.
+        $this->assertSame('Card *5409 (USD)', $card->fresh()->glAccount->name);
     }
 
     public function test_an_unused_account_can_change_type_or_be_deleted(): void

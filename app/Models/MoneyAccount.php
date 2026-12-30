@@ -64,6 +64,27 @@ class MoneyAccount extends Model
         return true;
     }
 
+    /**
+     * Rename the account and, while it still carries the same name (or that
+     * name with the currency), its GL account: journals and the chart show the GL name. A name given to the
+     * GL account in the chart on purpose is left alone.
+     */
+    public function rename(string $name): void
+    {
+        $old = $this->name;
+        if ($name === $old) {
+            return;
+        }
+        $this->update(['name' => $name]);
+
+        // Bank and cash accounts name theirs "{name} (EUR)".
+        $suffix = ' ('.$this->currency_code.')';
+        $gl = $this->glAccount()->first();
+        if ($gl !== null && in_array($gl->name, [$old, $old.$suffix], true)) {
+            $gl->update(['name' => $gl->name === $old ? $name : $name.$suffix]);
+        }
+    }
+
     /** @return BelongsTo<Entity, $this> */
     public function entity(): BelongsTo
     {

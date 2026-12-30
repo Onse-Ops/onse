@@ -203,7 +203,11 @@ class WalletController extends Controller
         ]);
 
         DB::transaction(function () use ($wallet, $data, $create) {
+            $oldLabel = $wallet->label;
             $wallet->update(['label' => $data['label'], 'custodian' => $data['custodian'], 'is_active' => $data['is_active']]);
+            if ($wallet->label !== $oldLabel) {
+                $this->renameAccounts($wallet, $oldLabel);
+            }
 
             if (isset($data['sync_from']) && $data['sync_from'] < $wallet->sync_from->toDateString()) {
                 $this->startEarlier($wallet, CarbonImmutable::parse($data['sync_from']));
@@ -215,6 +219,21 @@ class WalletController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Wallet saved.')]);
 
         return to_route('finance.wallets.index');
+    }
+
+    /**
+     * Its accounts are named "{label} · USDC (Ethereum)": they follow a new
+     * label, unless someone gave one of them another name.
+     */
+    private function renameAccounts(Wallet $wallet, string $oldLabel): void
+    {
+        $prefix = $oldLabel.' · ';
+        foreach ($wallet->tokens()->with('moneyAccount')->get() as $token) {
+            $money = $token->moneyAccount;
+            if ($money !== null && str_starts_with($money->name, $prefix)) {
+                $money->rename($wallet->label.' · '.substr($money->name, strlen($prefix)));
+            }
+        }
     }
 
     /**
