@@ -236,6 +236,8 @@ class MoneyAccountController extends Controller
                 $data['currency_code'] = $currency;
             }
 
+            $account->rename($data['name']);
+            unset($data['name']);
             $account->update($data);
         });
 
