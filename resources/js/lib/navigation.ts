@@ -71,7 +71,14 @@ export type NavPage = {
      * /finance/invoices/…); the page sends it as the `navTab` prop.
      */
     tab?: string;
+    /** Items waiting on this screen (Inbox tabs). */
+    badge?: number;
 };
+
+/** What waits in each Inbox tab (shared prop `inboxCounts`). */
+export type InboxCounts = Partial<
+    Record<'bank' | 'wallets' | 'payments' | 'drafts', number>
+>;
 
 /** One sidebar entry: a job to be done, with its related screens as tabs. */
 export type NavSection = {
@@ -90,11 +97,21 @@ type Can = Record<string, boolean | undefined>;
  * The whole navigation in one place (navigation only; every endpoint
  * authorises itself). Sections without a permitted page disappear.
  */
+/**
+ * Where a sidebar entry leads: its first screen, or for the Inbox the first
+ * tab with something waiting.
+ */
+export function sectionHref(section: NavSection): Href {
+    return (section.pages.find((p) => (p.badge ?? 0) > 0) ?? section.pages[0])
+        .href;
+}
+
 export function buildNavigation(
     t: (key: string) => string,
     can: Can,
     inboxCount: number,
     timeOffCount = 0,
+    inboxCounts: InboxCounts = {},
 ): { main: NavSectionGroup[]; footer: NavSection[] } {
     const pages = (...list: (NavPage | false)[]) =>
         list.filter((p): p is NavPage => p !== false);
@@ -116,10 +133,12 @@ export function buildNavigation(
                 !!can['finance.view'] && {
                     title: t('Bank lines'),
                     href: bankInbox.index(),
+                    badge: inboxCounts.bank,
                 },
                 !!can['wallets.view'] && {
                     title: t('Wallet transfers'),
                     href: wallets.inbox(),
+                    badge: inboxCounts.wallets,
                 },
                 // Its badge counts payments too, also for a wallet user without finance access.
                 !!(
@@ -128,10 +147,12 @@ export function buildNavigation(
                 ) && {
                     title: t('Payments'),
                     href: payments.waiting(),
+                    badge: inboxCounts.payments,
                 },
                 !!can['finance.view'] && {
                     title: t('Drafts'),
                     href: drafts.index(),
+                    badge: inboxCounts.drafts,
                 },
             ),
             inboxCount,

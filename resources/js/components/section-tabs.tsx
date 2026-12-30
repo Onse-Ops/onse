@@ -1,14 +1,20 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useTrans } from '@/hooks/use-trans';
-import { buildNavigation, locate, pathOf } from '@/lib/navigation';
+import {
+    buildNavigation,
+    type InboxCounts,
+    locate,
+    pathOf,
+} from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
 /** The current section and page when the section has tabs and this is one of them, else null. */
 export function useSectionTabs() {
     const { t } = useTrans();
-    const { auth, inboxCount, timeOffCount, navTab } = usePage<{
+    const { auth, inboxCount, inboxCounts, timeOffCount, navTab } = usePage<{
         inboxCount?: number;
+        inboxCounts?: InboxCounts;
         timeOffCount?: number;
         navTab?: string;
     }>().props;
@@ -18,6 +24,7 @@ export function useSectionTabs() {
         auth.can,
         inboxCount ?? 0,
         timeOffCount ?? 0,
+        inboxCounts,
     );
     const current = locate(
         [...nav.main.flatMap((g) => g.sections), ...nav.footer],
@@ -77,6 +84,13 @@ export function SectionTabs() {
                                     )}
                                 >
                                     {page.title}
+                                    {!!page.badge && page.badge > 0 && (
+                                        <span className="ms-1.5 rounded-full bg-muted px-1.5 text-xs leading-5 font-medium text-foreground tabular-nums">
+                                            {page.badge > 99
+                                                ? '99+'
+                                                : page.badge}
+                                        </span>
+                                    )}
                                 </Link>
                             </li>
                         );

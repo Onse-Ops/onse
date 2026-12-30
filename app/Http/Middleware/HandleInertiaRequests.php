@@ -54,7 +54,9 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'name' => config('app.name'),
             // Sidebar badge: statement lines and wallet transfers waiting to be booked.
-            'inboxCount' => fn () => $user instanceof User ? $this->inboxCount($user) : 0,
+            'inboxCount' => fn () => $user instanceof User ? array_sum($this->inboxCounts($user)) : 0,
+            // Per Inbox tab, so each tab shows what waits there.
+            'inboxCounts' => fn () => $user instanceof User ? $this->inboxCounts($user) : [],
             // Sidebar badge on the people calendar: time off waiting for this user's decision.
             'timeOffCount' => fn () => $user instanceof User ? count(app(PeopleCalendar::class)->toDecide($user)) : 0,
             'auth' => [
@@ -91,28 +93,35 @@ class HandleInertiaRequests extends Middleware
         ];
     }
 
-    private function inboxCount(User $user): int
+    /** @var array<int, array{bank: int, wallets: int, payments: int, drafts: int}> per user id, once per request */
+    private array $inboxCounts = [];
+
+    /** @return array{bank: int, wallets: int, payments: int, drafts: int} */
+    private function inboxCounts(User $user): array
     {
+        if (isset($this->inboxCounts[$user->id])) {
+            return $this->inboxCounts[$user->id];
+        }
         $access = $user->access();
-        $count = PaymentCalendar::waitingCount($user);
+        $counts = ['bank' => 0, 'wallets' => 0, 'payments' => PaymentCalendar::waitingCount($user), 'drafts' => 0];
         if ($access->canAnywhere(Permission::FinanceView)) {
-            $count += BankImportRow::query()->where('status', 'pending')
+            $counts['bank'] = BankImportRow::query()->where('status', 'pending')
                 ->whereHas('moneyAccount', fn ($q) => $q->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinanceView)->select('id')))
                 ->count();
         }
         // Drafts waiting to be posted (payroll drafts follow their run).
         if ($access->canAnywhere(Permission::FinancePost)) {
-            $count += JournalEntry::query()->where('status', JournalStatus::Draft)
+            $counts['drafts'] = JournalEntry::query()->where('status', JournalStatus::Draft)
                 ->where(fn ($q) => $q->whereNull('meta->source')->orWhere('meta->source', '!=', 'payroll'))
                 ->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinancePost)->select('id'))
                 ->count();
         }
         if ($access->canAnywhere(Permission::WalletsView)) {
-            $count += WalletTransaction::query()->where('status', WalletTransaction::PENDING)
+            $counts['wallets'] = WalletTransaction::query()->where('status', WalletTransaction::PENDING)
                 ->whereHas('wallet', fn ($q) => $q->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::WalletsView)->select('id')))
                 ->count();
         }
 
-        return $count;
+        return $this->inboxCounts[$user->id] = $counts;
     }
 }

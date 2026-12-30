@@ -12,13 +12,14 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { useTrans } from '@/hooks/use-trans';
-import { buildNavigation } from '@/lib/navigation';
+import { buildNavigation, type InboxCounts } from '@/lib/navigation';
 import { dashboard } from '@/routes';
 
 export function AppSidebar() {
     const { t } = useTrans();
-    const { auth, inboxCount, timeOffCount } = usePage<{
+    const { auth, inboxCount, inboxCounts, timeOffCount } = usePage<{
         inboxCount?: number;
+        inboxCounts?: InboxCounts;
         timeOffCount?: number;
     }>().props;
     const nav = buildNavigation(
@@ -26,6 +27,7 @@ export function AppSidebar() {
         auth.can,
         inboxCount ?? 0,
         timeOffCount ?? 0,
+        inboxCounts,
     );
 
     return (
