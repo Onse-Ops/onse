@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { buildNavigation, locate } from './navigation';
+import { buildNavigation, locate, sectionHref } from './navigation';
 
 const t = (k: string) => k;
 const all = new Proxy({}, { get: () => true }) as Record<string, boolean>;
@@ -20,6 +20,21 @@ describe('navigation', () => {
             ['Company', ['entities', 'counterparties', 'agreements']],
         ]);
         expect(entries.find((s) => s.key === 'inbox')?.badge).toBe(3);
+    });
+
+    it('counts per Inbox tab and opens the first tab with something waiting', () => {
+        const inbox = (counts: Record<string, number>) =>
+            buildNavigation(t, all, 6, 0, counts)
+                .main.flatMap((g) => g.sections)
+                .find((s) => s.key === 'inbox')!;
+
+        const busy = inbox({ bank: 0, wallets: 6, payments: 0, drafts: 0 });
+        expect(busy.pages.map((p) => p.badge)).toEqual([0, 6, 0, 0]);
+        expect(sectionHref(busy)).toEqual(busy.pages[1].href);
+
+        // Nothing waiting: the first tab, as before.
+        const quiet = inbox({});
+        expect(sectionHref(quiet)).toEqual(quiet.pages[0].href);
     });
 
     it('locates the longest matching page', () => {

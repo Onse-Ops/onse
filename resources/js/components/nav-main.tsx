@@ -8,7 +8,7 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
-import { locate, type NavSectionGroup } from '@/lib/navigation';
+import { locate, sectionHref, type NavSectionGroup } from '@/lib/navigation';
 
 /** One entry per section; it opens the section's first screen. */
 export function NavMain({ groups }: { groups: NavSectionGroup[] }) {
@@ -40,7 +40,7 @@ export function NavMain({ groups }: { groups: NavSectionGroup[] }) {
                                         tooltip={{ children: section.title }}
                                     >
                                         <Link
-                                            href={section.pages[0].href}
+                                            href={sectionHref(section)}
                                             prefetch
                                             aria-current={
                                                 active ? 'page' : undefined

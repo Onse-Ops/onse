@@ -34,7 +34,9 @@ class BankImportAndCommitmentDraftsTest extends LedgerTestCase
 
         $this->assertSame(2, BankImportRow::query()->where('status', 'pending')->count());
         // The sidebar badge counts what is waiting to be booked.
-        $this->get(route('dashboard'))->assertInertia(fn ($p) => $p->where('inboxCount', 2));
+        $this->get(route('dashboard'))->assertInertia(fn ($p) => $p->where('inboxCount', 2)
+            // …and each Inbox tab shows its own share.
+            ->where('inboxCounts', ['bank' => 2, 'wallets' => 0, 'payments' => 0, 'drafts' => 0]));
         $this->assertSame(2, BankImportRow::query()->where('status', 'duplicate')->count());
         $rent = BankImportRow::query()->where('reference', 'R1')->where('status', 'pending')->sole();
         $this->assertSame('-1250.5', (string) BigDecimal::of($rent->amount)->strippedOfTrailingZeros());
