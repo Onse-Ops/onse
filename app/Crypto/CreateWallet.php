@@ -56,6 +56,17 @@ final class CreateWallet
     }
 
     /**
+     * A wallet's money accounts are named after it, one per asset:
+     * "Treasury · USDC (Ethereum)". The wallet label is the one name to edit.
+     */
+    public static function accountName(Wallet $wallet, string $currency): string
+    {
+        $chainName = (string) ($wallet->chainConfig()['name'] ?? $wallet->chain);
+
+        return "{$wallet->label} · {$currency} ({$chainName})";
+    }
+
+    /**
      * Start tracking more assets of an existing wallet (idempotent).
      *
      * @param  list<string>  $tokens
@@ -72,7 +83,7 @@ final class CreateWallet
             }
 
             $asset = $assets[$key];
-            $name = "{$wallet->label} · {$asset['currency']} ({$chainName})";
+            $name = self::accountName($wallet, $asset['currency']);
             $gl = ChartOfAccounts::createChild(
                 ChartOfAccounts::system($wallet->entity, MoneyAccountType::CryptoWallet->parentSystemKey()),
                 $name,

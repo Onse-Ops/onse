@@ -17,6 +17,7 @@ use App\Models\Entity;
 use App\Models\MoneyAccount;
 use App\Models\Person;
 use App\Models\User;
+use App\Models\WalletToken;
 use App\Support\CurrentEntity;
 use App\Support\Settings;
 use Brick\Math\BigDecimal;
@@ -189,6 +190,8 @@ class MoneyAccountController extends Controller
                 'currencyEditable' => $unused && $moneyAccount->type !== MoneyAccountType::CryptoWallet,
                 'types' => $unused ? array_map(fn (MoneyAccountType $t) => $t->value, $moneyAccount->type->interchangeable()) : [$moneyAccount->type->value],
                 'deletable' => $unused && $moneyAccount->type !== MoneyAccountType::CryptoWallet,
+                // Its name comes from the wallet label, edited on the wallet.
+                'wallet' => $this->walletOf($request->user(), $moneyAccount),
             ],
             'defaults' => ['entityId' => $moneyAccount->entity_id],
             ...$this->formOptions($request->user(), $moneyAccount->entity_id),
@@ -236,7 +239,10 @@ class MoneyAccountController extends Controller
                 $data['currency_code'] = $currency;
             }
 
-            $account->rename($data['name']);
+            // A wallet's accounts are named after the wallet: rename it there.
+            if ($account->type !== MoneyAccountType::CryptoWallet) {
+                $account->rename($data['name']);
+            }
             unset($data['name']);
             $account->update($data);
         });
@@ -277,6 +283,18 @@ class MoneyAccountController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => $moneyAccount->archived_at ? __('Account archived.') : __('Account restored.')]);
 
         return back();
+    }
+
+    /** @return array{id: int, label: string, editable: bool}|null */
+    private function walletOf(User $user, MoneyAccount $account): ?array
+    {
+        $wallet = WalletToken::query()->where('money_account_id', $account->id)->with('wallet:id,label,entity_id')->first()?->wallet;
+
+        return $wallet === null ? null : [
+            'id' => $wallet->id,
+            'label' => $wallet->label,
+            'editable' => $user->can(Permission::WalletsManage->value, $wallet->entity_id),
+        ];
     }
 
     /** @return array<string, mixed> */

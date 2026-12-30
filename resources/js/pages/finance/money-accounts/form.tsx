@@ -22,6 +22,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useTrans } from '@/hooks/use-trans';
 import { todayLocal } from '@/lib/intl';
 import moneyAccounts from '@/routes/finance/money-accounts';
+import wallets from '@/routes/finance/wallets';
 import { Combobox } from '@/components/ui/combobox';
 import { AmountInput, CurrencyPicker } from '@/components/finance/pickers';
 
@@ -40,6 +41,8 @@ type Props = {
         /** Types it may still switch to (just its own once used). */
         types: string[];
         deletable: boolean;
+        /** A wallet's account: its name comes from the wallet label. */
+        wallet: { id: number; label: string; editable: boolean } | null;
     } | null;
     defaults: { entityId: number | null };
     entities: {
@@ -144,9 +147,28 @@ export default function MoneyAccountForm({
                                 onChange={(e) =>
                                     form.setData('name', e.target.value)
                                 }
+                                readOnly={!!account?.wallet}
                                 required
                                 placeholder={t('e.g. Revolut EUR')}
                             />
+                            {account?.wallet && (
+                                <p className="text-xs text-muted-foreground">
+                                    {t(
+                                        'Named after the wallet “:wallet”. Rename the wallet to change it.',
+                                        { wallet: account.wallet.label },
+                                    )}{' '}
+                                    {account.wallet.editable && (
+                                        <Link
+                                            href={wallets.edit(
+                                                account.wallet.id,
+                                            )}
+                                            className="underline underline-offset-4 hover:text-foreground"
+                                        >
+                                            {t('Edit wallet')}
+                                        </Link>
+                                    )}
+                                </p>
+                            )}
                             <InputError message={errors.name} />
                         </div>
                         <div className="grid gap-2">
