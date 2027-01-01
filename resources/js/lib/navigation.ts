@@ -47,6 +47,7 @@ import transactions from '@/routes/finance/transactions';
 import wallets from '@/routes/finance/wallets';
 import walletRules from '@/routes/finance/wallets/rules';
 import complianceSettings from '@/routes/compliance/settings';
+import modulesRoutes from '@/routes/modules';
 import { structure } from '@/routes/holding';
 import entities from '@/routes/holding/entities';
 import entityFields from '@/routes/holding/fields';
@@ -408,6 +409,11 @@ export function buildNavigation(
                 title: t('AI assistant (MCP)'),
                 href: apiTokens.index(),
                 group: 'access',
+            },
+            !!can['owner'] && {
+                title: t('Modules'),
+                href: modulesRoutes.index(),
+                group: 'company',
             },
             !!can['entities.manage:global'] && {
                 title: t('Company fields'),

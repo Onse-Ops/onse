@@ -3,6 +3,7 @@
 use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\Admin\DocumentTypeController;
 use App\Http\Controllers\Admin\IntegrationController;
+use App\Http\Controllers\Admin\ModuleController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SsoGroupMappingController;
 use App\Http\Controllers\Admin\UserController;
@@ -128,6 +129,8 @@ Route::middleware(['auth'])->group(function () {
     Route::put('entity-fields/{field}/move', [EntityFieldController::class, 'move'])->name('holding.fields.move');
     Route::delete('entity-fields/{field}', [EntityFieldController::class, 'destroy'])->name('holding.fields.destroy');
     Route::middleware('can:settings.manage')->group(function () {
+        Route::get('settings/modules', [ModuleController::class, 'index'])->name('modules.index');
+        Route::put('settings/modules/{module}', [ModuleController::class, 'update'])->name('modules.update');
         Route::get('settings/document-types', [DocumentTypeController::class, 'index'])->name('document-types.index');
         Route::post('settings/document-types', [DocumentTypeController::class, 'store'])->name('document-types.store');
         Route::put('settings/document-types/{type}', [DocumentTypeController::class, 'update'])->name('document-types.update');

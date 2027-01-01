@@ -37,6 +37,17 @@ describe('navigation', () => {
         expect(sectionHref(quiet)).toEqual(quiet.pages[0].href);
     });
 
+    it('offers the modules screen to owners only', () => {
+        const titles = (can: Record<string, boolean>) =>
+            buildNavigation(t, can, 0).footer.flatMap((s) =>
+                s.pages.map((p) => p.title),
+            );
+        expect(titles({ owner: true })).toContain('Modules');
+        expect(
+            titles({ 'settings.manage': true, 'users.manage': true }),
+        ).not.toContain('Modules');
+    });
+
     it('leaves out modules that are off', () => {
         const nav = (modules: Record<string, boolean>, can = all) =>
             buildNavigation(t, can, 0, 0, {}, modules);

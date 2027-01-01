@@ -28,6 +28,19 @@ final class AdminOptions
             ->all());
     }
 
+    /**
+     * Modules that are off and whose permissions the role still holds: the
+     * form doesn't show them, but they work again with the module.
+     *
+     * @return list<string>
+     */
+    public static function hiddenModulesOf(Role $role): array
+    {
+        $held = array_filter(array_map(Permission::tryFrom(...), $role->permissions()), fn (?Permission $p) => $p !== null && ! Modules::allow($p));
+
+        return array_values(array_unique(array_map(fn (Permission $p) => (string) $p->module()?->label(), $held)));
+    }
+
     /** @return list<array{group: string, label: string, permissions: list<array{value: string, label: string, globalOnly: bool}>}> */
     public static function permissionCatalogue(): array
     {
