@@ -9,6 +9,7 @@ use App\Models\Entity;
 use App\Modules\Edition;
 use App\Modules\Module;
 use App\Support\Settings;
+use App\Support\Translations;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -167,5 +168,17 @@ class EditionTest extends TestCase
         config(['onse.edition' => 'business']);
         $migration->up();
         $this->assertSame('business', $recorded());
+    }
+
+    public function test_a_business_keeps_the_words_and_document_types_of_the_app(): void
+    {
+        $this->assertNull(Edition::Business->wording());
+        $this->assertSame('Counterparty', __('Counterparty', [], 'en'));
+        $this->assertSame([], Translations::forLocale('en'));
+        $this->assertSame(json_decode(File::get(lang_path('uk.json')), true), Translations::forLocale('uk'));
+
+        $this->assertNull(Edition::Business->documentTypes());
+        $this->assertTrue(DB::table('document_types')->where('key', 'nda')->exists());
+        $this->assertFalse(DB::table('document_types')->where('key', 'like', 'home.%')->exists());
     }
 }

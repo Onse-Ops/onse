@@ -6,6 +6,7 @@ use App\Enums\SystemRole;
 use App\Models\Role;
 use App\Models\SsoGroupMapping;
 use App\Models\User;
+use App\Modules\Edition;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -16,7 +17,7 @@ class RoleManagementTest extends TestCase
     public function test_roles_index_lists_system_roles(): void
     {
         $this->actingAs($this->owner())->get(route('admin.roles.index'))
-            ->assertInertia(fn ($page) => $page->component('admin/roles/index')->has('roles', count(SystemRole::cases())));
+            ->assertInertia(fn ($page) => $page->component('admin/roles/index')->has('roles', count(Edition::Business->systemRoles())));
     }
 
     public function test_custom_role_can_be_created_with_permissions(): void
