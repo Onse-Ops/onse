@@ -200,7 +200,7 @@ Each pull request gets a code review before merging, and the first also an acces
 | 6   | Setup and home screen (§5.3, §5.4)                                       | family   |
 | 7   | Compose file, guide, demo data, README (§5.5)                            | family   |
 
-`household` is accepted by `ONSE_EDITION` only from PR 7, so nobody installs a half-finished one. Until then tests switch it on.
+All seven are built. `household` is accepted by `ONSE_EDITION` since PR 7; the guide is `docs/household.md`.
 
 ## 9. Decisions (2027-01-01)
 

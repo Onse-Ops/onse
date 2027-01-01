@@ -30,6 +30,8 @@ Everything else works normally: posting transactions, issuing invoices, running 
 
 The demo accounts all use the password `password`: `admin@example.com` (owner), plus `finance@`, `hr@`, `manager@`, `auditor@` and `employee@example.com`.
 
+For a demo of Onse Home, set `ONSE_EDITION=household` before the first start. Its accounts are `admin@` (owner), `adult@` and `viewer@example.com`.
+
 ## Running it locally
 
 The local compose already seeds the same demo data. To try demo mode itself, add these to `.env` and restart:

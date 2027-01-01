@@ -1,0 +1,193 @@
+# Onse Home: Onse for a family, on your own server. Guide: docs/household.md
+#
+# Two containers do the work (the app with its background jobs, and Postgres);
+# a third makes a backup every night into ./backups.
+#
+# This file is all you need, next to an .env with at least:
+#   APP_URL          where you open it, e.g. http://192.168.1.10:8180
+#   APP_KEY          base64:… (see the guide); WITHOUT IT A BACKUP CAN'T BE READ IN FULL
+#   DB_PASSWORD      any long random text
+#   ADMIN_EMAIL, ADMIN_PASSWORD   the owner's first sign-in
+
+services:
+    app:
+        image: 'ghcr.io/onse-ops/onse:${ONSE_VERSION:-latest}'
+        restart: unless-stopped
+        environment:
+            CONTAINER_MODE: all
+            # What the instance is installed as; can't be changed afterwards.
+            ONSE_EDITION: household
+            APP_NAME: '${APP_NAME:-Onse Home}'
+            APP_ENV: production
+            APP_DEBUG: 'false'
+            APP_URL: '${APP_URL:?set APP_URL, e.g. http://192.168.1.10:8180}'
+            APP_KEY: '${APP_KEY:?set APP_KEY, see docs/household.md}'
+            # Default language: en, uk, ru or pt. Everyone can choose their own.
+            APP_LOCALE: '${APP_LOCALE:-en}'
+            # Only behind a reverse proxy: its address, so https is recognised.
+            TRUSTED_PROXIES: '${TRUSTED_PROXIES:-}'
+            LOG_CHANNEL: stderr
+            LOG_LEVEL: '${LOG_LEVEL:-warning}'
+            DB_CONNECTION: pgsql
+            DB_HOST: postgres
+            DB_PORT: 5432
+            DB_DATABASE: onse
+            DB_USERNAME: onse
+            DB_PASSWORD: '${DB_PASSWORD:?set DB_PASSWORD}'
+            # A family needs no Redis.
+            CACHE_STORE: database
+            QUEUE_CONNECTION: database
+            SESSION_DRIVER: database
+            ADMIN_EMAIL: '${ADMIN_EMAIL:?set ADMIN_EMAIL}'
+            ADMIN_NAME: '${ADMIN_NAME:-Owner}'
+            ADMIN_PASSWORD: '${ADMIN_PASSWORD:?set ADMIN_PASSWORD}'
+            # Optional. Without it the owner passes on password links by hand.
+            MAIL_MAILER: '${MAIL_MAILER:-log}'
+            MAIL_HOST: '${MAIL_HOST:-}'
+            MAIL_PORT: '${MAIL_PORT:-587}'
+            MAIL_USERNAME: '${MAIL_USERNAME:-}'
+            MAIL_PASSWORD: '${MAIL_PASSWORD:-}'
+            MAIL_FROM_ADDRESS: '${MAIL_FROM_ADDRESS:-onse@example.com}'
+            MAIL_FROM_NAME: '${APP_NAME:-Onse Home}'
+            # Optional: faster crypto wallets and prices.
+            TRONGRID_API_KEY: '${TRONGRID_API_KEY:-}'
+            ETHERSCAN_API_KEY: '${ETHERSCAN_API_KEY:-}'
+            COINGECKO_API_KEY: '${COINGECKO_API_KEY:-}'
+        volumes:
+            - storage:/app/storage
+        ports:
+            # ONSE_PORT=127.0.0.1:8180 when a reverse proxy runs on the same machine.
+            - '${ONSE_PORT:-8180}:80'
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    postgres:
+        image: postgres:17-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: onse
+            POSTGRES_USER: onse
+            POSTGRES_PASSWORD: '${DB_PASSWORD:?set DB_PASSWORD}'
+        volumes:
+            - pgdata:/var/lib/postgresql/data
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U onse -d onse']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+
+    # One folder per backup: database.dump and files.tar.gz.
+    #   docker compose run --rm --no-deps backup now
+    #   docker compose run --rm --no-deps backup restore 2027-01-31_030000
+    backup:
+        image: postgres:17-alpine
+        restart: unless-stopped
+        environment:
+            PGHOST: postgres
+            PGUSER: onse
+            PGPASSWORD: '${DB_PASSWORD:?set DB_PASSWORD}'
+            TZ: '${BACKUP_TIMEZONE:-UTC}'
+            BACKUP_HOUR: '${BACKUP_HOUR:-3}'
+            BACKUP_KEEP_DAYS: '${BACKUP_KEEP_DAYS:-30}'
+        volumes:
+            - storage:/storage
+            - '${BACKUP_DIR:-./backups}:/backups'
+        depends_on:
+            postgres:
+                condition: service_healthy
+        healthcheck:
+            # Unhealthy in `docker compose ps` after 26 hours without a backup.
+            test:
+                - CMD-SHELL
+                - '[ -n "$$(find /backups -mindepth 2 -maxdepth 2 -name database.dump -mmin -1560)" ]'
+            interval: 5m
+            start_period: 10m
+        entrypoint:
+            - /bin/sh
+            - -c
+            - |
+                set -eu
+                umask 077
+                fail() { echo "backup: $$1" >&2; exit 1; }
+
+                make_backup() (
+                    name=$$(date +%Y-%m-%d_%H%M%S)
+                    part="/backups/.unfinished-$$name"
+                    mkdir "$$part" || exit 1
+                    trap 'rm -rf "$$part"' EXIT
+                    # Joined with &&: inside an `if` the shell ignores set -e, and a
+                    # failed dump must never look like a backup.
+                    # Files after the database: a document it mentions is never missing.
+                    # Readable by whoever owns the backups folder, and nobody else.
+                    pg_dump -Fc -d onse -f "$$part/database.dump" \
+                        && pg_restore -l "$$part/database.dump" >/dev/null \
+                        && mkdir -p /storage/app \
+                        && tar -czf "$$part/files.tar.gz" -C /storage app \
+                        && chown -R "$$(stat -c %u:%g /backups)" "$$part" \
+                        && mv "$$part" "/backups/$$name" \
+                        && echo "backup: made $$name"
+                )
+
+                # Only folders this service named itself, and only after a good backup.
+                clean_up() {
+                    for d in /backups/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]; do
+                        [ -d "$$d" ] || continue
+                        if [ -n "$$(find "$$d" -maxdepth 0 -mtime +"$$BACKUP_KEEP_DAYS")" ]; then
+                            rm -rf "$$d"
+                            echo "backup: removed $$d"
+                        fi
+                    done
+                }
+
+                case "$${1:-nightly}" in
+                    now)
+                        make_backup || fail 'FAILED, nothing was saved'
+                        ;;
+                    restore)
+                        name="$${2:-}"
+                        case "$$name" in ''|*/*|.*) fail "say which one: $$(ls /backups | tr '\n' ' ')" ;; esac
+                        from="/backups/$$name"
+                        [ -f "$$from/database.dump" ] && [ -f "$$from/files.tar.gz" ] || fail "there is no backup $$name"
+                        [ "$$(psql -d postgres -Atc "select count(*) from pg_stat_activity where datname = 'onse'")" = 0 ] || fail 'stop the app first: docker compose stop app'
+                        # Everything is read before anything is replaced: a broken backup changes nothing.
+                        gzip -t "$$from/files.tar.gz"
+                        rm -rf /storage/.restore
+                        mkdir /storage/.restore
+                        tar -xzf "$$from/files.tar.gz" -C /storage/.restore
+                        dropdb --if-exists onse_restore
+                        createdb onse_restore
+                        pg_restore --exit-on-error --no-owner -d onse_restore "$$from/database.dump"
+                        # The former data stays next to the new until the next restore.
+                        dropdb --if-exists onse_before_restore
+                        if [ "$$(psql -d postgres -Atc "select count(*) from pg_database where datname = 'onse'")" = 1 ]; then
+                            psql -qd postgres -c 'alter database onse rename to onse_before_restore'
+                        fi
+                        psql -qd postgres -c 'alter database onse_restore rename to onse'
+                        rm -rf /storage/app_before_restore
+                        [ ! -e /storage/app ] || mv /storage/app /storage/app_before_restore
+                        mv /storage/.restore/app /storage/app
+                        rmdir /storage/.restore
+                        echo "backup: restored $$name. Start the app: docker compose up -d"
+                        ;;
+                    nightly)
+                        # Every 5 minutes: is it time, and is today's still missing? Survives restarts and sleep.
+                        trap 'exit 0' TERM INT
+                        while true; do
+                            if [ "$$(date +%-H)" -ge "$$BACKUP_HOUR" ] && ! ls -d /backups/"$$(date +%Y-%m-%d)"_* >/dev/null 2>&1; then
+                                if make_backup; then clean_up; else echo 'backup: FAILED, trying again in 5 minutes' >&2; fi
+                            fi
+                            sleep 300 &
+                            wait $$!
+                        done
+                        ;;
+                    *)
+                        fail 'use: now, restore <name> or nightly'
+                        ;;
+                esac
+            - backup
+        command: ['nightly']
+
+volumes:
+    storage:
+    pgdata:

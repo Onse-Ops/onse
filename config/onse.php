@@ -60,8 +60,9 @@ return [
         // Create a local user on first SSO login when no user matches.
         'auto_provision' => (bool) env('AUTHENTIK_AUTO_PROVISION', true),
 
-        // Role (by name) given to auto-provisioned users. Empty = none.
-        'default_role' => env('AUTHENTIK_DEFAULT_ROLE', 'employee'),
+        // Role (by name) given to auto-provisioned users. Empty = none,
+        // unset = the edition's (Edition::ssoDefaultRole).
+        'default_role' => env('AUTHENTIK_DEFAULT_ROLE'),
 
         // Re-sync roles from Authentik groups on every login.
         'group_sync' => (bool) env('AUTHENTIK_GROUP_SYNC', true),

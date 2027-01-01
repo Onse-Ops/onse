@@ -7,7 +7,12 @@ import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
-const appName = import.meta.env.VITE_APP_NAME || 'onse-ops';
+// From the server: one image runs under the name each instance is given.
+const appName =
+    document.querySelector<HTMLMetaElement>('meta[name="application-name"]')
+        ?.content ||
+    import.meta.env.VITE_APP_NAME ||
+    'onse-ops';
 
 // Client-side error reporting; a no-op until VITE_SENTRY_DSN is set at build.
 if (import.meta.env.VITE_SENTRY_DSN) {

@@ -7,7 +7,8 @@ use App\Auth\AuthSettings;
 use App\Enums\SystemRole;
 use App\Http\Responses\LogoutResponse;
 use App\Models\User;
-use Database\Seeders\DemoSeeder;
+use App\Modules\Edition;
+use Database\Seeders\DemoData;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -95,8 +96,8 @@ class FortifyServiceProvider extends ServiceProvider
         if ($owner !== '' && $ownerPassword !== '') {
             $accounts[] = ['email' => $owner, 'password' => $ownerPassword, 'role' => __(SystemRole::Owner->label())];
         }
-        foreach (DemoSeeder::USERS as [$email, , $role]) {
-            $accounts[] = ['email' => $email, 'password' => DemoSeeder::PASSWORD, 'role' => __($role->label())];
+        foreach (Edition::current()->demoData()::accounts() as ['email' => $email, 'role' => $role]) {
+            $accounts[] = ['email' => $email, 'password' => DemoData::PASSWORD, 'role' => __($role->label())];
         }
 
         return $accounts;

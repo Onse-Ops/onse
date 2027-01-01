@@ -1,6 +1,6 @@
 import { usePage } from '@inertiajs/react';
 import { Check, Copy } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useTrans } from '@/hooks/use-trans';
@@ -14,6 +14,7 @@ export function PasswordLinkCard() {
         | PasswordLink
         | null
         | undefined;
+    const input = useRef<HTMLInputElement>(null);
     const [copied, setCopied] = useState<string | null>(null);
 
     if (!link) {
@@ -21,9 +22,18 @@ export function PasswordLinkCard() {
     }
 
     const copy = () => {
-        void navigator.clipboard
-            ?.writeText(link.url)
-            .then(() => setCopied(link.url));
+        // Browsers offer the clipboard only over https; a home server often has none.
+        if (navigator.clipboard) {
+            void navigator.clipboard
+                .writeText(link.url)
+                .then(() => setCopied(link.url));
+
+            return;
+        }
+        input.current?.select();
+        if (document.execCommand('copy')) {
+            setCopied(link.url);
+        }
     };
 
     return (
@@ -41,6 +51,7 @@ export function PasswordLinkCard() {
             </div>
             <div className="flex gap-2">
                 <Input
+                    ref={input}
                     readOnly
                     value={link.url}
                     aria-label={t('Link')}

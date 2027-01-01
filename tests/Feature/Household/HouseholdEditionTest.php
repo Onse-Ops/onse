@@ -27,7 +27,6 @@ use App\Support\Settings;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use RuntimeException;
 
 /** What an instance installed as a household starts with, and who may do what in it. */
 class HouseholdEditionTest extends HouseholdTestCase
@@ -64,15 +63,11 @@ class HouseholdEditionTest extends HouseholdTestCase
         $this->assertSame(['finance.view'], Role::findByName(SystemRole::Viewer)?->permissions());
     }
 
-    public function test_it_can_not_be_installed_before_it_is_finished(): void
+    public function test_it_can_be_installed_in_production(): void
     {
-        $this->assertSame([Edition::Business], Edition::installable());
         $this->app['env'] = 'production';
         try {
-            Edition::current();
-            $this->fail('household was accepted');
-        } catch (RuntimeException $e) {
-            $this->assertStringContainsString('Use one of: business.', $e->getMessage());
+            $this->assertSame(Edition::Household, Edition::current());
         } finally {
             $this->app['env'] = 'testing';
         }

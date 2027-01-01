@@ -35,11 +35,8 @@ use Illuminate\Database\Seeder;
 /**
  * Local/demo data only (SEED_DEMO_DATA=true). Never run in production.
  */
-class DemoSeeder extends Seeder
+class DemoSeeder extends Seeder implements DemoData
 {
-    /** Password of every demo account (also shown on a demo instance's login page). */
-    public const PASSWORD = 'password';
-
     /**
      * One account per role: email, name, role, entity code (null = all entities).
      *
@@ -52,6 +49,11 @@ class DemoSeeder extends Seeder
         ['auditor@example.com', 'Adam Auditor', SystemRole::Auditor, 'HOLD'],
         ['employee@example.com', 'Eve Employee', SystemRole::Employee, null],
     ];
+
+    public static function accounts(): array
+    {
+        return array_map(fn (array $u) => ['email' => $u[0], 'role' => $u[2]], self::USERS);
+    }
 
     public function run(): void
     {

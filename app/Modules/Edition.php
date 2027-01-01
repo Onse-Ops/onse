@@ -7,6 +7,9 @@ use App\Home\HomeWidgets;
 use App\Setup\Setup;
 use App\Support\Locales;
 use App\Support\Settings;
+use Database\Seeders\DemoData;
+use Database\Seeders\DemoSeeder;
+use Database\Seeders\HouseholdDemoSeeder;
 use RuntimeException;
 
 /**
@@ -18,7 +21,7 @@ use RuntimeException;
 enum Edition: string
 {
     case Business = 'business';
-    /** A family (product/household.md). Not offered for installing yet: see installable(). */
+    /** A family (product/household.md), shown as "Onse Home". */
     case Household = 'household';
 
     /** Setting that remembers what the instance was installed as. */
@@ -32,22 +35,9 @@ enum Edition: string
         // Missing while a config cached before editions existed is still in use.
         $value = (string) (config('onse.edition') ?: self::Business->value);
 
-        $edition = self::tryFrom($value);
-
-        return $edition !== null && (in_array($edition, self::installable(), true) || app()->runningUnitTests()) ? $edition : throw new RuntimeException(
-            "ONSE_EDITION is \"{$value}\", which is not an edition. Use one of: ".implode(', ', array_column(self::installable(), 'value')).'.',
+        return self::tryFrom($value) ?? throw new RuntimeException(
+            "ONSE_EDITION is \"{$value}\", which is not an edition. Use one of: ".implode(', ', array_column(self::cases(), 'value')).'.',
         );
-    }
-
-    /**
-     * Editions ONSE_EDITION accepts. Household joins when it is finished
-     * (product/household.md §8); until then only tests use it.
-     *
-     * @return list<self>
-     */
-    public static function installable(): array
-    {
-        return [self::Business];
     }
 
     /**
@@ -131,6 +121,28 @@ enum Edition: string
         return match ($this) {
             self::Business => [],
             self::Household => [Setup::BOOKS, Setup::ACCOUNTS, Setup::CRYPTO, Setup::PEOPLE],
+        };
+    }
+
+    /**
+     * Role of someone whose first sign-in through SSO creates their account,
+     * unless AUTHENTIK_DEFAULT_ROLE says otherwise. It holds for all books, so
+     * a family gives none: the owner shares books with them.
+     */
+    public function ssoDefaultRole(): ?string
+    {
+        return match ($this) {
+            self::Business => SystemRole::Employee->value,
+            self::Household => null,
+        };
+    }
+
+    /** @return class-string<DemoData> */
+    public function demoData(): string
+    {
+        return match ($this) {
+            self::Business => DemoSeeder::class,
+            self::Household => HouseholdDemoSeeder::class,
         };
     }
 
