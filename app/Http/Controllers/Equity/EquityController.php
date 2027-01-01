@@ -49,9 +49,10 @@ class EquityController extends Controller
         $today = CarbonImmutable::today();
 
         $plans = $entity ? EquityPlan::query()->with(['grants.person', 'grants.events'])->where('entity_id', $entity->id)->orderBy('name')->get() : collect();
-        $holders = $entity ? EntityOwnership::query()->with(['ownerEntity:id,code,name', 'ownerPerson:id,legal_name,preferred_name'])
+        $structure = Modules::on(Module::Structure);
+        $holders = $entity && $structure ? EntityOwnership::query()->with(['ownerEntity:id,code,name', 'ownerPerson:id,legal_name,preferred_name'])
             ->where('entity_id', $entity->id)->activeOn($today)->get() : collect();
-        $issued = $holders->every(fn (EntityOwnership $o) => $o->shares !== null) ? (int) $holders->sum('shares') : null;
+        $issued = $structure && $holders->every(fn (EntityOwnership $o) => $o->shares !== null) ? (int) $holders->sum('shares') : null;
         $pool = (int) $plans->sum('pool_size');
         $diluted = $issued !== null ? $issued + $pool : null;
         $pct = fn (int $n) => $diluted ? (string) Money::of($n)->multipliedBy(100)->dividedBy($diluted, 2, RoundingMode::HalfUp) : null;

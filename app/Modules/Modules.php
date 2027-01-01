@@ -3,6 +3,7 @@
 namespace App\Modules;
 
 use App\Audit\Audit;
+use App\Commitments\ResumeCommitments;
 use App\Enums\Permission;
 use App\Models\Setting;
 use App\Models\User;
@@ -60,41 +61,72 @@ final class Modules
         return $flags;
     }
 
-    /** Turn a module on or off for everyone. Owners only; nothing is deleted. */
-    public function set(Module $module, bool $on, User $actor): void
+    /**
+     * Turn a module on or off for everyone. Owners only; nothing is deleted.
+     * Unfinished work blocks turning it off (OpenWork).
+     *
+     * @param  bool  $withNeeded  turn on what it needs too, instead of refusing
+     */
+    public function set(Module $module, bool $on, User $actor, bool $withNeeded = false): void
     {
         if (! $actor->access()->isOwner) {
             throw new AuthorizationException;
         }
 
-        DB::transaction(function () use ($module, $on, $actor) {
+        DB::transaction(function () use ($module, $on, $actor, $withNeeded) {
             // One row, locked: two switches at once can't leave a module on
             // without what it needs.
             DB::table('settings')->insertOrIgnore(['key' => self::KEY, 'value' => '{}', 'created_at' => now(), 'updated_at' => now()]);
             $choices = self::clean(Setting::query()->whereKey(self::KEY)->lockForUpdate()->firstOrFail()->value);
-
-            // The stored choice too: one that is off only because something it
-            // needs is off must not come back with it.
-            if (self::isOn($module, $choices) === $on && ($choices[$module->value] ?? $module->onByDefault()) === $on) {
-                return;
-            }
-
-            $conflicts = array_filter(
-                $on ? $module->requires() : $module->requiredBy(),
-                fn (Module $other) => self::isOn($other, $choices) !== $on,
-            );
-            if ($conflicts !== []) {
-                $names = implode(', ', array_map(fn (Module $m) => $m->label(), $conflicts));
-                throw ValidationException::withMessages(['module' => $on
-                    ? __('Turn these on first: :modules.', ['modules' => $names])
-                    : __('Turn these off first: :modules.', ['modules' => $names])]);
-            }
-
-            Settings::set(self::KEY, [...$choices, $module->value => $on]);
-            Audit::log($on ? 'module_turned_on' : 'module_turned_off', null, ['module' => $module->value], $actor, 'admin');
+            $this->change($module, $on, $actor, $withNeeded, $choices);
         });
 
         $this->choices = null;
+    }
+
+    /**
+     * @param  array<string, bool>  $choices
+     * @return array<string, bool> the choices after it
+     */
+    private function change(Module $module, bool $on, User $actor, bool $withNeeded, array $choices): array
+    {
+        if ($on && $withNeeded) {
+            foreach ($module->requires() as $needed) {
+                $choices = $this->change($needed, true, $actor, true, $choices);
+            }
+        }
+
+        // The stored choice too: one that is off only because something it
+        // needs is off must not come back with it.
+        $was = self::isOn($module, $choices);
+        if ($was === $on && ($choices[$module->value] ?? $module->onByDefault()) === $on) {
+            return $choices;
+        }
+
+        $conflicts = array_filter(
+            $on ? $module->requires() : $module->requiredBy(),
+            fn (Module $other) => self::isOn($other, $choices) !== $on,
+        );
+        if ($conflicts !== []) {
+            $names = implode(', ', array_map(fn (Module $m) => $m->label(), $conflicts));
+            throw ValidationException::withMessages(['module' => $on
+                ? __('Turn these on first: :modules.', ['modules' => $names])
+                : __('Turn these off first: :modules.', ['modules' => $names])]);
+        }
+        if (! $on && $was && ($open = OpenWork::of($module))['total'] > 0) {
+            throw ValidationException::withMessages(['module' => __(':module has unfinished work (:n). Finish this first: :first.', [
+                'module' => $module->label(), 'n' => $open['total'], 'first' => $open['items'][0]['label'],
+            ])]);
+        }
+
+        $choices[$module->value] = $on;
+        Settings::set(self::KEY, $choices);
+        Audit::log($on ? 'module_turned_on' : 'module_turned_off', null, ['module' => $module->value], $actor, 'admin');
+        if ($on && $module === Module::Commitments) {
+            app(ResumeCommitments::class)->handle();
+        }
+
+        return $choices;
     }
 
     /** @return array<string, bool> */

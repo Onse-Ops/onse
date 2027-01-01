@@ -277,6 +277,9 @@ final class PaymentMatcher
             ->each(function (BankImportRow $r) use (&$out) {
                 $out[$r->money_account_id][] = PaymentLine::fromBank($r);
             });
+        if (! Modules::on(Module::Crypto)) {
+            return $out;
+        }
         WalletTransaction::query()->with(['wallet', 'walletToken', 'journalEntry.lines'])
             ->whereHas('walletToken', fn (Builder $q) => $q->whereIn('money_account_id', $accounts))
             ->whereIn('status', [WalletTransaction::PENDING, WalletTransaction::CATEGORISED])->whereIn('direction', ['in', 'out'])->where('amount', '>', 0)

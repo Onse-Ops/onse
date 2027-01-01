@@ -35,6 +35,8 @@ type EditableRole = {
     isSystem: boolean;
     isOwner: boolean;
     permissions: string[];
+    /** Modules that are off and whose permissions it still holds. */
+    hiddenModules: string[];
 };
 
 export default function RoleForm({
@@ -167,6 +169,21 @@ export default function RoleForm({
                             </Alert>
                         ) : (
                             <div className="grid gap-6 sm:grid-cols-2">
+                                {role && role.hiddenModules.length > 0 && (
+                                    <Alert className="sm:col-span-2">
+                                        <AlertDescription>
+                                            {t(
+                                                'This role also has permissions in modules that are turned off: :modules. They work again when the module is on.',
+                                                {
+                                                    modules:
+                                                        role.hiddenModules.join(
+                                                            ', ',
+                                                        ),
+                                                },
+                                            )}
+                                        </AlertDescription>
+                                    </Alert>
+                                )}
                                 {catalogue.map((group) => (
                                     <fieldset
                                         key={group.group}

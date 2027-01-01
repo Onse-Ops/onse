@@ -106,6 +106,7 @@ export default function EquityIndex({
     canManage,
 }: Props) {
     const { t, locale } = useTrans();
+    const on = useModules();
     const n = (v: number) => formatNumber(v, locale, 0);
 
     return (
@@ -144,13 +145,17 @@ export default function EquityIndex({
                     <CardHeader>
                         <CardTitle>{t('Cap table')}</CardTitle>
                         <CardDescription>
-                            {capTable.issued === null
+                            {!on('structure')
                                 ? t(
-                                      'Add share counts to the shareholdings to see fully diluted ownership.',
+                                      'Shareholders are hidden while ownership is turned off.',
                                   )
-                                : t(':n shares issued', {
-                                      n: n(capTable.issued),
-                                  })}
+                                : capTable.issued === null
+                                  ? t(
+                                        'Add share counts to the shareholdings to see fully diluted ownership.',
+                                    )
+                                  : t(':n shares issued', {
+                                        n: n(capTable.issued),
+                                    })}
                         </CardDescription>
                     </CardHeader>
                     <CardContent>

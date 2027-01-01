@@ -21,6 +21,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Route as Router;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -127,6 +128,51 @@ class PageSmokeTest extends TestCase
                 $this->assertLessThan(500, $status, "{$user->email}: {$name} ({$url}) returned {$status}");
             }
         }
+    }
+
+    /** @return array<string, array{Module}> */
+    public static function modules(): array
+    {
+        return array_column(array_map(fn (Module $m) => [$m->value, [$m]], Module::cases()), 1, 0);
+    }
+
+    #[DataProvider('modules')]
+    public function test_no_page_errors_with_one_module_off(Module $module): void
+    {
+        $pages = $this->pages();
+        Settings::set(Modules::KEY, array_fill_keys(array_map(fn (Module $m) => $m->value, [$module, ...$module->requiredBy()]), false));
+
+        foreach (User::query()->where('email', 'like', '%@example.com')->get() as $user) {
+            foreach ($pages as [$name, $url]) {
+                $status = $this->actingAs($user)->get($url)->status();
+                $this->assertLessThan(500, $status, "{$user->email}: {$name} ({$url}) returned {$status}");
+            }
+        }
+    }
+
+    /** The books are the books: a module that is off hides screens, not figures. */
+    public function test_reports_say_the_same_whatever_modules_are_off(): void
+    {
+        // A month with something in it, not wherever today happens to be.
+        $this->travelTo(JournalEntry::query()->where('status', 'posted')->whereHas('lines.account', fn ($q) => $q->where('type', 'expense'))->max('date'));
+        $owner = User::query()->owners()->firstOrFail();
+        $reports = array_filter($this->pages(), fn (array $p) => Str::is(['finance.reports.*', 'pnl.index'], $p[0]));
+        $this->assertGreaterThan(2, count($reports));
+        $read = function () use ($reports, $owner): array {
+            $this->app->forgetScopedInstances();
+            $said = [];
+            foreach ($reports as [$name, $url]) {
+                $props = $this->actingAs($owner->fresh())->get($url)->assertOk()->inertiaProps();
+                $said[$name] = array_diff_key($props, array_flip(['auth', 'modules', 'inboxCount', 'inboxCounts', 'timeOffCount']));
+            }
+
+            return $said;
+        };
+        $before = $read();
+        $this->assertNotEmpty(array_filter(array_column($before['pnl.index']['statement']['rows'], 'actual'), fn (?string $v) => (float) $v !== 0.0));
+        // Budgets stay on: without them the P&L rightly has no budget columns.
+        Settings::set(Modules::KEY, array_fill_keys(array_diff(array_column(Module::cases(), 'value'), [Module::Budgets->value]), false));
+        $this->assertEquals($before, $read());
     }
 
     public function test_no_page_errors_for_any_demo_role(): void

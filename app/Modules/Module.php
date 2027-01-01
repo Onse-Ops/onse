@@ -38,6 +38,37 @@ enum Module: string
         };
     }
 
+    /** What it is for, in a sentence. */
+    public function description(): string
+    {
+        return match ($this) {
+            self::Structure => __('Who owns each company and who runs it: shareholdings, directors, groups and the structure chart.'),
+            self::Employment => __('Roles, pay, time off and the people calendar.'),
+            self::Payroll => __('Monthly payroll: prepare, approve and pay.'),
+            self::Agreements => __('Contracts with people and counterparties, from templates or PDFs, signed online.'),
+            self::Compliance => __('Identity documents of directors and owners, and what is missing.'),
+            self::Equity => __('Option plans, grants and vesting.'),
+            self::Budgets => __('Plan income and costs, and compare them with what happened.'),
+            self::Commitments => __('Subscriptions, rent and other repeat payments, with a calendar and reminders.'),
+            self::Invoicing => __('Sales invoices, credit notes and bills, with VAT.'),
+            self::Crypto => __('Follow wallets and book their transfers.'),
+        };
+    }
+
+    /** What goes quiet while it is off, for the owner turning it off; empty when its screens are all there is. */
+    public function stops(): string
+    {
+        return match ($this) {
+            self::Payroll => __('No new payroll is drafted. Existing drafts are kept.'),
+            self::Invoicing => __('Drafts are kept.'),
+            self::Agreements => __('Nobody is reminded about agreements that expire.'),
+            self::Crypto => __('Wallets stop syncing, so balances go out of date and transfers in the inbox stay unbooked. Missed transfers come in when it is on again.'),
+            self::Commitments => __('Nobody is reminded about payments, expiring cards and renewals.'),
+            self::Compliance => __('Nobody is reminded about expiring documents, and directors without another role lose access to their company.'),
+            default => '',
+        };
+    }
+
     /**
      * Modules this one can't work without.
      *

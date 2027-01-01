@@ -75,6 +75,7 @@ class RoleController extends Controller
                 'isSystem' => $role->is_system,
                 'isOwner' => $role->isOwner(),
                 'permissions' => $role->permissions(),
+                'hiddenModules' => $role->isOwner() ? [] : AdminOptions::hiddenModulesOf($role),
             ],
             'catalogue' => AdminOptions::permissionCatalogue(),
         ]);

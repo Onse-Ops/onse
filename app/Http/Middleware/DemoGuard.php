@@ -37,6 +37,8 @@ class DemoGuard
         'admin.roles.destroy',
         'admin.sso-mappings.store',
         'admin.sso-mappings.destroy',
+        // Would take screens away from everyone else trying it.
+        'modules.update',
         // Tokens for the API and MCP.
         'api-tokens.store',
         'admin.integrations.store',

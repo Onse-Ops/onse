@@ -78,7 +78,7 @@ final class PaymentAlerts
      * The last day before they may block it. An automatic charge may still
      * come in during its own day, so it is never urgent before the next one.
      */
-    private static function urgentFrom(ExpectedPayment $p): CarbonImmutable
+    public static function urgentFrom(ExpectedPayment $p): CarbonImmutable
     {
         $automatic = in_array($p->commitment->payment_method, [PaymentMethod::Card, PaymentMethod::DirectDebit], true);
 

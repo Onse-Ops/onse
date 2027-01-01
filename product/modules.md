@@ -207,25 +207,27 @@ Only these methods may depend on the edition. There are no `if (household)` chec
 
 Unfinished work blocks it. The screen lists what is open, with links:
 
-| Module                           | Can't be turned off while…                                           | Warning only                                                                                         |
-| -------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `payroll`                        | a run is submitted, or approved and not fully paid                   | drafts are kept                                                                                      |
-| `invoicing`                      | an issued invoice or bill is unpaid                                  | drafts are kept                                                                                      |
-| `agreements`                     | an agreement is waiting for signatures (its link would stop working) | expiry reminders stop                                                                                |
-| `employment`                     | a time-off request is waiting                                        | –                                                                                                    |
-| `crypto`                         | –                                                                    | transfers in the inbox stay unbooked; syncing stops, so balances go out of date                      |
-| `commitments`                    | –                                                                    | reminders about payments and expiring cards stop                                                     |
-| `compliance`                     | –                                                                    | reminders about expiring documents stop; directors without another role lose access to their company |
-| `structure`, `equity`, `budgets` | –                                                                    | –                                                                                                    |
+| Module                           | Can't be turned off while…                                             | Warning only                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `payroll`                        | a run is submitted, or approved and not fully paid                     | drafts are kept                                                                                      |
+| `invoicing`                      | an issued invoice or bill is unpaid                                    | drafts are kept                                                                                      |
+| `agreements`                     | an agreement is waiting for signatures (its link would stop working)   | expiry reminders stop                                                                                |
+| `employment`                     | a time-off request is waiting, or new payout details wait for approval | –                                                                                                    |
+| `crypto`                         | –                                                                      | transfers in the inbox stay unbooked; syncing stops, so balances go out of date                      |
+| `commitments`                    | –                                                                      | reminders about payments and expiring cards stop                                                     |
+| `compliance`                     | –                                                                      | reminders about expiring documents stop; directors without another role lose access to their company |
+| `structure`, `equity`, `budgets` | –                                                                      | –                                                                                                    |
 
 Plus the dependency rule from §3.2.
+
+The check runs when the switch is saved. Someone who submits a payroll, issues an invoice or sends an agreement in that same moment can still finish it afterwards. Nobody gains access and nothing is lost: the record is there when the module is on again. Locking every such step for it isn't worth it.
 
 ### Turning it on again
 
 Everything is back as it was, including role permissions. Three jobs need care so they don't flood people:
 
-- **Commitments.** `commitments:run` catches up with up to 12 drafts per commitment. After a break that would create months of drafts nobody asked for. Turning the module on first moves every commitment to its next date from today, without drafting.
-- **Payment alerts.** Payments that fell due during the break are not emailed as urgent.
+- **Commitments.** `commitments:run` catches up with up to 12 drafts per commitment. After a break that would create months of drafts nobody asked for. Turning the module on first moves every commitment to its next date from today, without drafting, and lays out the calendar from there.
+- **Payment alerts.** Payments whose last day passed during the break are not emailed as urgent. One that can still be paid in time is.
 - **Wallets.** Sync continues from where it stopped and brings in every missed transfer. That is wanted: the books need them.
 
 ## 5. Screen: Settings → Modules
@@ -254,7 +256,7 @@ Everything is back as it was, including role permissions. Three jobs need care s
 - Each blocker blocks; dependencies hold in both directions; two simultaneous switches can't leave a module on without what it needs.
 - Turning commitments off and on after three months creates no drafts.
 - Payroll and invoice entries still can't be edited while their module is off.
-- Ledger reports are identical before and after turning any module off.
+- Ledger reports show the same figures before and after turning modules off (the P&L loses its budget columns with `budgets`).
 
 All of it on Postgres as well as SQLite.
 
