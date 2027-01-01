@@ -140,6 +140,8 @@ class UserController extends Controller
         DB::transaction(function () use ($user, $data, $replaceRoles, $actor) {
             // Before deactivating: serialise with other owner-affecting changes.
             OwnerGuard::lock();
+            // Again under the lock: they may have become an owner just now.
+            abort_if($user->holdsOwnerRole() && ! $actor->access()->isOwner, 403, __('Only an owner can change an owner account.'));
 
             $takesOver = $data['email'] !== $user->email ? 'email' : ($data['is_active'] && ! $user->is_active ? 'is_active' : null);
             if ($takesOver !== null && ! $user->is($actor) && ! ComplianceGuard::covers($actor, $user)) {

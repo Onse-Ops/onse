@@ -541,10 +541,11 @@ class ComplianceTest extends TestCase
         $link($partly, $this->carol, $login->id)->assertSessionHasNoErrors();
         $this->assertTrue($login->fresh()->access()->can(Permission::ComplianceView, $this->opco));
 
-        // Nothing is granted while directors get no access by being one.
+        // The same while directors get no access: turning that on doesn't ask whose login it is.
         $link($admin, $this->carol, null);
         ComplianceSettings::save([...ComplianceSettings::all(), 'directors_manage' => false]);
-        $link($admin, $this->carol, $login->id)->assertSessionHasNoErrors();
+        $link($admin, $this->carol, $login->id)->assertSessionHasErrors('user_id');
+        $link($partly, $this->carol, $login->id)->assertSessionHasNoErrors();
     }
 
     public function test_signing_in_does_not_link_a_director_by_email(): void
@@ -561,6 +562,10 @@ class ComplianceTest extends TestCase
         $this->assertNotNull($signIn($this->bob), 'others are linked as before');
         $this->assertNull($signIn($this->carol));
         $this->assertFalse(User::query()->firstWhere('email', 'carol@example.com')->access()->can(Permission::ComplianceView, $this->opco));
+
+        ComplianceSettings::save([...ComplianceSettings::all(), 'directors_manage' => false]);
+        $this->assertNull($signIn($this->carol), 'it may be turned on later');
+        ComplianceSettings::save([...ComplianceSettings::all(), 'directors_manage' => true]);
 
         // Who handles the files already gets nothing new; neither does a former director.
         $role = Role::create(['name' => 'kyc', 'label' => 'KYC']);

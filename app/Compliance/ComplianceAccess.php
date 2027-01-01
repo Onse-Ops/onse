@@ -57,7 +57,7 @@ final class ComplianceAccess
     public static function mayOpenTo(User $actor, Person $person): bool
     {
         $access = $actor->access();
-        if ($access->granted(Permission::ComplianceView)) {
+        if ($access->isOwner) {
             return true;
         }
 

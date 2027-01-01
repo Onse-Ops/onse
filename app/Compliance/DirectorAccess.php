@@ -83,15 +83,11 @@ final class DirectorAccess
 
     /**
      * Whether $actor holds the compliance rights in every company the person
-     * directs, now or from a later date. $always: also while directors get no
-     * access, for changes nobody looks at again when that is turned on.
+     * directs, now or from a later date. Also while directors get no access:
+     * nobody looks at whose login it is again when that is turned on.
      */
-    public static function mayGrant(User $actor, Person $person, bool $always = false): bool
+    public static function mayGrant(User $actor, Person $person): bool
     {
-        if (! $always && ! ComplianceSettings::directorsManage()) {
-            return true;
-        }
-
         return EntityOfficer::query()->where('person_id', $person->id)->where('role', OfficerRole::Director)
             ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', now()->toDateString()))
             ->distinct()->pluck('entity_id')

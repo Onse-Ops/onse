@@ -83,7 +83,13 @@ final class ComplianceGuard
      */
     public static function covers(User $actor, User $user): bool
     {
+        if ($actor->access()->isOwner) {
+            return true;
+        }
         foreach ($user->roleAssignments()->with('role')->get() as $a) {
+            if ($a->role->isOwner()) {
+                return false; // everything, though the role stores no permissions
+            }
             foreach (self::within($a->role) as $permission) {
                 if (! $actor->access()->granted($permission, $a->entity_id)) {
                     return false;
@@ -92,7 +98,7 @@ final class ComplianceGuard
         }
         $person = $user->person()->first();
 
-        return $person === null || (DirectorAccess::mayGrant($actor, $person, always: true) && ComplianceAccess::mayOpenTo($actor, $person));
+        return $person === null || (DirectorAccess::mayGrant($actor, $person) && ComplianceAccess::mayOpenTo($actor, $person));
     }
 
     /** @return list<Permission> */

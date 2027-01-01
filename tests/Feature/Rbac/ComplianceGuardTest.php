@@ -256,6 +256,36 @@ class ComplianceGuardTest extends TestCase
         $this->save($this->admin, $login, [], ['email' => 'mine@example.com'])->assertSessionHasErrors('email');
     }
 
+    public function test_someone_who_becomes_an_owner_meanwhile_is_protected(): void
+    {
+        $user = User::factory()->create();
+        $old = $user->email;
+        $raced = false;
+        // The lock is taken after the first check: they become an owner in between.
+        Role::retrieved(function (Role $role) use (&$raced, $user) {
+            if (! $raced && $role->isOwner()) {
+                $raced = true;
+                $user->assignRole(SystemRole::Owner, null, RoleSource::Sso);
+            }
+        });
+
+        $this->save($this->admin, $user, [], ['email' => 'mine@example.com'])->assertForbidden();
+        $this->assertTrue($raced);
+        $this->assertSame($old, $user->fresh()->email);
+    }
+
+    public function test_general_files_of_someone_no_longer_a_party_are_opened_by_owners_only(): void
+    {
+        $former = Person::factory()->create();
+        $this->paper($former, 'source_of_funds', null);
+        $login = User::factory()->create();
+        $global = User::factory()->withRole($this->newRole('kyc-admin', ['users.manage', 'people.view', 'people.manage', 'compliance.view', 'compliance.manage']))->create();
+        $link = fn (User $by) => $this->actingAs($by->fresh())->put(route('persons.update', $former), ['legal_name' => $former->legal_name, 'user_id' => $login->id]);
+
+        $link($global)->assertSessionHasErrors('user_id');
+        $link($this->owner())->assertSessionHasNoErrors();
+    }
+
     private function paper(Person $person, string $type, ?int $entityId): PersonDocument
     {
         $paper = new PersonDocument;
