@@ -54,7 +54,7 @@ final class BankRules
             // Loans, dividends, owners' money: the approval limit doesn't look at those.
             throw new LedgerException(__('Only income and expenses can be booked without anyone looking.'), 'auto_post');
         }
-        if ($data['auto_post'] && ! array_any(BankText::words($words), fn (string $w) => mb_strlen($w) >= 3 && ! BankText::isGeneric($w))) {
+        if ($data['auto_post'] && ! array_any(BankText::words($words), fn (string $w) => mb_strlen($w) >= 3 && ! BankText::startsGeneric($w))) {
             throw new LedgerException(__('These words are on many lines. To book without anyone looking, name the payee.'), 'text');
         }
 
@@ -133,7 +133,7 @@ final class BankRules
         if ($rows->isEmpty()) {
             return null;
         }
-        $rules = BankRule::query()->with('counterparty')->where('entity_id', $account->entity_id)->get();
+        $rules = BankRule::query()->with(['counterparty', 'category'])->where('entity_id', $account->entity_id)->get();
         $payments = InboxPayment::forLines('bank_import_row_id', $rows->pluck('id')->all());
         $known = new KnownMoney($account, $rows, $this->rates);
         foreach ($rows as $row) {

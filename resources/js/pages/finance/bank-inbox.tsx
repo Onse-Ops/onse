@@ -401,7 +401,9 @@ export default function BankInbox({
                                                             />
                                                         )}
                                                     <BookDialog
-                                                        key={`${r.suggestion?.categoryId}-${r.suggestion?.counterpartyId}`}
+                                                        key={JSON.stringify(
+                                                            r.suggestion,
+                                                        )}
                                                         row={r}
                                                         categories={categoriesFor(
                                                             isOut(r),

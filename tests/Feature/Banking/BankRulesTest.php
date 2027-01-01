@@ -11,6 +11,8 @@ use App\Enums\SystemRole;
 use App\Jobs\ApplyBankRulesJob;
 use App\Ledger\Categories;
 use App\Ledger\EntryChanges;
+use App\Ledger\Ledger;
+use App\Ledger\LineInput;
 use App\Ledger\Operations\RecordCashflow;
 use App\Models\BankImportRow;
 use App\Models\BankRule;
@@ -21,9 +23,13 @@ use App\Models\ExpectedPayment;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
+use App\Models\PayrollLine;
+use App\Models\PayrollPayment;
 use App\Models\PayrollRun;
 use App\Models\Person;
 use App\Models\User;
+use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -341,22 +347,73 @@ class BankRulesTest extends LedgerTestCase
         $this->assertSame('booked', $this->one('-120.10', 'HETZNER', '4'));
     }
 
+    public function test_an_invoice_to_a_company_of_the_group_is_recognised(): void
+    {
+        $b = $this->entity('BETA');
+        $b->update(['name' => 'Beta Studio']);
+        Invoice::query()->forceCreate(['entity_id' => $this->a->id, 'kind' => InvoiceKind::Sales, 'type' => 'invoice', 'status' => 'issued', 'partner_entity_id' => $b->id, 'currency_code' => 'EUR', 'issue_date' => '2026-01-10', 'subtotal' => '10000', 'tax_total' => '0', 'total' => '10000', 'paid_total' => '0']);
+        $this->rule('beta', '4100', direction: 'in');
+        $this->assertSame('pending', $this->one('4000', 'BETA part'));
+    }
+
+    public function test_a_transfer_between_own_accounts_waits(): void
+    {
+        $other = $this->moneyAccount($this->a, name: 'Revolut');
+        $this->rule('revolut');
+        $this->import([['1000', 'Top up']], $other, '2026-01-14');
+        $this->assertSame('pending', $this->one('-1000', 'REVOLUT TOP UP', '1'));
+        $this->assertSame('booked', $this->one('-9', 'REVOLUT FEE', '2'));
+    }
+
+    public function test_an_entry_with_several_bank_lines_counts_as_one(): void
+    {
+        $this->rule('hosting');
+        $line = fn (string $code, string $side, string $amount) => new LineInput($this->account($this->a, $code), $side === 'debit', 'EUR', BigDecimal::of($amount), BigDecimal::one());
+        $bank = fn (string $amount) => new LineInput($this->bank->glAccount, false, 'EUR', BigDecimal::of($amount), BigDecimal::one());
+        $ledger = app(Ledger::class);
+        $ledger->post($ledger->createDraft($this->a, CarbonImmutable::parse('2026-01-14'), 'two', JournalType::Manual, [$line('6400', 'debit', '102'), $bank('100'), $bank('2')], $this->finance, []), $this->finance);
+        $this->assertSame('pending', $this->one('-102', 'HOSTING', '1'));
+        $this->assertSame('booked', $this->one('-100', 'HOSTING', '2'));
+    }
+
+    public function test_what_a_person_ignored_is_not_booked_from_another_feed(): void
+    {
+        $this->import([['-20', 'FIGMA private']]);
+        app(BankInbox::class)->ignore($this->row('FIGMA private'), $this->finance);
+        $this->rule('figma');
+        $this->assertSame('pending', $this->one('-20', 'FIGMA', null));
+    }
+
     public function test_salaries_are_left_to_payroll(): void
     {
         $person = Person::factory()->create(['legal_name' => 'Jane Doe', 'preferred_name' => null]);
         $engagement = Engagement::query()->create(['person_id' => $person->id, 'entity_id' => $this->a->id, 'type' => 'employment', 'title' => 'Dev', 'start_date' => '2026-01-01']);
         $engagement->compensations()->create(['amount' => '3000', 'currency_code' => 'EUR', 'period' => 'monthly', 'effective_from' => '2026-01-01']);
         $this->rule('jane', '6100');
-        $this->rule('wages', '6100');
+        $this->rule('wages');
+        $this->rule('taxoffice', '6200');
         $this->actingAs($this->owner());
         $this->post(route('payroll.store'), ['entity_id' => $this->a->id, 'month' => '2026-01'])->assertSessionHasNoErrors();
         $run = PayrollRun::query()->sole();
         $this->post(route('payroll.submit', $run))->assertSessionHasNoErrors();
         $this->post(route('payroll.approve', $run))->assertSessionHasNoErrors();
 
+        $second = PayrollLine::query()->sole()->replicate();
+        $second->forceFill(['person_id' => Person::factory()->create()->id, 'engagement_id' => null, 'compensation_id' => null, 'base' => '4000', 'computed_base' => '4000'])->save();
+        $this->assertSame('pending', $this->one('-7000', 'WAGES for everyone', '0'));
+        $this->assertSame('pending', $this->one('-310', 'TAXOFFICE', '00')); // the run booked that cost
         $this->assertSame('pending', $this->one('-1000', 'DOE JANE advance', '1'));
         $this->assertSame('pending', $this->one('-3000', 'WAGES', '2'));
         $this->assertSame('booked', $this->one('-40', 'WAGES lunch', '3'));
+
+        // Paid too much: it comes back from her, it is no income.
+        $entry = JournalEntry::query()->latest('id')->firstOrFail();
+        PayrollPayment::query()->forceCreate(['payroll_run_id' => $run->id, 'journal_entry_id' => $entry->id, 'money_account_id' => $this->bank->id, 'date' => '2026-01-14', 'overpaid' => '500', 'overpaid_functional' => '500', 'overpaid_person_id' => $person->id]);
+        $this->rule('jane', '4100', direction: 'in');
+        $this->rule('refundable', '4100', direction: 'in');
+        $this->assertSame('pending', $this->one('200', 'JANE DOE', '4'));
+        $this->assertSame('pending', $this->one('500', 'REFUNDABLE', '5'));
+        $this->assertSame('booked', $this->one('300', 'REFUNDABLE', '6'));
     }
 
     public function test_the_importer_must_still_be_allowed_when_the_job_runs(): void
@@ -410,10 +467,10 @@ class BankRulesTest extends LedgerTestCase
         $this->assertNotNull(ExpectedPayment::query()->where('bank_import_row_id', $this->row('LANDLORD rent')->id)->first());
 
         // When both say the same, the rule books it and the payment stays made.
-        app(BankInbox::class)->ignore($this->row('LANDLORD rent'), $this->finance);
         $rule->delete();
         $this->rule('landlord', '6500', counterparty: $vendor->id);
         ExpectedPayment::query()->update(['bank_import_row_id' => null, 'status' => 'open', 'manual_only' => false]);
+        BankImportRow::query()->delete();
         $this->assertSame('booked', $this->one('-100', 'LANDLORD rent 2', '2'));
         $this->assertSame(['paid', $this->row('LANDLORD rent 2')->id], array_values(ExpectedPayment::query()->toBase()->orderBy('due_on')->first(['status', 'bank_import_row_id']) |> get_object_vars(...)));
     }
@@ -425,6 +482,7 @@ class BankRulesTest extends LedgerTestCase
         $this->post(route('finance.bank-rules.store'), [...$data, 'auto_post' => false])->assertSessionHasNoErrors();
         $cost = [...$data, 'category_id' => $this->account($this->a, '6400')->id];
         $this->post(route('finance.bank-rules.store'), [...$cost, 'text' => 'Card payment 123'])->assertSessionHasErrors('text');
+        $this->post(route('finance.bank-rules.store'), [...$cost, 'text' => 'car'])->assertSessionHasErrors('text'); // begins CARD
         $this->post(route('finance.bank-rules.store'), [...$cost, 'text' => 'Card payment', 'auto_post' => false])->assertSessionHasNoErrors();
 
         // A rule stays in its company: lines it booked name it there.

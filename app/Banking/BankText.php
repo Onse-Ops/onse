@@ -56,4 +56,10 @@ final class BankText
         return ! preg_match('/\p{L}/u', $word) || in_array($word, CategorySuggestions::GENERIC, true)
             || in_array($word, ['gmbh', 'ltd', 'limited', 'inc', 'llc', 'corp', 'company', 'group', 'lda', 'тов', 'фоп', 'ооо', 'ип'], true);
     }
+
+    /** Words match by how they begin, so "car" is on every "CARD" line. */
+    public static function startsGeneric(string $word): bool
+    {
+        return self::isGeneric($word) || array_any(CategorySuggestions::GENERIC, fn (string $g) => str_starts_with($g, $word));
+    }
 }
