@@ -88,7 +88,7 @@ export default function Categories({
 
                 {(['income', 'expense'] as const).map((kind) => (
                     <section key={kind} className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                             <h2 className="text-lg font-semibold">
                                 {kind === 'income'
                                     ? t('Income')

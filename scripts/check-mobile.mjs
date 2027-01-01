@@ -16,7 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = path.join(ROOT, 'storage/framework/testing/phone');
-const WIDTHS = [390, 360];
+/** 340 is a 360 px phone with room for fonts wider than ours. */
+const WIDTHS = [390, 340];
 const HEIGHT = 844;
 const EDITIONS = ['business', 'household'];
 const words = process.argv.slice(2);

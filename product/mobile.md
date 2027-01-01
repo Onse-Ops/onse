@@ -67,7 +67,7 @@ Push messages for what is already emailed: a payment that may be blocked, someth
 
 ## 8. Staying that way
 
-`npm run check:mobile` opens every page of both editions at 360 and 390 px and fails when something is cut off, when a page outside a short list of grids scrolls sideways, or when the script of a page breaks. It took 15 seconds for 134 pages in a trial. It runs in CI.
+`npm run check:mobile` opens every page of both editions at 340 and 390 px and fails when something is cut off, when a page outside a short list of grids scrolls sideways, or when the script of a page breaks. It took 15 seconds for 134 pages in a trial. It runs in CI.
 
 ## 9. Delivery
 
