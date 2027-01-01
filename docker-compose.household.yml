@@ -77,7 +77,7 @@ services:
             timeout: 5s
             retries: 10
 
-    # One folder per backup: database.dump and files.tar.gz.
+    # One folder per backup: database.dump, files.tar.gz and which server made it.
     #   docker compose run --rm --no-deps backup now
     #   docker compose run --rm --no-deps backup restore 2027-01-31_030000
     backup:
@@ -111,6 +111,11 @@ services:
                 umask 077
                 fail() { echo "backup: $$1" >&2; exit 1; }
 
+                # Which installation made a backup: differs on every new database server.
+                server_id() {
+                    psql -d postgres -Atc 'select system_identifier from pg_control_system()'
+                }
+
                 make_backup() (
                     name=$$(date +%Y-%m-%d_%H%M%S)
                     part="/backups/.unfinished-$$name"
@@ -124,15 +129,21 @@ services:
                         && pg_restore -l "$$part/database.dump" >/dev/null \
                         && mkdir -p /storage/app \
                         && tar -czf "$$part/files.tar.gz" -C /storage app \
-                        && chown -R "$$(stat -c %u:%g /backups)" "$$part" \
+                        && { server_id > "$$part/server" || true; } \
+                        && { chown -R "$$(stat -c %u:%g /backups)" "$$part" || echo 'backup: could not change the owner of the files (kept)' >&2; } \
                         && mv "$$part" "/backups/$$name" \
                         && echo "backup: made $$name"
                 )
 
-                # Only folders this service named itself, and only after a good backup.
+                # Only after a good backup, only those this installation made (not one
+                # brought over to restore), and never the newest seven.
                 clean_up() {
-                    for d in /backups/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]; do
-                        [ -d "$$d" ] || continue
+                    me=$$(server_id) && [ -n "$$me" ] || return 0
+                    kept=0
+                    for d in $$(ls -d /backups/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9] | sort -r); do
+                        [ "$$(cat "$$d/server" 2>/dev/null)" = "$$me" ] || continue
+                        kept=$$((kept + 1))
+                        [ "$$kept" -gt 7 ] || continue
                         if [ -n "$$(find "$$d" -maxdepth 0 -mtime +"$$BACKUP_KEEP_DAYS")" ]; then
                             rm -rf "$$d"
                             echo "backup: removed $$d"
@@ -172,6 +183,8 @@ services:
                         ;;
                     nightly)
                         # Every 5 minutes: is it time, and is today's still missing? Survives restarts and sleep.
+                        case "$$BACKUP_HOUR" in [0-9]|[01][0-9]|2[0-3]) ;; *) fail "BACKUP_HOUR is '$$BACKUP_HOUR': use a whole hour from 0 to 23" ;; esac
+                        case "$$BACKUP_KEEP_DAYS" in ''|*[!0-9]*) fail "BACKUP_KEEP_DAYS is '$$BACKUP_KEEP_DAYS': use a number of days" ;; esac
                         trap 'exit 0' TERM INT
                         while true; do
                             if [ "$$(date +%-H)" -ge "$$BACKUP_HOUR" ] && ! ls -d /backups/"$$(date +%Y-%m-%d)"_* >/dev/null 2>&1; then

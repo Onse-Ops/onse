@@ -25,6 +25,10 @@ return [
     // chart of accounts, P&L lines and roles. Can't be changed afterwards.
     'edition' => env('ONSE_EDITION') ?: 'business',
 
+    // Name in the browser tab; empty = the one the frontend was built with.
+    // Not app.name: its default can't change, sessions and cache keys use it.
+    'name' => env('APP_NAME'),
+
     // qpdf stamps signatures into uploaded PDFs (signature boxes); without
     // it, uploads are signed on a certificate page only.
     'qpdf' => env('QPDF_BINARY', 'qpdf'),

@@ -90,4 +90,12 @@ class HouseholdInstallTest extends HouseholdTestCase
         $this->assertContains('storage:/app/storage', $services['app']['volumes']);
         $this->assertSame($services['postgres']['image'], $services['backup']['image']);
     }
+
+    public function test_the_tab_shows_the_name_of_the_instance(): void
+    {
+        config(['onse.name' => 'Onse Home']);
+        $this->get(route('login'))->assertSee('<meta name="application-name" content="Onse Home">', false);
+        config(['onse.name' => null]);
+        $this->get(route('login'))->assertDontSee('application-name', false);
+    }
 }

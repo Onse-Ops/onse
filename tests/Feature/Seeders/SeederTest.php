@@ -40,6 +40,19 @@ class SeederTest extends TestCase
         $this->assertTrue(password_verify('secret-pass', $boss->password));
     }
 
+    public function test_the_next_start_does_not_bring_back_the_email_an_owner_left(): void
+    {
+        config(['onse.admin.email' => 'first@example.com', 'onse.admin.password' => 'from-the-env-file']);
+        $this->seed(DatabaseSeeder::class);
+        $owner = User::query()->where('email', 'first@example.com')->sole();
+        $owner->forceFill(['email' => 'moved@example.com', 'password' => 'my-own-password'])->save();
+
+        $this->seed(DatabaseSeeder::class);
+        $this->assertSame(['moved@example.com'], User::query()->owners()->pluck('email')->all());
+        $this->assertDatabaseMissing('users', ['email' => 'first@example.com']);
+        $this->assertTrue(password_verify('my-own-password', $owner->fresh()->password));
+    }
+
     public function test_demo_data_only_when_enabled(): void
     {
         $this->seed(DatabaseSeeder::class);

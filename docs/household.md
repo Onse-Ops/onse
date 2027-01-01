@@ -35,7 +35,7 @@ Open `.env` and set the address you will use (`APP_URL`), your name and your ema
 docker compose up -d
 ```
 
-Open the address and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Four short questions follow: the name and main currency, your accounts, crypto or not, and who else uses it. Change the password afterwards in your settings; the one in `.env` is only used the first time.
+Open the address and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Four short questions follow: the name and main currency, your accounts, crypto or not, and who else uses it. Change the password afterwards in your settings; the one in `.env` is only used while there is no owner yet.
 
 It is installed as a household for good: a business needs its own, separate installation.
 
@@ -46,7 +46,7 @@ It is installed as a household for good: a business needs its own, separate inst
 | `ONSE_VERSION`                                                                                      | Version to run, such as `1.5`. Default: the latest                                                                                          |
 | `ONSE_PORT`                                                                                         | Port, default `8180`. `127.0.0.1:8180` allows only a proxy on the same machine                                                              |
 | `APP_LOCALE`                                                                                        | Language before sign-in: `en`, `uk`, `ru`, `pt`                                                                                             |
-| `BACKUP_HOUR`, `BACKUP_TIMEZONE`, `BACKUP_KEEP_DAYS`, `BACKUP_DIR`                                  | Default: after 3:00 UTC, 30 days, `./backups`                                                                                               |
+| `BACKUP_HOUR`, `BACKUP_TIMEZONE`, `BACKUP_KEEP_DAYS`, `BACKUP_DIR`                                  | The hour is a whole number from 0 to 23. Default: 3, UTC, 30 days, `./backups`. The newest seven are always kept                            |
 | `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Email: invitations, forgotten passwords, payment reminders. Without it the owner gets password links to pass on, and there are no reminders |
 | `TRUSTED_PROXIES`                                                                                   | Address of your reverse proxy, so that Onse knows the page is open over https                                                               |
 
@@ -75,7 +75,7 @@ docker compose run --rm --no-deps backup restore 2027-01-31_030000
 docker compose up -d
 ```
 
-The backup is read completely before anything is replaced, so a damaged one changes nothing. What was there before is kept until the next restore, as the database `onse_before_restore` and the folder `app_before_restore` in the storage volume. Use the version of Onse the backup was made with, or a newer one.
+The backup is read completely before anything is replaced, so a damaged one changes nothing. The clean-up of old backups leaves those from another machine alone. What was there before is kept until the next restore, as the database `onse_before_restore` and the folder `app_before_restore` in the storage volume. Use the version of Onse the backup was made with, or a newer one.
 
 ## 5. Update
 
@@ -99,7 +99,7 @@ Whoever runs the server can read everything in it, whatever the roles say. Priva
 From a copy of the repository, without touching another local installation:
 
 ```bash
-ONSE_EDITION=household docker compose -p onse-home-try up --build
+ONSE_EDITION=household APP_NAME='Onse Home' docker compose -p onse-home-try up --build
 ```
 
 It opens on http://localhost:8180 with a sample family. Sign in as `admin@example.com`, `adult@example.com` or `viewer@example.com`, password `password`. Never use sample data for real books.
