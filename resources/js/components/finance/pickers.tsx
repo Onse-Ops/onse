@@ -352,9 +352,12 @@ export function AmountInput({
     currency,
     disabled,
     className,
+    negative = false,
     ...rest
 }: {
     id?: string;
+    /** May be below zero: a keyboard with a minus (phones' number pads have none). */
+    negative?: boolean;
     value: string;
     onChange: (v: string) => void;
     currency?: string | null;
@@ -368,7 +371,7 @@ export function AmountInput({
         <div className={cn('relative', className)}>
             <Input
                 id={id}
-                inputMode="decimal"
+                inputMode={negative ? 'text' : 'decimal'}
                 autoComplete="off"
                 value={value}
                 onChange={(e) => onChange(e.target.value)}

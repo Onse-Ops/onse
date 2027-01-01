@@ -5,6 +5,7 @@ namespace App\Commitments;
 use App\Enums\InvoiceKind;
 use App\Enums\InvoiceStatus;
 use App\Enums\JournalStatus;
+use App\Enums\MoneyAccountType;
 use App\Enums\Permission;
 use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\MissingRateException;
@@ -58,8 +59,11 @@ final class PaymentCalendar
             ->count();
     }
 
-    /** @return array<string, mixed> */
-    public function build(User $user, ?int $entityId = null): array
+    /**
+     * @param  int  $fundingDays  how far "can the accounts cover it" looks
+     * @return array<string, mixed>
+     */
+    public function build(User $user, ?int $entityId = null, int $fundingDays = self::FUNDING_DAYS): array
     {
         $today = CarbonImmutable::today();
         $until = $today->addDays(self::DAYS);
@@ -94,6 +98,7 @@ final class PaymentCalendar
                 'method' => $c->payment_method?->label(),
                 'methodKey' => $c->payment_method?->value,
                 'entityId' => $c->entity_id,
+                'accountId' => $c->money_account_id,
                 'accountName' => $c->moneyAccount->name,
                 'mine' => $c->responsibles->contains('id', $user->id),
                 // Nobody active looks after it: finance has to.
@@ -172,7 +177,7 @@ final class PaymentCalendar
                 'income' => Money::str(Money::round($sums['income'], $currency)),
                 'missingRates' => array_keys($missing),
             ],
-            'accounts' => $this->funding($user, $payments, $data, $today),
+            'accounts' => $this->funding($user, $payments, $data, $today, $fundingDays),
         ];
     }
 
@@ -239,6 +244,7 @@ final class PaymentCalendar
             'varies' => false,
             'methodKey' => null,
             'entityId' => $i->entity_id,
+            'accountId' => null,
             'accountName' => null,
             'mine' => false,
             'unattended' => false,
@@ -294,9 +300,9 @@ final class PaymentCalendar
      * @param  array<int, CarbonImmutable>  $data
      * @return list<array<string, mixed>>
      */
-    private function funding(User $user, Collection $payments, array $data, CarbonImmutable $today): array
+    private function funding(User $user, Collection $payments, array $data, CarbonImmutable $today, int $days): array
     {
-        $week = $today->addDays(self::FUNDING_DAYS);
+        $week = $today->addDays($days);
         $booked = JournalEntry::query()->where('status', JournalStatus::Posted)->whereDoesntHave('reversedBy')
             ->whereIn('id', $payments->map(fn (ExpectedPayment $p) => $p->commitment->last_entry_id)->filter()->unique()->values())
             ->get(['id', 'date'])->mapWithKeys(fn (JournalEntry $e) => [$e->id => $e->date->toDateString()]);
@@ -323,6 +329,10 @@ final class PaymentCalendar
                 $needed = $needed->plus($value ?? BigDecimal::zero());
             }
             $balance = BigDecimal::of($balances[$m->id]['native']);
+            // A card below zero runs on credit: what is left of it isn't known.
+            if ($m->type === MoneyAccountType::Card && $balance->isNegative()) {
+                continue;
+            }
             $out[] = [
                 'id' => $m->id,
                 'entityId' => $m->entity_id,

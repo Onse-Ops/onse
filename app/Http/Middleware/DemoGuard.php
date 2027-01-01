@@ -32,6 +32,7 @@ class DemoGuard
         'admin.users.store',
         'admin.users.update',
         'admin.users.password-link',
+        'setup.books', 'setup.accounts', 'setup.crypto', 'setup.people', 'setup.finish',
         'admin.roles.store',
         'admin.roles.update',
         'admin.roles.destroy',

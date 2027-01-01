@@ -3,6 +3,8 @@
 namespace App\Modules;
 
 use App\Enums\SystemRole;
+use App\Home\HomeWidgets;
+use App\Setup\Setup;
 use App\Support\Locales;
 use App\Support\Settings;
 use RuntimeException;
@@ -115,6 +117,34 @@ enum Edition: string
         return match ($this) {
             self::Business => ['lines' => config('pnl.lines'), 'accounts' => config('pnl.accounts')],
             self::Household => config('household.pnl'),
+        };
+    }
+
+    /**
+     * Questions to the owner of a new instance (App\Setup\Setup), in order;
+     * empty = none.
+     *
+     * @return list<string>
+     */
+    public function setupSteps(): array
+    {
+        return match ($this) {
+            self::Business => [],
+            self::Household => [Setup::BOOKS, Setup::ACCOUNTS, Setup::CRYPTO, Setup::PEOPLE],
+        };
+    }
+
+    /**
+     * What the home screen is made of (App\Home\HomeWidgets), in order;
+     * empty = the dashboard.
+     *
+     * @return list<string>
+     */
+    public function homeWidgets(): array
+    {
+        return match ($this) {
+            self::Business => [],
+            self::Household => [HomeWidgets::HAVE, HomeWidgets::MONTH, HomeWidgets::TO_SORT, HomeWidgets::DUE, HomeWidgets::BUDGET],
         };
     }
 

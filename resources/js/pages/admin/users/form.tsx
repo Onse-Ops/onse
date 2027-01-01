@@ -7,6 +7,7 @@ import {
     type EntityOption,
     type RoleOption,
 } from '@/components/admin/assignments-editor';
+import { PasswordLinkCard } from '@/components/admin/password-link-card';
 import { PageHeader } from '@/components/admin/page-header';
 import { RoleBadge } from '@/components/admin/role-badge';
 import InputError from '@/components/input-error';
@@ -129,6 +130,7 @@ export default function UserForm({
                         )
                     }
                 />
+                <PasswordLinkCard />
 
                 <Card>
                     <CardHeader>

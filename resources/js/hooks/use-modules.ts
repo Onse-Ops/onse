@@ -10,3 +10,20 @@ export function useModules(): (key: string) => boolean {
 
     return (key) => modules?.[key] !== false;
 }
+
+/**
+ * Whether anything reads a company's registration details (legal name,
+ * registration and tax numbers): invoices, contracts, payroll, KYC and the
+ * ownership records. With all of those off they are left out of the page.
+ */
+export function useRegistrationDetails(): boolean {
+    const on = useModules();
+
+    return [
+        'invoicing',
+        'agreements',
+        'payroll',
+        'compliance',
+        'structure',
+    ].some(on);
+}

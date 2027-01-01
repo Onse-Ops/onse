@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Admin\CreateUser;
 use App\Actions\Rbac\ComplianceGuard;
 use App\Actions\Rbac\OwnerGuard;
 use App\Actions\Rbac\ReplaceManualRoles;
-use App\Audit\Audit;
 use App\Auth\AuthSettings;
+use App\Auth\PasswordLinks;
 use App\Enums\RoleSource;
 use App\Http\Controllers\Controller;
 use App\Models\RoleAssignment;
@@ -65,32 +66,22 @@ class UserController extends Controller
         ]);
     }
 
-    public function store(Request $request, ReplaceManualRoles $replaceRoles): RedirectResponse
+    public function store(Request $request, CreateUser $create): RedirectResponse
     {
         $data = $this->validated($request);
 
         $actor = $request->user();
 
-        $user = DB::transaction(function () use ($data, $replaceRoles, $actor) {
-            $user = User::create([
-                'name' => $data['name'],
-                'email' => $data['email'],
-                'locale' => $data['locale'],
-                'is_active' => $data['is_active'],
-            ]);
-            // An administrator vouches for the address (it may auto-link a person).
-            $user->forceFill(['email_verified_at' => now()])->save();
-
-            $replaceRoles->handle($user, $data['assignments'], $actor);
-
-            return $user;
-        });
+        $user = $create->handle($data, $data['assignments'], $actor);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('User created.')]);
 
         if (($data['send_password_link'] ?? false) && AuthSettings::localAllowedFor($user->email)) {
-            Password::sendResetLink(['email' => $user->email]);
+            $link = PasswordLinks::send($user, $actor);
+            Inertia::flash('passwordLink', $link['link']);
+            if ($link['error'] !== null) {
+                Inertia::flash('toast', ['type' => 'error', 'message' => $link['error']]);
+            }
         }
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('User created.')]);
 
         return to_route('admin.users.edit', $user);
     }
@@ -176,12 +167,13 @@ class UserController extends Controller
         abort_unless(AuthSettings::localAllowedFor($user->email), 404);
         abort_if($user->holdsOwnerRole() && ! $request->user()->access()->isOwner, 403);
 
-        $status = Password::sendResetLink(['email' => $user->email]);
-        Audit::log('password_link_sent', $user, ['sent' => $status === Password::RESET_LINK_SENT]);
-
-        Inertia::flash('toast', $status === Password::RESET_LINK_SENT
-            ? ['type' => 'success', 'message' => __('Password link sent to :email.', ['email' => $user->email])]
-            : ['type' => 'error', 'message' => __($status)]);
+        $link = PasswordLinks::send($user, $request->user());
+        Inertia::flash('passwordLink', $link['link']);
+        if ($link['link'] === null) {
+            Inertia::flash('toast', $link['sent']
+                ? ['type' => 'success', 'message' => __('Password link sent to :email.', ['email' => $user->email])]
+                : ['type' => 'error', 'message' => $link['error']]);
+        }
 
         return back();
     }

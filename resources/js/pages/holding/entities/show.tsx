@@ -51,7 +51,7 @@ import {
     PeoplePolicyCard,
     type PeoplePolicy,
 } from '@/components/people/people-policy-card';
-import { useModules } from '@/hooks/use-modules';
+import { useModules, useRegistrationDetails } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import {
     countryName,
@@ -177,6 +177,7 @@ export default function EntityShow({
 }: Props) {
     const { t, locale } = useTrans();
     const on = useModules();
+    const details = useRegistrationDetails();
 
     const personLink = (id: number, name: string | null) =>
         canViewPeople ? (
@@ -299,25 +300,31 @@ export default function EntityShow({
                                             locale,
                                         )}
                                     />
-                                    <Detail
-                                        label={t('Registration number')}
-                                        value={entity.registration_number}
-                                    />
-                                    <Detail
-                                        label={t('Incorporation date')}
-                                        value={formatDate(
-                                            entity.incorporation_date,
-                                            locale,
-                                        )}
-                                    />
-                                    <Detail
-                                        label={t('Tax ID')}
-                                        value={entity.tax_id}
-                                    />
-                                    <Detail
-                                        label={t('VAT ID')}
-                                        value={entity.vat_id}
-                                    />
+                                    {details && (
+                                        <>
+                                            <Detail
+                                                label={t('Registration number')}
+                                                value={
+                                                    entity.registration_number
+                                                }
+                                            />
+                                            <Detail
+                                                label={t('Incorporation date')}
+                                                value={formatDate(
+                                                    entity.incorporation_date,
+                                                    locale,
+                                                )}
+                                            />
+                                            <Detail
+                                                label={t('Tax ID')}
+                                                value={entity.tax_id}
+                                            />
+                                            <Detail
+                                                label={t('VAT ID')}
+                                                value={entity.vat_id}
+                                            />
+                                        </>
+                                    )}
                                     <Detail
                                         label={t('Functional currency')}
                                         value={entity.functional_currency}

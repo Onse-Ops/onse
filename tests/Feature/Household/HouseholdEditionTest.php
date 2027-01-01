@@ -254,8 +254,8 @@ class HouseholdEditionTest extends HouseholdTestCase
         $value(['kind_id' => $this->account($books, '1700')->id, 'name' => 'Flat'], '2026-06-02', '300000');
         $value(['account_id' => GlAccount::query()->where('name', 'Flat')->value('id')], '2026-06-10', '310000');
 
-        $month = $this->get(route('dashboard'))->assertOk()->inertiaProps('pnl')['mtd'];
-        $this->assertSame(['3000', '1000', '2000'], [$month['revenue'], $month['costs'], $month['net']]);
+        $month = $this->get(route('dashboard'))->assertOk()->inertiaProps('widgets')['month'];
+        $this->assertSame(['3000', '1000', '2000'], [$month['in'], $month['out'], $month['left']]);
     }
 
     public function test_filling_a_budget_from_pay_says_when_the_report_has_no_line_for_it(): void

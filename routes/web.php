@@ -61,6 +61,7 @@ use App\Http\Controllers\Pnl\BudgetController;
 use App\Http\Controllers\Pnl\PnlController;
 use App\Http\Controllers\Pnl\PnlStructureController;
 use App\Http\Controllers\PortalController;
+use App\Http\Controllers\SetupController;
 use App\Http\Middleware\RequirePasswordIfSet;
 use Illuminate\Support\Facades\Route;
 
@@ -87,6 +88,15 @@ Route::middleware('guest')->group(function () {
 
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+    // First questions to the owner; 404 in an edition without them (Edition::setupSteps).
+    Route::prefix('setup')->name('setup.')->controller(SetupController::class)->group(function () {
+        Route::post('books', 'books')->name('books');
+        Route::post('accounts', 'accounts')->name('accounts');
+        Route::post('crypto', 'crypto')->name('crypto');
+        Route::post('people', 'people')->name('people');
+        Route::post('finish', 'finish')->name('finish');
+        Route::get('{step?}', 'show')->name('show');
+    });
     Route::put('current-entity', CurrentEntityController::class)->name('current-entity.update');
 
     // Holding: every action authorises per entity (view anywhere / manage per entity).

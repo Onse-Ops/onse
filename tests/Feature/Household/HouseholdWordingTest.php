@@ -125,8 +125,8 @@ class HouseholdWordingTest extends HouseholdTestCase
         $this->assertSame('Операції', __('Transactions', [], 'uk'));
 
         $owner = $this->theOwner();
-        $this->assertSame('Payee', $this->actingAs($owner)->get(route('dashboard'))->inertiaProps('translations')['Counterparty']);
+        $this->assertSame('Payee', $this->actingAs($owner)->get(route('holding.entities.index'))->inertiaProps('translations')['Counterparty']);
         $owner->forceFill(['locale' => 'uk'])->save();
-        $this->assertSame('Отримувач', $this->actingAs($owner->fresh())->get(route('dashboard'))->inertiaProps('translations')['Counterparty']);
+        $this->assertSame('Отримувач', $this->actingAs($owner->fresh())->get(route('holding.entities.index'))->inertiaProps('translations')['Counterparty']);
     }
 }
