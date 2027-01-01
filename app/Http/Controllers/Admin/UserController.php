@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Rbac\ComplianceGuard;
 use App\Actions\Rbac\OwnerGuard;
 use App\Actions\Rbac\ReplaceManualRoles;
 use App\Audit\Audit;
@@ -117,7 +118,7 @@ class UserController extends Controller
             ...$this->formOptions(),
             'canSendPasswordLink' => AuthSettings::localAllowedFor($user->email),
             // Owner accounts can only be changed by an owner.
-            'canEdit' => ! $user->access()->isOwner || request()->user()->access()->isOwner,
+            'canEdit' => ! $user->holdsOwnerRole() || request()->user()->access()->isOwner,
         ]);
     }
 
@@ -132,13 +133,22 @@ class UserController extends Controller
 
         $actor = $request->user();
 
-        if ($user->access()->isOwner && ! $actor->access()->isOwner) {
+        if ($user->holdsOwnerRole() && ! $actor->access()->isOwner) {
             abort(403, __('Only an owner can change an owner account.'));
         }
 
         DB::transaction(function () use ($user, $data, $replaceRoles, $actor) {
             // Before deactivating: serialise with other owner-affecting changes.
             OwnerGuard::lock();
+            // Again under the lock: they may have become an owner just now.
+            abort_if($user->holdsOwnerRole() && ! $actor->access()->isOwner, 403, __('Only an owner can change an owner account.'));
+
+            $takesOver = $data['email'] !== $user->email ? 'email' : ($data['is_active'] && ! $user->is_active ? 'is_active' : null);
+            if ($takesOver !== null && ! $user->is($actor) && ! ComplianceGuard::covers($actor, $user)) {
+                throw ValidationException::withMessages([$takesOver => $takesOver === 'email'
+                    ? __('This account has access to compliance files. Only someone who has the same access, or an owner, can change its email.')
+                    : __('This account has access to compliance files. Only someone who has the same access, or an owner, can activate it.')]);
+            }
 
             $user->update([
                 'name' => $data['name'],
@@ -164,7 +174,7 @@ class UserController extends Controller
     {
         abort_if($user->isIntegration(), 404);
         abort_unless(AuthSettings::localAllowedFor($user->email), 404);
-        abort_if($user->access()->isOwner && ! $request->user()->access()->isOwner, 403);
+        abort_if($user->holdsOwnerRole() && ! $request->user()->access()->isOwner, 403);
 
         $status = Password::sendResetLink(['email' => $user->email]);
         Audit::log('password_link_sent', $user, ['sent' => $status === Password::RESET_LINK_SENT]);

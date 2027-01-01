@@ -166,7 +166,7 @@ class McpEndRecordsTest extends LedgerTestCase
         $this->end($manager, $until('2026-03-31'))->assertSee('"ok":1');
         $this->end($manager, $until('2025-06-30'))->assertSee('"ok":1');
 
-        $this->end($with('entities.view', 'entities.manage', 'people.view', 'compliance.manage'), $until('2099-12-31'))->assertSee('"ok":1');
+        $this->end($with('entities.view', 'entities.manage', 'people.view', 'compliance.view', 'compliance.manage'), $until('2099-12-31'))->assertSee('"ok":1');
         $this->assertTrue($login->fresh()->can('compliance.view', $a));
     }
 }

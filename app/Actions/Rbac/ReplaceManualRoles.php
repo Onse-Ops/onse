@@ -16,7 +16,8 @@ final class ReplaceManualRoles
     /**
      * @param  list<array{role_id: int, entity_id?: int|null}>  $assignments
      * @param  User|null  $actor  who is making the change; only owners may grant
-     *                            or remove the owner role (null = system/console)
+     *                            or remove the owner role, and compliance access
+     *                            takes holding it (null = system/console)
      */
     public function handle(User $user, array $assignments, ?User $actor = null): void
     {
@@ -42,6 +43,10 @@ final class ReplaceManualRoles
                 throw ValidationException::withMessages([
                     'assignments' => __('Only an owner can grant or remove the owner role.'),
                 ]);
+            }
+
+            if ($actor !== null) {
+                ComplianceGuard::checkAssignments($actor, $current, $wanted);
             }
 
             $before = RoleAssignmentDiff::describe($current);

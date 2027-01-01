@@ -49,6 +49,23 @@ final class ComplianceAccess
         return self::throughCompliance($user, $person, $document->entity_id, Permission::ComplianceView);
     }
 
+    /**
+     * A login opens all documents of its person. Whether $actor, who is about
+     * to give them one or take it over, may see the compliance-only ones too.
+     * Asks for what was granted, also while the module is off.
+     */
+    public static function mayOpenTo(User $actor, Person $person): bool
+    {
+        $access = $actor->access();
+        if ($access->isOwner) {
+            return true;
+        }
+
+        return $person->documents()->get()->filter(fn (PersonDocument $d) => $d->isComplianceOnly())
+            ->every(fn (PersonDocument $d) => collect($d->entity_id !== null ? [$d->entity_id] : self::parties()->entityIdsOf($person->id))
+                ->contains(fn (int $id) => $access->granted(Permission::ComplianceView, $id)));
+    }
+
     /** Upload a document of this type for the person, optionally filed for one company. */
     public static function canUpload(User $user, Person $person, PersonDocumentType $type, ?int $entityId): bool
     {
