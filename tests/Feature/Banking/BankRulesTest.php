@@ -363,6 +363,12 @@ class BankRulesTest extends LedgerTestCase
         $this->import([['1000', 'Top up']], $other, '2026-01-14');
         $this->assertSame('pending', $this->one('-1000', 'REVOLUT TOP UP', '1'));
         $this->assertSame('booked', $this->one('-9', 'REVOLUT FEE', '2'));
+
+        // The first half was booked before the second was there to see: the second waits.
+        $this->assertSame('booked', $this->one('-700', 'REVOLUT', '3'));
+        $this->rule('topup', '4100', direction: 'in');
+        $this->import([['700', 'TOPUP Main']], $other, '2026-01-16');
+        $this->assertSame('pending', $this->row('TOPUP Main')->status);
     }
 
     public function test_an_entry_with_several_bank_lines_counts_as_one(): void

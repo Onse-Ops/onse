@@ -49,7 +49,7 @@ final class KnownMoney
     /** @var Collection<int, BankImportRow> */
     private Collection $copies;
 
-    /** @var Collection<int, BankImportRow> waiting lines of the company's other accounts */
+    /** @var Collection<int, BankImportRow> lines of the company's other accounts, also booked ones: a rule may have taken one half for a cost */
     private Collection $elsewhere;
 
     /** @var Collection<int, array{entry: JournalEntry, net: BigDecimal, counterparties: list<int|null>}> by entry; net > 0 = money in */
@@ -80,7 +80,7 @@ final class KnownMoney
             // Ignored ones too: someone decided about that payment.
             ->whereNotIn('bank_import_id', $rows->pluck('bank_import_id')->unique())
             ->where($between(self::SAME_PAYMENT_DAYS, self::SAME_PAYMENT_DAYS))->get(['id', 'date', 'amount']);
-        $this->elsewhere = BankImportRow::query()->with('moneyAccount')->where('money_account_id', '!=', $account->id)->where('status', 'pending')
+        $this->elsewhere = BankImportRow::query()->with('moneyAccount')->where('money_account_id', '!=', $account->id)
             ->whereHas('moneyAccount', fn ($q) => $q->where('entity_id', $account->entity_id))
             ->where($between(self::SAME_PAYMENT_DAYS, self::SAME_PAYMENT_DAYS))->get(['id', 'money_account_id', 'date', 'amount']);
         $this->recorded = JournalEntry::query()->with(['lines' => fn ($q) => $q->where('gl_account_id', $account->gl_account_id)])
@@ -138,7 +138,7 @@ final class KnownMoney
             || self::close($amount, $net->abs(), self::OTHER_CURRENCY);
     }
 
-    /** The other half of a transfer between our accounts waits in the inbox. */
+    /** Another account of ours has the other half: a transfer. */
     private function isOwnTransfer(BankImportRow $row, BigDecimal $amount, bool $out): bool
     {
         return $this->elsewhere->contains(fn (BankImportRow $r) => BigDecimal::of($r->amount)->isPositive() === $out
