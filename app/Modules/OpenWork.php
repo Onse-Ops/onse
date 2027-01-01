@@ -4,10 +4,13 @@ namespace App\Modules;
 
 use App\Enums\AgreementStatus;
 use App\Enums\InvoiceStatus;
+use App\Enums\JournalStatus;
+use App\Enums\JournalType;
 use App\Enums\PayrollStatus;
 use App\Enums\TimeOffStatus;
 use App\Models\Agreement;
 use App\Models\Invoice;
+use App\Models\JournalEntry;
 use App\Models\PayrollRun;
 use App\Models\Person;
 use App\Models\TimeOffRequest;
@@ -26,6 +29,11 @@ final class OpenWork
     public static function of(Module $module): array
     {
         return match ($module) {
+            // A manual draft could be neither posted nor deleted, one made by a rule not edited.
+            Module::Accounting => self::list(
+                JournalEntry::query()->with('entity:id,code')->where('status', JournalStatus::Draft)->whereIn('type', [JournalType::Manual, JournalType::Rule])->orderBy('date'),
+                fn (JournalEntry $e) => ["{$e->description}, {$e->date->toDateString()}, {$e->entity->code}", route('finance.transactions.show', $e)],
+            ),
             // Approved turns into paid with the last payment.
             Module::Payroll => self::list(
                 PayrollRun::query()->with('entity:id,code')->whereIn('status', [PayrollStatus::Submitted, PayrollStatus::Approved])->orderBy('period'),

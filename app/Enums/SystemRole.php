@@ -50,7 +50,7 @@ enum SystemRole: string
             self::Finance => [
                 Permission::EntitiesView,
                 Permission::FinanceView, Permission::FinancePost, Permission::FinanceApprove,
-                Permission::FinanceJournalManual, Permission::FinancePeriodClose,
+                Permission::FinanceCategories, Permission::FinanceJournalManual, Permission::FinancePeriodClose,
                 Permission::WalletsView, Permission::WalletsManage,
                 Permission::CompensationView,
                 Permission::PayrollView, Permission::PayrollPrepare, Permission::PayrollPay,

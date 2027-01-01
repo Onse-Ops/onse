@@ -158,7 +158,7 @@ class PageSmokeTest extends TestCase
         $owner = User::query()->owners()->firstOrFail();
         $reports = array_filter($this->pages(), fn (array $p) => Str::is(['finance.reports.*', 'pnl.index'], $p[0]));
         $this->assertGreaterThan(2, count($reports));
-        $read = function () use ($reports, $owner): array {
+        $read = function () use (&$reports, $owner): array {
             $this->app->forgetScopedInstances();
             $said = [];
             foreach ($reports as [$name, $url]) {
@@ -171,7 +171,14 @@ class PageSmokeTest extends TestCase
         $before = $read();
         $this->assertNotEmpty(array_filter(array_column($before['pnl.index']['statement']['rows'], 'actual'), fn (?string $v) => (float) $v !== 0.0));
         // Budgets stay on: without them the P&L rightly has no budget columns.
-        Settings::set(Modules::KEY, array_fill_keys(array_diff(array_column(Module::cases(), 'value'), [Module::Budgets->value]), false));
+        // Accounting first stays on too: the trial balance is its page.
+        $off = fn (Module ...$on) => Settings::set(Modules::KEY, array_fill_keys(array_diff(array_column(Module::cases(), 'value'), array_column($on, 'value')), false));
+        $off(Module::Budgets, Module::Accounting);
+        $this->assertEquals($before, $read());
+
+        $off(Module::Budgets);
+        unset($before['finance.reports.trial-balance']);
+        $reports = array_filter($reports, fn (array $p) => $p[0] !== 'finance.reports.trial-balance');
         $this->assertEquals($before, $read());
     }
 

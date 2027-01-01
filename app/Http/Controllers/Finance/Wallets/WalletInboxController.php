@@ -241,7 +241,7 @@ class WalletInboxController extends Controller
      */
     private function categories(array $entityIds, AccountType $type): array
     {
-        return array_values(GlAccount::query()->categories($type)->whereIn('entity_id', $entityIds)->orderedForPicker()->get()
+        return array_values(GlAccount::query()->categories($type)->whereIn('entity_id', $entityIds)->offered()->orderedForPicker()->get()
             ->map(fn (GlAccount $a) => ['id' => $a->id, 'entityId' => $a->entity_id, 'label' => $a->label(), 'type' => $a->type->value])->all());
     }
 }

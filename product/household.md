@@ -1,6 +1,6 @@
 # Household edition: spec (step 2)
 
-Status: draft, 2027-01-01. Builds on `product/modules.md` (step 1). Open questions are in §9.
+Status: agreed 2027-01-01. Builds on `product/modules.md` (step 1).
 
 ## 1. Why
 
@@ -76,11 +76,11 @@ Today `finance.journal_manual` guards manual journals, posting rules **and** edi
 - A migration gives `finance.categories` to every role that has `finance.journal_manual`, so nobody loses anything.
 - New module **`accounting`**, on by default for business: manual journals, posting rules, periods, trial balance, the full chart of accounts, report structure. It owns `finance.journal_manual` and `finance.period_close`.
 
-With `accounting` off, every protection stays. A closed month stays closed, and the dialog for turning the module off says so. Drafts from posting rules that wait for finance block it (`OpenWork`).
+With `accounting` off, every protection stays. A closed month stays closed, and the dialog for turning the module off says so. Manual drafts and drafts made by a posting rule block it (`OpenWork`), and manual entries can't be reversed until it is on again. The account statement stays: it is how you look inside a category.
 
 A **Categories** screen edits categories by name and group, without codes or debit and credit. Codes are given automatically.
 
-Category lists also stop offering accounts of modules that are off, such as "Salaries payable" without `payroll`.
+With `accounting` off, category lists also stop offering balance-sheet accounts of modules that are off, such as "Salaries payable" without `payroll`, unless something was booked there. An accountant still sees them all.
 
 ### 4.2 Sorting bank lines quickly
 
@@ -198,9 +198,9 @@ Each pull request gets a code review before merging, and the first also an acces
 
 `household` is accepted by `ONSE_EDITION` only from PR 7, so nobody installs a half-finished one. Until then tests switch it on.
 
-## 9. Open questions
+## 9. Decisions (2027-01-01)
 
-1. **Bank inbox first?** PRs 2 and 3 are the largest part and help companies at once. Recommended: yes, before the edition.
-2. **One shared set of books by default**, private ones added by whoever wants them. Recommended: yes.
-3. **Language of category names chosen once at setup.** Showing them in each reader's language is possible, but search, exports and the AI assistant would then see different names. Recommended: once.
-4. **Name.** "Onse Home" is used here only as a suggestion for the README and the sign-in page.
+1. **The bank inbox comes before the edition** (PRs 2 and 3): companies benefit at once.
+2. **One shared set of books by default.** Private ones are added by whoever wants them.
+3. **Category names are in one language, chosen at setup**, so search, exports and the AI assistant see the same names.
+4. **The name is "Onse Home".**

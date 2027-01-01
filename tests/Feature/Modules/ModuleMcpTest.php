@@ -27,12 +27,13 @@ class ModuleMcpTest extends LedgerTestCase
         Tools\ListEntitiesTool::class, Tools\ListAccountsTool::class, Tools\ListChartTool::class,
         Tools\FindCounterpartiesTool::class, Tools\FindPeopleTool::class, ReferenceDataTool::class,
         Tools\UpsertCounterpartiesTool::class, Tools\CreateEntitiesTool::class, Tools\UpsertPeopleTool::class,
-        Tools\CreateMoneyAccountsTool::class, Tools\RecordTransactionsTool::class, Tools\RecordJournalsTool::class,
+        Tools\CreateMoneyAccountsTool::class, Tools\RecordTransactionsTool::class,
         Tools\ImportBankLinesTool::class, Tools\BankInboxTool::class, Tools\BookBankLinesTool::class, Tools\SetExchangeRatesTool::class,
         Tools\AttachDocumentTool::class, Tools\ManageTransactionsTool::class, EndRecordsTool::class, Tools\ArchiveRecordsTool::class,
     ];
 
     private const TOOLS = [
+        'accounting' => [Tools\RecordJournalsTool::class],
         'payroll' => [Tools\PayrollStatusTool::class],
         'employment' => [Tools\AddEngagementsTool::class, Tools\SetPayTool::class, Tools\ListEmployeesTool::class, Tools\PayrollStatusTool::class],
         'agreements' => [Tools\DraftAgreementsTool::class, Tools\PendingSignaturesTool::class],

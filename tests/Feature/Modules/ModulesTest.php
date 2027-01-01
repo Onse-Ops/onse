@@ -62,8 +62,12 @@ class ModulesTest extends TestCase
     public function test_every_permission_group_is_core_or_in_a_module(): void
     {
         $core = ['entities', 'finance', 'people', 'reports', 'audit', 'users', 'settings'];
+        // The accountant's part of finance.
+        $accounting = [Permission::FinanceJournalManual, Permission::FinancePeriodClose];
+        $this->assertSame($accounting, Module::Accounting->permissions());
         foreach (Permission::cases() as $permission) {
-            $this->assertSame(in_array($permission->group(), $core, true), $permission->module() === null, $permission->value);
+            $isCore = in_array($permission->group(), $core, true) && ! in_array($permission, $accounting, true);
+            $this->assertSame($isCore, $permission->module() === null, $permission->value);
         }
     }
 

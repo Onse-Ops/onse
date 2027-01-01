@@ -12,6 +12,8 @@ use App\Models\JournalEntry;
 use App\Models\PostingRule;
 use App\Models\PostingRuleVersion;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -105,7 +107,7 @@ final class PostingRules
     /** Whether $user may fill this rule's form in now. */
     public static function canUse(User $user, PostingRule $rule): bool
     {
-        return $rule->is_active && $user->is_active
+        return Modules::on(Module::Accounting) && $rule->is_active && $user->is_active
             && ($user->can(Permission::FinancePost->value, $rule->entity_id) || $rule->sharedWith()->whereKey($user->id)->exists());
     }
 
@@ -117,6 +119,7 @@ final class PostingRules
     public static function usableBy(User $user): Builder
     {
         return PostingRule::query()->where('is_active', true)
+            ->when(! Modules::on(Module::Accounting), fn ($q) => $q->whereRaw('1 = 0'))
             ->where(fn ($q) => $q
                 ->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinancePost)->select('id'))
                 ->orWhereHas('sharedWith', fn ($s) => $s->whereKey($user->id)))

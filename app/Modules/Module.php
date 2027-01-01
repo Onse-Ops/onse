@@ -11,6 +11,7 @@ use App\Enums\Permission;
  */
 enum Module: string
 {
+    case Accounting = 'accounting';
     case Structure = 'structure';
     case Employment = 'employment';
     case Payroll = 'payroll';
@@ -25,6 +26,7 @@ enum Module: string
     public function label(): string
     {
         return match ($this) {
+            self::Accounting => __('Accounting tools'),
             self::Structure => __('Ownership and officers'),
             self::Employment => __('Employment, pay and time off'),
             self::Payroll => __('Payroll'),
@@ -42,6 +44,7 @@ enum Module: string
     public function description(): string
     {
         return match ($this) {
+            self::Accounting => __('For accountants: manual journals, posting rules, closing months, the trial balance, the chart of accounts and the P&L structure.'),
             self::Structure => __('Who owns each company and who runs it: shareholdings, directors, groups and the structure chart.'),
             self::Employment => __('Roles, pay, time off and the people calendar.'),
             self::Payroll => __('Monthly payroll: prepare, approve and pay.'),
@@ -59,6 +62,7 @@ enum Module: string
     public function stops(): string
     {
         return match ($this) {
+            self::Accounting => __('The books stay complete. Closed months stay closed and manual journals can\'t be reversed until it is on again. Posting rules are kept.'),
             self::Payroll => __('No new payroll is drafted. Existing drafts are kept.'),
             self::Invoicing => __('Drafts are kept.'),
             self::Agreements => __('Nobody is reminded about agreements that expire.'),
@@ -102,6 +106,20 @@ enum Module: string
     public function permissions(): array
     {
         return array_values(array_filter(Permission::cases(), fn (Permission $p) => $p->module() === $this));
+    }
+
+    /**
+     * Balance-sheet accounts (system_key) only this module fills.
+     *
+     * @return list<string>
+     */
+    public function systemAccounts(): array
+    {
+        return match ($this) {
+            self::Payroll => ['salaries_payable'],
+            self::Invoicing => ['accounts_receivable', 'accounts_payable', 'vat_recoverable', 'vat_payable'],
+            default => [],
+        };
     }
 
     /** What an instance gets until its owner chooses. */

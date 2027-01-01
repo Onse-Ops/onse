@@ -18,7 +18,7 @@ use Inertia\Response;
 
 /**
  * Per-entity chart of accounts. Changing it is an accountant's job, so it
- * needs finance.journal_manual. System and money accounts keep their
+ * needs finance.journal_manual (categories alone: CategoryController). System and money accounts keep their
  * structure; only names and descriptions of those can change.
  */
 class ChartOfAccountsController extends Controller

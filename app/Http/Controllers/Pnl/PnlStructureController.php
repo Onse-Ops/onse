@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Pnl;
 
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Ledger\Categories;
 use App\Models\BudgetAmount;
 use App\Models\Entity;
 use App\Models\GlAccount;
@@ -22,7 +23,7 @@ use Inertia\Response;
 
 /**
  * The P&L structure (holding-wide, settings.manage) and the mapping of each
- * entity's revenue/expense accounts to it (finance.journal_manual).
+ * entity's revenue/expense accounts to it (finance.categories).
  */
 class PnlStructureController extends Controller
 {
@@ -54,7 +55,7 @@ class PnlStructureController extends Controller
                 'intercompany' => $a->is_intercompany,
             ])->values(),
             'canEditStructure' => $user->can(Permission::SettingsManage->value),
-            'canMap' => $entity !== null && $user->can(Permission::FinanceJournalManual->value, $entity),
+            'canMap' => $entity !== null && $user->can(Permission::FinanceCategories->value, $entity),
         ]);
     }
 
@@ -120,31 +121,11 @@ class PnlStructureController extends Controller
 
     public function map(Request $request, GlAccount $account): RedirectResponse
     {
-        Gate::authorize(Permission::FinanceJournalManual->value, $account->entity_id);
+        Gate::authorize(Permission::FinanceCategories->value, $account->entity_id);
         abort_unless(in_array($account->type->value, ['revenue', 'expense'], true), 422);
         $data = $request->validate(['pnl_line_id' => ['nullable', 'integer', Rule::exists('pnl_lines', 'id')->where('kind', 'line')]]);
 
-        $new = $data['pnl_line_id'] ?? null;
-
-        DB::transaction(function () use ($account, $new) {
-            $account = GlAccount::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
-            $old = $account->pnl_line_id;
-            $account->update(['pnl_line_id' => $new]);
-
-            // Children follow their parent (config/pnl.php): sub-accounts that
-            // still carry the parent's old line move with it; ones mapped on
-            // purpose to another line keep theirs.
-            $parents = [$account->id];
-            while ($parents !== []) {
-                $children = GlAccount::query()->whereIn('parent_id', $parents)
-                    ->when($old === null, fn ($q) => $q->whereNull('pnl_line_id'), fn ($q) => $q->where('pnl_line_id', $old))
-                    ->get();
-                foreach ($children as $child) {
-                    $child->update(['pnl_line_id' => $new]);
-                }
-                $parents = $children->modelKeys();
-            }
-        });
+        Categories::mapTo($account, isset($data['pnl_line_id']) ? (int) $data['pnl_line_id'] : null);
 
         return back();
     }

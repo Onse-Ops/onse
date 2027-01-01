@@ -31,24 +31,25 @@ Step 1 builds only the foundation. **After upgrading, an existing instance looks
 
 ### Always on (core)
 
-Sign-in, users, roles, SSO, activity log, settings, document types, integrations, MCP; companies with their documents, notes and fields; the ledger, chart of accounts, money accounts, transactions, drafts, posting rules, periods and exchange rates; bank inbox; counterparties; P&L, financial reports and forecast; the **people directory** (`/persons`) and the personal portal (`/me`).
+Sign-in, users, roles, SSO, activity log, settings, document types, integrations, MCP; companies with their documents, notes and fields; the ledger, money accounts, transactions, drafts, income and spending categories and exchange rates; bank inbox; counterparties; P&L, financial reports and forecast; the **people directory** (`/persons`) and the personal portal (`/me`).
 
 The people directory is core because officers, shareholders, personal accounts, agreements and equity all point to a person. So `people.view` and `people.manage` are core permissions.
 
 ### Switchable
 
-| Key           | Name                              | Needs        | Permissions it owns   | Web routes                                                                                           |
-| ------------- | --------------------------------- | ------------ | --------------------- | ---------------------------------------------------------------------------------------------------- |
-| `structure`   | Ownership and officers            | –            | – (uses `entities.*`) | `/structure`, `/entity-groups`, officer and ownership routes under `/entities/{entity}`              |
-| `employment`  | Employment, pay and time off      | –            | `compensation.*`      | `/engagements`, `/compensations`, `/calendar`, `/time-off`, people policy, "pays with", `/me/payout` |
-| `payroll`     | Payroll                           | `employment` | `payroll.*`           | `/payroll`                                                                                           |
-| `agreements`  | Agreements and e-signature        | –            | `agreements.*`        | `/people/agreements`, `/people/agreement-templates`, `/me/sign`, `/sign`                             |
-| `compliance`  | Compliance (KYC)                  | `structure`  | `compliance.*`        | compliance routes under `/entities/{entity}`, `/settings/compliance`                                 |
-| `equity`      | Equity                            | –            | `equity.*`            | `/equity`                                                                                            |
-| `budgets`     | Budgets                           | –            | `budget.*`            | `/budgets`                                                                                           |
-| `commitments` | Commitments and payments calendar | –            | – (uses `finance.*`)  | `/finance/commitments`, `/finance/payments`, `/finance/cards`, `/finance/recurring`                  |
-| `invoicing`   | Invoices and bills                | –            | – (uses `finance.*`)  | `/finance/invoices`, `/finance/bills`                                                                |
-| `crypto`      | Crypto wallets                    | –            | `wallets.*`           | `/finance/wallets`                                                                                   |
+| Key           | Name                              | Needs        | Permissions it owns                              | Web routes                                                                                                                   |
+| ------------- | --------------------------------- | ------------ | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `accounting`  | Accounting tools                  | –            | `finance.journal_manual`, `finance.period_close` | `/finance/chart`, `/finance/rules`, `/finance/periods`, `/finance/reports/trial-balance`, `/pnl/structure` (added in step 2) |
+| `structure`   | Ownership and officers            | –            | – (uses `entities.*`)                            | `/structure`, `/entity-groups`, officer and ownership routes under `/entities/{entity}`                                      |
+| `employment`  | Employment, pay and time off      | –            | `compensation.*`                                 | `/engagements`, `/compensations`, `/calendar`, `/time-off`, people policy, "pays with", `/me/payout`                         |
+| `payroll`     | Payroll                           | `employment` | `payroll.*`                                      | `/payroll`                                                                                                                   |
+| `agreements`  | Agreements and e-signature        | –            | `agreements.*`                                   | `/people/agreements`, `/people/agreement-templates`, `/me/sign`, `/sign`                                                     |
+| `compliance`  | Compliance (KYC)                  | `structure`  | `compliance.*`                                   | compliance routes under `/entities/{entity}`, `/settings/compliance`                                                         |
+| `equity`      | Equity                            | –            | `equity.*`                                       | `/equity`                                                                                                                    |
+| `budgets`     | Budgets                           | –            | `budget.*`                                       | `/budgets`                                                                                                                   |
+| `commitments` | Commitments and payments calendar | –            | – (uses `finance.*`)                             | `/finance/commitments`, `/finance/payments`, `/finance/cards`, `/finance/recurring`                                          |
+| `invoicing`   | Invoices and bills                | –            | – (uses `finance.*`)                             | `/finance/invoices`, `/finance/bills`                                                                                        |
+| `crypto`      | Crypto wallets                    | –            | `wallets.*`                                      | `/finance/wallets`                                                                                                           |
 
 `agreements` works without `structure`: company signers are then only the users with `agreements.sign_as_company`, not officers.
 
@@ -274,7 +275,7 @@ Each updates `CLAUDE.md` where it changes a convention. The fourth documents `ON
 
 ## 8. What comes next
 
-- **Step 2, household edition.** Needs its own chart, P&L lines, roles and home screen. One open point: a household should not see manual journals, periods or posting rules, but `finance.journal_manual` also guards editing categories. Those two rights must be separated first.
+- **Step 2, household edition.** Needs its own chart, P&L lines, roles and home screen. Spec: `product/household.md`.
 - **Treasury.** TRON is widely used for USDT payouts and Safe works on EVM networks only, so the current plan is **Turnkey first, then Safe**. To confirm in the Treasury spec: Turnkey's TRON support, policy engine and pricing. This replaces the PRD non-goal "Moving funds"; the new rule is that Onse proposes and tracks payments, and never holds keys.
 
 ## 9. Decisions (2027-01-01)

@@ -70,6 +70,18 @@ describe('navigation', () => {
             'entities: Entity groups',
         ]);
         expect(gone('employment')).toEqual(['people: Calendar']);
+        expect(gone('accounting')).toEqual([
+            'transactions: Posting rules',
+            'reports: Trial balance',
+        ]);
+        const setup = (modules: Record<string, boolean>) =>
+            nav(modules)
+                .footer.flatMap((s) => s.pages)
+                .map((p) => p.title);
+        expect(
+            setup({}).filter((p) => !setup({ accounting: false }).includes(p)),
+        ).toEqual(['Chart of accounts', 'P&L structure', 'Accounting periods']);
+        expect(setup({ accounting: false })).toContain('Categories');
         // can.payments is false then too (the server sends both).
         const left = nav({ commitments: false }, {
             'finance.view': true,
