@@ -329,8 +329,8 @@ final class PaymentCalendar
                 $needed = $needed->plus($value ?? BigDecimal::zero());
             }
             $balance = BigDecimal::of($balances[$m->id]['native']);
-            // A card at or below zero runs on credit: what is left of it isn't known.
-            if ($m->type === MoneyAccountType::Card && ! $balance->isPositive()) {
+            // A card below zero runs on credit: what is left of it isn't known.
+            if ($m->type === MoneyAccountType::Card && $balance->isNegative()) {
                 continue;
             }
             $out[] = [

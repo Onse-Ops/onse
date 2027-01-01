@@ -218,6 +218,9 @@ final class HomeWidgets
         $first = DB::table('journal_lines as l')->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')->join('gl_accounts as a', 'a.id', '=', 'l.gl_account_id')
             ->where('e.status', JournalStatus::Posted->value)->whereIn('e.entity_id', $entities->pluck('id'))->whereIn('a.type', ['revenue', 'expense'])
             ->where(fn ($q) => $q->whereNull('a.pnl_line_id')->orWhereNotIn('a.pnl_line_id', $below))
+            // A mistake taken back is no record of that month.
+            ->whereNull('e.reversal_of_id')
+            ->whereNotExists(fn ($q) => $q->from('journal_entries as r')->whereColumn('r.reversal_of_id', 'e.id')->where('r.status', JournalStatus::Posted->value))
             ->min('e.date');
         if ($first === null) {
             return null;

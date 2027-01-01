@@ -3,8 +3,10 @@
 namespace App\Models;
 
 use App\Enums\RoleSource;
+use App\Enums\SystemRole;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Password;
 
 /**
  * @property int $id
@@ -16,6 +18,17 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class RoleAssignment extends Model
 {
     protected $fillable = ['user_id', 'role_id', 'entity_id', 'source'];
+
+    protected static function booted(): void
+    {
+        // An owner may have been shown this person's password link
+        // (PasswordLinks); nobody may hold one for an owner.
+        static::created(function (self $assignment) {
+            if ($assignment->role?->name === SystemRole::Owner->value && $assignment->user !== null) {
+                Password::deleteToken($assignment->user);
+            }
+        });
+    }
 
     protected function casts(): array
     {

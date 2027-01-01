@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -82,5 +83,28 @@ class PasswordLinkTest extends TestCase
         Mail::extend('broken', fn () => throw new RuntimeException('no route to host'));
         config(['mail.default' => 'failover', 'mail.mailers.smtp' => ['transport' => 'broken']]);
         $this->assertNotNull($this->link($this->owner(), User::factory()->create()));
+    }
+
+    public function test_a_link_dies_when_its_person_becomes_an_owner(): void
+    {
+        $target = User::factory()->create();
+        $link = $this->link($this->owner(), $target);
+        $token = basename((string) parse_url($link['url'], PHP_URL_PATH));
+        $this->assertTrue(Password::tokenExists($target, $token));
+        $target->assignRole(SystemRole::Employee);
+        $this->assertTrue(Password::tokenExists($target, $token));
+
+        $target->assignRole(SystemRole::Owner);
+        $this->assertFalse(Password::tokenExists($target, $token));
+    }
+
+    public function test_a_failed_email_does_not_make_the_owner_wait(): void
+    {
+        config(['mail.default' => 'broken', 'mail.mailers.broken' => ['transport' => 'broken']]);
+        Mail::extend('broken', fn () => throw new RuntimeException('no route to host'));
+        $target = User::factory()->create();
+        $this->assertNull($this->link($this->manager(), $target));
+        $this->assertSame(0, DB::table('password_reset_tokens')->count());
+        $this->assertNotNull($this->link($this->owner(), $target));
     }
 }

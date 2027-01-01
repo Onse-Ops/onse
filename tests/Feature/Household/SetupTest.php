@@ -212,4 +212,24 @@ class SetupTest extends HouseholdTestCase
         Http::assertSentCount(2); // the euro and the hryvnia feed, one try each
         Http::assertNotSent(fn ($request) => str_contains($request->url(), 'coingecko'));
     }
+
+    public function test_a_rate_that_is_no_number_is_refused_even_without_a_balance(): void
+    {
+        $this->start();
+        foreach (['abc', '0', '-2'] as $rate) {
+            $this->post(route('setup.accounts'), ['accounts' => [$this->row(['currency_code' => 'USD', 'balance' => '', 'rate' => $rate])]])->assertSessionHasErrors('accounts.0.rate');
+        }
+        $this->assertSame(0, MoneyAccount::query()->count());
+    }
+
+    public function test_typed_rates_are_kept_whatever_the_order_of_the_accounts(): void
+    {
+        $this->start('UAH');
+        $this->post(route('setup.accounts'), ['accounts' => [
+            $this->row(['name' => 'Dollars', 'currency_code' => 'USD', 'balance' => '10', 'rate' => '41']),
+            $this->row(['name' => 'Euros', 'currency_code' => 'EUR', 'balance' => '10', 'rate' => '45']),
+        ]])->assertSessionHasNoErrors();
+        $have = $this->get(route('dashboard'))->inertiaProps('widgets')['have'];
+        $this->assertSame([false, '860'], [$have['incomplete'], (string) BigDecimal::of($have['total'])->toScale(2, RoundingMode::HalfUp)->strippedOfTrailingZeros()]);
+    }
 }

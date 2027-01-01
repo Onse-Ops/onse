@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Modules\Edition;
 use App\Support\Settings;
 use Brick\Math\BigDecimal;
+use Brick\Math\Exception\MathException;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -106,12 +107,14 @@ final class Setup
             $taken = MoneyAccount::query()->where('entity_id', $books->id)->get(['name', 'currency_code'])
                 ->map(fn (MoneyAccount $a) => mb_strtolower($a->name).'|'.$a->currency_code)->all();
 
+            $typed = [];
             foreach ($rows as $i => $row) {
                 $key = mb_strtolower($row['name']).'|'.$row['currency_code'];
                 if (in_array($key, $taken, true)) {
                     throw ValidationException::withMessages(["accounts.{$i}.name" => __('There is already an account with this name and currency.')]);
                 }
                 $taken[] = $key;
+                $rate = filled($row['rate'] ?? null) ? $this->typedRate((string) $row['rate'], $i) : null;
                 Currency::query()->where('code', $row['currency_code'])->update(['is_active' => true]);
 
                 try {
@@ -123,9 +126,14 @@ final class Setup
                     $field = $e->field === 'opening_rate' ? 'rate' : 'balance';
                     throw ValidationException::withMessages(["accounts.{$i}.{$field}" => $e->getMessage()]);
                 }
-                if (filled($row['rate'] ?? null)) {
-                    $this->rememberRate($row['currency_code'], $books->functional_currency, (string) $row['rate'], $user);
+                if ($rate !== null && $row['currency_code'] !== $books->functional_currency) {
+                    $typed[$row['currency_code']] = $rate;
                 }
+            }
+            // The euro first: rates are kept in it, so the others need it.
+            uksort($typed, fn (string $a, string $b) => ($b === 'EUR') <=> ($a === 'EUR'));
+            foreach ($typed as $currency => $rate) {
+                $this->rememberRate($currency, $books->functional_currency, $rate, $user);
             }
         });
     }
@@ -156,13 +164,23 @@ final class Setup
         (new FetchExchangeRates([new EcbRates(5, 1), new NbuRates(5, 1)]))->handle($today);
     }
 
-    /** What the owner said one unit is worth, kept for today so that totals can use it too. */
-    private function rememberRate(string $currency, string $main, string $rate, User $user): void
+    private function typedRate(string $rate, int $row): BigDecimal
     {
-        $value = Money::of(str_replace([',', ' ', "\u{00A0}"], ['.', '', ''], $rate));
-        if ($currency === $main || ! $value->isPositive()) {
-            return;
+        try {
+            $value = Money::of(str_replace([',', ' ', "\u{00A0}"], ['.', '', ''], trim($rate)));
+        } catch (MathException) {
+            $value = null;
         }
+        if ($value === null || ! $value->isPositive()) {
+            throw ValidationException::withMessages(["accounts.{$row}.rate" => __('This rate is out of range.')]);
+        }
+
+        return $value;
+    }
+
+    /** What the owner said one unit is worth, kept for today so that totals can use it too. */
+    private function rememberRate(string $currency, string $main, BigDecimal $value, User $user): void
+    {
         // ManualRates takes how many units one `base` buys.
         $item = $currency === 'EUR'
             ? ['currency' => $main, 'base' => 'EUR', 'per_eur' => Money::str($value)]

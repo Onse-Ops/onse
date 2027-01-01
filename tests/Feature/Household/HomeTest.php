@@ -12,6 +12,7 @@ use App\Models\Entity;
 use App\Models\ExchangeRate;
 use App\Models\GlAccount;
 use App\Models\Invoice;
+use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
 use App\Models\PnlLine;
 use App\Models\Role;
@@ -256,5 +257,19 @@ class HomeTest extends HouseholdTestCase
         $widgets = $this->widgets($adult);
         $this->assertSame('1000', $widgets['have']['total']);
         $this->assertSame(['Music'], array_column($widgets['due']['coming'], 'name'));
+    }
+
+    public function test_an_empty_prepaid_card_is_short(): void
+    {
+        $this->commit(app(MoneyAccounts::class)->open($this->ours, MoneyAccountType::Card, ['name' => 'Prepaid', 'currency_code' => 'EUR'], $this->theOwner())['account'], '10');
+        $this->assertSame(['10'], array_column($this->widgets()['due']['short'], 'short'));
+    }
+
+    public function test_a_mistake_taken_back_does_not_start_the_usual_month(): void
+    {
+        $this->record('expense', '5110', '50', '2026-04-02');
+        $this->post(route('finance.transactions.reverse', JournalEntry::query()->latest('id')->firstOrFail()), ['date' => '2026-04-02', 'reason' => 'typo'])->assertSessionHasNoErrors();
+        $this->record('expense', '5110', '600', '2026-05-03');
+        $this->assertSame(['in' => '0', 'out' => '600', 'left' => '-600', 'months' => 1], $this->widgets()['month']['usual']);
     }
 }

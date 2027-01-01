@@ -2,8 +2,10 @@
 
 namespace App\Auth;
 
+use App\Actions\Rbac\OwnerGuard;
 use App\Audit\Audit;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Throwable;
 
@@ -46,17 +48,24 @@ final class PasswordLinks
                 $error = self::text($status);
             } catch (Throwable $e) {
                 report($e);
+                // Nobody got this one; left behind, it would make the next try wait.
+                Password::deleteToken($user);
                 $error = __('The email could not be sent.');
             }
         }
 
-        if (! $actor->access()->isOwner || $user->holdsOwnerRole() || ! $user->is_active) {
+        $token = DB::transaction(function () use ($user, $actor) {
+            // Not while someone is making them an owner (that drops their link, see RoleAssignment).
+            OwnerGuard::lock();
+
+            return $actor->access()->isOwner && ! $user->holdsOwnerRole() && $user->is_active ? Password::createToken($user) : null;
+        });
+        if ($token === null) {
             Audit::log('password_link_sent', $user, ['sent' => false], $actor);
 
             return ['sent' => false, 'link' => null, 'error' => $error ?? __('Email is not set up, so the link could not be sent.')];
         }
 
-        $token = Password::createToken($user);
         Audit::log('password_link_shown', $user, [], $actor);
 
         return ['sent' => false, 'link' => [
