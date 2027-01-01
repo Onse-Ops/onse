@@ -65,6 +65,18 @@ jobs:
       - name: Run CI Checks
         run: composer ci:check
 
+      # Every page of both editions in Chrome at phone size (product/mobile.md §8).
+      - name: Check pages on a phone
+        run: npm run check:mobile
+
+      - name: Keep the phone screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-screenshots
+          path: storage/framework/testing/phone/shots
+          if-no-files-found: ignore
+
   docker:
     runs-on: ubuntu-latest
     steps:

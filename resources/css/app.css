@@ -215,6 +215,11 @@
     overflow: hidden;
 }
 
+/* In a grid or flex row: scroll what is wide inside, never widen the page. */
+.surface {
+    min-width: 0;
+}
+
 /* Small uppercase label (table headers, KPI captions). */
 @utility eyebrow {
     font-family: var(--font-mono);

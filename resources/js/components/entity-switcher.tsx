@@ -23,9 +23,12 @@ export function EntitySwitcher() {
 
     return (
         <div className="flex items-center gap-2">
-            <Building2 className="size-4 text-muted-foreground" aria-hidden />
+            <Building2
+                className="hidden size-4 shrink-0 text-muted-foreground sm:block"
+                aria-hidden
+            />
             <Combobox
-                className="h-8 w-48 sm:w-60"
+                className="h-8 w-40 sm:w-60"
                 aria-label={t('Entity')}
                 value={
                     switcher.current === null ? '' : String(switcher.current)
