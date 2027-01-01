@@ -8,19 +8,27 @@ use App\Banking\BankText;
 use App\Enums\InvoiceKind;
 use App\Enums\JournalType;
 use App\Enums\SystemRole;
+use App\Jobs\ApplyBankRulesJob;
 use App\Ledger\Categories;
 use App\Ledger\EntryChanges;
 use App\Ledger\Operations\RecordCashflow;
 use App\Models\BankImportRow;
 use App\Models\BankRule;
 use App\Models\Counterparty;
+use App\Models\Engagement;
 use App\Models\Entity;
+use App\Models\ExpectedPayment;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
+use App\Models\PayrollRun;
+use App\Models\Person;
 use App\Models\User;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Feature\Finance\LedgerTestCase;
 
 class BankRulesTest extends LedgerTestCase
@@ -272,5 +280,167 @@ class BankRulesTest extends LedgerTestCase
         DB::rollBack();
         $this->assertSame(0, BankImportRow::query()->count());
         $this->assertSame(0, JournalEntry::query()->count());
+    }
+
+    /** @return string the line's status after the rules ran */
+    private function one(string $amount, string $text, ?string $reference = 'X', string $date = '2026-01-15'): string
+    {
+        return app(BankInbox::class)->importLines($this->bank, [['date' => $date, 'amount' => $amount, 'description' => $text, 'reference' => $reference, 'counterparty' => null]], 's', [], $this->finance)->rows()->sole()->status;
+    }
+
+    private function vendor(string $name): Counterparty
+    {
+        return Counterparty::query()->create(['name' => $name, 'kind' => 'vendor']);
+    }
+
+    public function test_the_same_payment_from_another_statement_waits(): void
+    {
+        $this->rule('figma');
+        $this->assertSame('booked', $this->one('-20', 'FIGMA', 'REF-1'));
+        $this->assertSame('pending', $this->one('-20', 'FIGMA card', null)); // another feed, no reference
+        $this->assertSame('pending', $this->one('-20', 'FIGMA', 'REF-1', '2026-01-16')); // value date
+        $this->assertSame('booked', $this->one('-20.01', 'FIGMA', 'REF-2'));
+        $this->assertSame('booked', $this->one('-20', 'FIGMA', 'REF-3', '2026-02-15')); // next month
+        // Twice in one statement is two payments.
+        $this->import([['-7', 'FIGMA a'], ['-7', 'FIGMA b']], date: '2026-03-10');
+        $this->assertSame(['booked', 'booked'], [$this->row('FIGMA a')->status, $this->row('FIGMA b')->status]);
+    }
+
+    public function test_a_draft_of_the_payment_waits_for_a_person(): void
+    {
+        $vendor = $this->vendor('Google Ireland');
+        $draft = fn (string $amount, ?int $counterparty) => app(RecordCashflow::class)->handle(JournalType::Expense, ['entity_id' => $this->a->id, 'date' => '2026-01-05', 'money_account_id' => $this->bank->id, 'category_id' => $this->account($this->a, '6400')->id, 'amount' => $amount, 'counterparty_id' => $counterparty, 'description' => 'due'], $this->finance, false);
+        $draft('100', $vendor->id);
+        $this->rule('gsuite', counterparty: $vendor->id);
+        $this->rule('hetzner');
+
+        $this->assertSame('pending', $this->one('-100', 'PAYPAL GSUITE', '1', '2026-01-15')); // ten days late
+        $this->assertSame('pending', $this->one('-131', 'PAYPAL GSUITE', '2', '2026-01-05')); // another amount, same vendor
+        $this->assertSame('pending', $this->one('-100.50', 'HETZNER', '3', '2026-01-06')); // about the amount
+        $this->assertSame('booked', $this->one('-131', 'PAYPAL GSUITE', '4', '2026-02-05')); // too late to be it
+        $this->assertSame('booked', $this->one('-50', 'HETZNER', '5', '2026-01-06'));
+    }
+
+    public function test_a_bill_is_recognised_without_the_rule_naming_its_vendor(): void
+    {
+        $this->rate('USD', '0.9', '2026-01-15');
+        $bill = fn (string $name, array $over) => Invoice::query()->forceCreate([
+            'entity_id' => $this->a->id, 'kind' => InvoiceKind::Purchase, 'type' => 'invoice', 'status' => 'issued', 'counterparty_id' => $this->vendor($name)->id,
+            'currency_code' => 'EUR', 'issue_date' => '2026-01-10', 'subtotal' => '500', 'tax_total' => '0', 'total' => '500', 'paid_total' => '0', ...$over,
+        ]);
+        $bill('Figma Inc', []);
+        $bill('Zoom Video', ['status' => 'draft', 'total' => '80']);
+        $bill('Someone Else', ['currency_code' => 'USD', 'total' => '300']);
+        foreach (['figma', 'adobe', 'hetzner'] as $text) {
+            $this->rule($text);
+        }
+
+        $this->assertSame('pending', $this->one('-120', 'FIGMA part payment', '1')); // named, another amount
+        $this->assertSame('pending', $this->one('-80', 'ADOBE', '2')); // a bill still in draft
+        $this->assertSame('pending', $this->one('-275', 'HETZNER', '3')); // 300 USD is 270
+        $this->assertSame('booked', $this->one('-120.10', 'HETZNER', '4'));
+    }
+
+    public function test_salaries_are_left_to_payroll(): void
+    {
+        $person = Person::factory()->create(['legal_name' => 'Jane Doe', 'preferred_name' => null]);
+        $engagement = Engagement::query()->create(['person_id' => $person->id, 'entity_id' => $this->a->id, 'type' => 'employment', 'title' => 'Dev', 'start_date' => '2026-01-01']);
+        $engagement->compensations()->create(['amount' => '3000', 'currency_code' => 'EUR', 'period' => 'monthly', 'effective_from' => '2026-01-01']);
+        $this->rule('jane', '6100');
+        $this->rule('wages', '6100');
+        $this->actingAs($this->owner());
+        $this->post(route('payroll.store'), ['entity_id' => $this->a->id, 'month' => '2026-01'])->assertSessionHasNoErrors();
+        $run = PayrollRun::query()->sole();
+        $this->post(route('payroll.submit', $run))->assertSessionHasNoErrors();
+        $this->post(route('payroll.approve', $run))->assertSessionHasNoErrors();
+
+        $this->assertSame('pending', $this->one('-1000', 'DOE JANE advance', '1'));
+        $this->assertSame('pending', $this->one('-3000', 'WAGES', '2'));
+        $this->assertSame('booked', $this->one('-40', 'WAGES lunch', '3'));
+    }
+
+    public function test_the_importer_must_still_be_allowed_when_the_job_runs(): void
+    {
+        $this->rule('figma');
+        Queue::fake();
+        $this->import([['-20', 'FIGMA late']]);
+        $job = Queue::pushed(ApplyBankRulesJob::class)->sole();
+        $this->finance->forceFill(['is_active' => false])->save();
+        $job->handle(app(BankRules::class));
+        $this->assertSame('pending', $this->row('FIGMA late')->status);
+
+        $this->finance->forceFill(['is_active' => true])->save();
+        $job->handle(app(BankRules::class));
+        $this->assertSame('booked', $this->row('FIGMA late')->status);
+    }
+
+    public function test_a_long_statement_is_worked_through_in_parts(): void
+    {
+        $this->rule('figma');
+        $this->import([...array_fill(0, BankRules::CHUNK, ['-1', 'Coffee']), ['-20', 'FIGMA last']]);
+        $this->assertSame('booked', $this->row('FIGMA last')->status);
+    }
+
+    public function test_a_queue_that_is_down_does_not_fail_the_import(): void
+    {
+        $this->rule('figma');
+        Bus::shouldReceive('dispatch')->andThrow(new RuntimeException('redis is down'));
+        $this->assertSame('pending', $this->one('-20', 'FIGMA'));
+    }
+
+    public function test_an_archived_counterparty_waits_for_a_person(): void
+    {
+        $vendor = $this->vendor('Old');
+        $this->rule('figma', counterparty: $vendor->id);
+        $vendor->forceFill(['archived_at' => now()])->save();
+        $this->assertSame('pending', $this->one('-20', 'FIGMA'));
+    }
+
+    public function test_a_line_that_pays_a_commitment_keeps_its_category(): void
+    {
+        $vendor = $this->vendor('Landlord');
+        $this->travelTo('2026-01-10 09:00');
+        $this->actingAs($this->owner())->post(route('finance.commitments.store'), [
+            'entity_id' => $this->a->id, 'type' => 'expense', 'description' => 'Office', 'money_account_id' => $this->bank->id, 'category_id' => $this->account($this->a, '6500')->id,
+            'counterparty_id' => $vendor->id, 'amount' => '100', 'every_months' => 1, 'next_date' => '2026-01-15', 'payment_method' => 'card', 'creates_drafts' => false, 'responsible_ids' => [$this->finance->id],
+        ])->assertSessionHasNoErrors();
+        $this->travelTo('2026-01-16 09:00');
+        $rule = $this->rule('landlord', '6400');
+        $this->assertSame('pending', $this->one('-100', 'LANDLORD rent', '1'));
+        $this->assertNotNull(ExpectedPayment::query()->where('bank_import_row_id', $this->row('LANDLORD rent')->id)->first());
+
+        // When both say the same, the rule books it and the payment stays made.
+        app(BankInbox::class)->ignore($this->row('LANDLORD rent'), $this->finance);
+        $rule->delete();
+        $this->rule('landlord', '6500', counterparty: $vendor->id);
+        ExpectedPayment::query()->update(['bank_import_row_id' => null, 'status' => 'open', 'manual_only' => false]);
+        $this->assertSame('booked', $this->one('-100', 'LANDLORD rent 2', '2'));
+        $this->assertSame(['paid', $this->row('LANDLORD rent 2')->id], array_values(ExpectedPayment::query()->toBase()->orderBy('due_on')->first(['status', 'bank_import_row_id']) |> get_object_vars(...)));
+    }
+
+    public function test_what_may_book_by_itself(): void
+    {
+        $data = ['entity_id' => $this->a->id, 'direction' => 'out', 'text' => 'Owner', 'category_id' => $this->account($this->a, '3300')->id, 'counterparty_id' => null, 'auto_post' => true];
+        $this->post(route('finance.bank-rules.store'), $data)->assertSessionHasErrors('auto_post');
+        $this->post(route('finance.bank-rules.store'), [...$data, 'auto_post' => false])->assertSessionHasNoErrors();
+        $cost = [...$data, 'category_id' => $this->account($this->a, '6400')->id];
+        $this->post(route('finance.bank-rules.store'), [...$cost, 'text' => 'Card payment 123'])->assertSessionHasErrors('text');
+        $this->post(route('finance.bank-rules.store'), [...$cost, 'text' => 'Card payment', 'auto_post' => false])->assertSessionHasNoErrors();
+
+        // A rule stays in its company: lines it booked name it there.
+        $b = $this->entity('BETA');
+        $rule = $this->rule('figma');
+        $this->actingAs($this->owner())->put(route('finance.bank-rules.update', $rule), [...$cost, 'entity_id' => $b->id, 'category_id' => $this->account($b, '6400')->id])->assertSessionHasErrors('entity_id');
+        $this->assertSame($this->a->id, $rule->refresh()->entity_id);
+    }
+
+    public function test_booking_again_keeps_the_rule_as_it_is_shown(): void
+    {
+        $this->rule('figma', auto: true);
+        Queue::fake();
+        $this->import([['-20', 'FIGMA x']]);
+        $this->assertTrue($this->suggestion('FIGMA x')['ruleAuto']);
+        $this->post(route('finance.bank-inbox.book', $this->row('FIGMA x')), ['category_id' => $this->account($this->a, '6500')->id, 'rule' => ['text' => 'figma', 'auto_post' => true]])
+            ->assertInertiaFlash('toast.message', 'Your rule “figma” was changed.');
     }
 }

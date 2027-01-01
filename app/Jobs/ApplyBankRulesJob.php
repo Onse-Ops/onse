@@ -17,14 +17,17 @@ class ApplyBankRulesJob implements ShouldQueue
 
     public int $timeout = 280;
 
-    public function __construct(public int $importId, public int $userId) {}
+    public function __construct(public int $importId, public int $userId, public int $after = 0) {}
 
     public function handle(BankRules $rules): void
     {
         $import = BankImport::query()->find($this->importId);
         $user = User::query()->find($this->userId);
         if ($import !== null && $user !== null) {
-            $rules->apply($import, $user);
+            $last = $rules->apply($import, $user, $this->after);
+            if ($last !== null) {
+                dispatch(new self($this->importId, $this->userId, $last));
+            }
         }
     }
 }

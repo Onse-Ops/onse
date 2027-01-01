@@ -157,7 +157,8 @@ class BankImportController extends Controller
         $this->call(fn () => DB::transaction(function () use ($row, $data, $rule, $user) {
             $this->inbox->book($row, Arr::except($data, 'rule'), $user, (bool) ($data['post'] ?? false));
             if ($rule !== null) {
-                app(BankRules::class)->remember($row, (string) $rule['text'], (int) $data['category_id'], isset($data['counterparty_id']) ? (int) $data['counterparty_id'] : null, (bool) $rule['auto_post'], $user);
+                $saved = app(BankRules::class)->remember($row, (string) $rule['text'], (int) $data['category_id'], isset($data['counterparty_id']) ? (int) $data['counterparty_id'] : null, (bool) $rule['auto_post'], $user);
+                Inertia::flash('toast', ['type' => 'success', 'message' => $saved->wasRecentlyCreated ? __('Rule saved.') : __('Your rule “:text” was changed.', ['text' => $saved->text])]);
             }
         }));
 

@@ -2,23 +2,22 @@
 
 namespace App\Banking;
 
+use App\Commitments\InboxPayment;
 use App\Enums\AccountType;
-use App\Enums\InvoiceKind;
-use App\Enums\InvoiceStatus;
+use App\Enums\Permission;
 use App\Jobs\ApplyBankRulesJob;
+use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\LedgerException;
-use App\Ledger\Money;
 use App\Models\BankImport;
 use App\Models\BankImportRow;
 use App\Models\BankRule;
 use App\Models\Entity;
 use App\Models\GlAccount;
-use App\Models\Invoice;
-use App\Models\JournalLine;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Bank rules: the only writer, and what applies them. A rule always fills in
@@ -28,7 +27,10 @@ use Illuminate\Support\Facades\DB;
  */
 final class BankRules
 {
-    public function __construct(private readonly BankInbox $inbox) {}
+    /** Lines looked at per job, so a long statement doesn't outlive the worker. */
+    public const CHUNK = 200;
+
+    public function __construct(private readonly BankInbox $inbox, private readonly ExchangeRates $rates) {}
 
     /**
      * @param  array{direction: string, text: string, category_id: int, counterparty_id: int|null, auto_post: bool}  $data
@@ -40,9 +42,20 @@ final class BankRules
         if (! array_any(BankText::words($words), fn (string $w) => mb_strlen($w) >= 3)) {
             throw new LedgerException(__('Use at least one word of three letters or more.'), 'text');
         }
+        if ($rule !== null && $rule->entity_id !== $entityId) {
+            throw new LedgerException(__('A rule stays in its company. Add one in the other company instead.'), 'entity_id');
+        }
         $type = $data['direction'] === 'out' ? AccountType::Expense : AccountType::Revenue;
-        if (! GlAccount::query()->categories($type, refunds: $data['direction'] === 'in')->where('entity_id', $entityId)->whereKey($data['category_id'])->exists()) {
+        $category = GlAccount::query()->categories($type, refunds: $data['direction'] === 'in')->where('entity_id', $entityId)->whereKey($data['category_id'])->first();
+        if ($category === null) {
             throw new LedgerException(__('Choose a category of this entity.'), 'category_id');
+        }
+        if ($data['auto_post'] && ! in_array($category->type, [AccountType::Expense, AccountType::Revenue], true)) {
+            // Loans, dividends, owners' money: the approval limit doesn't look at those.
+            throw new LedgerException(__('Only income and expenses can be booked without anyone looking.'), 'auto_post');
+        }
+        if ($data['auto_post'] && ! array_any(BankText::words($words), fn (string $w) => mb_strlen($w) >= 3 && ! BankText::isGeneric($w))) {
+            throw new LedgerException(__('These words are on many lines. To book without anyone looking, name the payee.'), 'text');
         }
 
         return DB::transaction(function () use ($entityId, $data, $words, $user, $rule, $replace) {
@@ -75,7 +88,7 @@ final class BankRules
                 'text' => $text, 'category_id' => $categoryId, 'counterparty_id' => $counterpartyId, 'auto_post' => $autoPost,
             ], $user, replace: true);
         } catch (LedgerException $e) {
-            throw new LedgerException($e->getMessage(), $e->field === 'text' ? 'rule.text' : $e->field);
+            throw new LedgerException($e->getMessage(), in_array($e->field, ['text', 'auto_post'], true) ? 'rule.'.$e->field : $e->field);
         }
     }
 
@@ -90,60 +103,56 @@ final class BankRules
             ->sortByDesc(fn (BankRule $r) => [mb_strlen($r->words), $r->id])->first();
     }
 
-    /** After an import, once it is saved and its payments are recognised. */
+    /** After an import, once it is saved and its payments are recognised. Never lets a failure reach the import. */
     public static function runAfterCommit(BankImport $import, User $user): void
     {
         DB::afterCommit(function () use ($import, $user) {
-            if (BankRule::query()->where('auto_post', true)->where('entity_id', $import->moneyAccount()->value('entity_id'))->exists()) {
-                ApplyBankRulesJob::dispatch($import->id, $user->id);
+            try {
+                if (BankRule::query()->where('auto_post', true)->where('entity_id', $import->moneyAccount()->value('entity_id'))->exists()) {
+                    ApplyBankRulesJob::dispatch($import->id, $user->id);
+                }
+            } catch (Throwable $e) {
+                report($e);
             }
         });
     }
 
-    /** Book the new lines of an import by the rules that may. Returns how many. */
-    public function apply(BankImport $import, User $user): int
+    /**
+     * Book new lines of an import by the rules that may, CHUNK at a time.
+     *
+     * @return int|null the last line looked at, when there may be more
+     */
+    public function apply(BankImport $import, User $user, int $after = 0): ?int
     {
-        $entityId = (int) $import->moneyAccount()->value('entity_id');
-        $rules = BankRule::query()->where('entity_id', $entityId)->get();
-        $booked = 0;
-        foreach ($import->rows()->with('moneyAccount')->where('status', 'pending')->orderBy('id')->get() as $row) {
+        $account = $import->moneyAccount;
+        // Queued: they may have lost the right, or the account, since.
+        if (! $user->can(Permission::FinancePost->value, $account->entity_id)) {
+            return null;
+        }
+        $rows = $import->rows()->with('moneyAccount')->where('status', 'pending')->where('id', '>', $after)->orderBy('id')->limit(self::CHUNK)->get();
+        if ($rows->isEmpty()) {
+            return null;
+        }
+        $rules = BankRule::query()->with('counterparty')->where('entity_id', $account->entity_id)->get();
+        $payments = InboxPayment::forLines('bank_import_row_id', $rows->pluck('id')->all());
+        $known = new KnownMoney($account, $rows, $this->rates);
+        foreach ($rows as $row) {
             // The best rule decides, also when it only suggests.
             $rule = self::pick($rules, $row);
-            if ($rule === null || ! $rule->auto_post || $this->mayBeKnown($row, $rule)) {
+            if ($rule === null || ! $rule->auto_post || $rule->counterparty?->archived_at !== null || $known->has($row, $rule)) {
+                continue;
+            }
+            // It pays a commitment that says something else: a person chooses.
+            $payment = $payments[$row->id] ?? null;
+            if ($payment !== null && ($payment['categoryId'] !== $rule->category_id || $payment['counterpartyId'] !== $rule->counterparty_id)) {
                 continue;
             }
             // A line that can't be booked (closed month, no rate) stays in the inbox.
-            $booked += $this->inbox->bookMany([$row->id => [
+            $this->inbox->bookMany([$row->id => [
                 'category_id' => $rule->category_id, 'counterparty_id' => $rule->counterparty_id, 'bank_rule_id' => $rule->id,
-            ]], $user, true)['booked'];
+            ]], $user, true);
         }
 
-        return $booked;
-    }
-
-    /**
-     * Whether the money may be in the books already, or pay an open invoice:
-     * nobody is there to notice it counted twice, so a person decides.
-     */
-    private function mayBeKnown(BankImportRow $row, BankRule $rule): bool
-    {
-        $account = $row->moneyAccount;
-        $amount = BigDecimal::of($row->amount);
-        $side = $amount->isNegative() ? 'credit' : 'debit';
-
-        $recorded = JournalLine::query()->where('gl_account_id', $account->gl_account_id)->where($side, '>', 0)
-            ->whereHas('entry', fn ($q) => $q
-                ->whereDate('date', '>=', $row->date->subDays(BankInbox::MATCH_WINDOW_DAYS))->whereDate('date', '<=', $row->date->addDays(BankInbox::MATCH_WINDOW_DAYS))
-                ->whereNull('reversal_of_id')->whereDoesntHave('reversedBy'))
-            // Entries other lines of this account stand for are theirs.
-            ->whereNotIn('journal_entry_id', BankImportRow::query()->where('money_account_id', $account->id)->whereNotNull('journal_entry_id')->select('journal_entry_id'))
-            ->get(['id', 'amount'])
-            ->contains(fn (JournalLine $l) => BigDecimal::of($l->amount)->isEqualTo($amount->abs()));
-
-        return $recorded || Invoice::query()->where('entity_id', $account->entity_id)->where('status', InvoiceStatus::Issued)
-            ->where('kind', $amount->isNegative() ? InvoiceKind::Purchase : InvoiceKind::Sales)->get()
-            ->contains(fn (Invoice $i) => Money::of($i->due())->isPositive() && (
-                ($rule->counterparty_id !== null && $i->counterparty_id === $rule->counterparty_id)
-                || ($i->currency_code === $account->currency_code && Money::of($i->due())->isEqualTo($amount->abs()))));
+        return $rows->count() === self::CHUNK ? $rows->last()->id : null;
     }
 }

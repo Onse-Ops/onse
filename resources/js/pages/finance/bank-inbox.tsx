@@ -87,6 +87,8 @@ type Suggestion = {
     refund: boolean;
     /** The words of the rule it comes from. */
     rule: string | null;
+    /** That rule books by itself. */
+    ruleAuto: boolean;
 };
 
 type Category = { id: number; entityId: number; label: string; type: string };
@@ -673,7 +675,7 @@ function BookDialog({
         confirm_duplicate: false,
         always: false,
         rule_text: row.suggestion?.rule ?? row.ruleText,
-        rule_auto: false,
+        rule_auto: row.suggestion?.ruleAuto ?? false,
     });
     const other = otherAccounts.find(
         (a) => String(a.id) === form.data.other_account_id,
@@ -690,6 +692,9 @@ function BookDialog({
             'splits',
             splits.map((s, n) => (n === i ? { ...s, ...change } : s)),
         );
+    // Nothing left to divide, but a part is still empty: not done yet.
+    const emptyPart = splits.some((s) => !s.amount.trim());
+    const partsFit = left === '0' && !emptyPart;
     const canBeRule = form.data.kind === 'cashflow' && splits.length === 0;
     const splitErrors = form.errors as Record<string, string | undefined>;
     const refund =
@@ -933,10 +938,11 @@ function BookDialog({
                                         </div>
                                     ))}
                                     <p
-                                        className={`text-sm ${left === '0' ? 'text-muted-foreground' : 'text-warning'}`}
+                                        className={`text-sm ${partsFit ? 'text-muted-foreground' : 'text-warning'}`}
                                         role="status"
                                     >
-                                        {left === null
+                                        {left === null ||
+                                        (left === '0' && emptyPart)
                                             ? t(
                                                   'Each part needs an amount above zero.',
                                               )
@@ -1053,7 +1059,16 @@ function BookDialog({
                                             }
                                         />
                                     </F>
+                                    {row.suggestion?.rule ===
+                                        form.data.rule_text && (
+                                        <p className="text-xs text-muted-foreground">
+                                            {t(
+                                                'This changes the rule you already have.',
+                                            )}
+                                        </p>
+                                    )}
                                     <AutoPost
+                                        error={splitErrors['rule.auto_post']}
                                         checked={form.data.rule_auto}
                                         onChange={(v) =>
                                             form.setData('rule_auto', v)
@@ -1097,9 +1112,7 @@ function BookDialog({
                             type="submit"
                             disabled={
                                 form.processing ||
-                                (splits.length > 0 &&
-                                    (left !== '0' ||
-                                        splits.some((s) => !s.amount.trim())))
+                                (splits.length > 0 && !partsFit)
                             }
                         >
                             {confirming ? t('Book anyway') : t('Book')}

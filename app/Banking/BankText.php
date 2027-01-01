@@ -41,4 +41,19 @@ final class BankText
 
         return $key !== '';
     }
+
+    /** Whether the line seems to name $name: by its first word that isn't said of anyone. */
+    public static function names(BankImportRow $row, string $name): bool
+    {
+        $telling = array_find(self::words($name), fn (string $w) => mb_strlen($w) >= 3 && ! self::isGeneric($w));
+
+        return $telling !== null && self::has($row, $telling);
+    }
+
+    /** A word banks and companies use for anyone, or a number. */
+    public static function isGeneric(string $word): bool
+    {
+        return ! preg_match('/\p{L}/u', $word) || in_array($word, CategorySuggestions::GENERIC, true)
+            || in_array($word, ['gmbh', 'ltd', 'limited', 'inc', 'llc', 'corp', 'company', 'group', 'lda', 'тов', 'фоп', 'ооо', 'ип'], true);
+    }
 }

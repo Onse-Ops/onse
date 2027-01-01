@@ -28,7 +28,7 @@ final class CategorySuggestions
     /**
      * @param  Collection<int, BankImportRow>  $rows  with moneyAccount loaded
      * @param  array<int, mixed>  $payments  lines known to pay something (InboxPayment::forLines): those need no guess
-     * @return array<int, array{categoryId: int, category: string, counterpartyId: int|null, counterparty: string|null, count: int, of: int, refund: bool, rule: string|null}> by line id; rule = the words of the rule it comes from
+     * @return array<int, array{categoryId: int, category: string, counterpartyId: int|null, counterparty: string|null, count: int, of: int, refund: bool, rule: string|null, ruleAuto: bool}> by line id; rule = the words of the rule it comes from
      */
     public function for(Collection $rows, array $payments = []): array
     {
@@ -41,7 +41,7 @@ final class CategorySuggestions
                 $out = self::isOut($row);
                 $rule = BankRules::pick($rules->get($entityId) ?? collect(), $row);
                 if ($rule !== null) {
-                    $found[$row->id] = ['categoryId' => $rule->category_id, 'counterpartyId' => $rule->counterparty_id, 'count' => 0, 'of' => 0, 'entityId' => (int) $entityId, 'out' => $out, 'rule' => $rule->text];
+                    $found[$row->id] = ['categoryId' => $rule->category_id, 'counterpartyId' => $rule->counterparty_id, 'count' => 0, 'of' => 0, 'entityId' => (int) $entityId, 'out' => $out, 'rule' => $rule->text, 'ruleAuto' => $rule->auto_post];
 
                     continue;
                 }
@@ -55,7 +55,7 @@ final class CategorySuggestions
                     $suggestion = self::most($history[$payee]['out'] ?? []);
                 }
                 if ($suggestion !== null) {
-                    $found[$row->id] = [...$suggestion, 'entityId' => (int) $entityId, 'out' => $out, 'rule' => null];
+                    $found[$row->id] = [...$suggestion, 'entityId' => (int) $entityId, 'out' => $out, 'rule' => null, 'ruleAuto' => false];
                 }
             }
         }
@@ -64,7 +64,7 @@ final class CategorySuggestions
     }
 
     /** What banks write on anyone's line: says how it was paid, not whom. */
-    private const GENERIC = [
+    public const GENERIC = [
         'card', 'cards', 'payment', 'payments', 'pay', 'paid', 'purchase', 'transfer', 'transaction', 'transfers', 'sepa', 'swift', 'instant', 'ref', 'reference', 'pos', 'visa', 'mastercard', 'maestro', 'contactless', 'debit', 'credit', 'direct', 'order', 'standing', 'incoming', 'outgoing', 'online', 'bank', 'account', 'iban', 'bic', 'date', 'invoice', 'inv', 'from', 'to', 'for', 'by', 'at', 'the', 'of', 'eur', 'usd', 'gbp', 'uah',
         'compra', 'compras', 'cartao', 'cartão', 'pagamento', 'pag', 'transferencia', 'transferência', 'transf', 'trf', 'debito', 'débito', 'credito', 'crédito', 'directo', 'direto', 'fatura', 'conta', 'de', 'para', 'em', 'do', 'da', 'no', 'na',
         'оплата', 'платіж', 'переказ', 'картка', 'картки', 'карткою', 'карта', 'карты', 'картой', 'купівля', 'покупка', 'списання', 'зарахування', 'рахунок', 'рахунку', 'платеж', 'платёж', 'перевод', 'списание', 'зачисление', 'счет', 'счёт', 'счета', 'від', 'от', 'для', 'на', 'по', 'за', 'грн', 'uah',
@@ -163,8 +163,8 @@ final class CategorySuggestions
      * Only what the booking form would accept today (a category may have been
      * turned off, a counterparty archived), with names.
      *
-     * @param  array<int, array{categoryId: int, counterpartyId: int|null, count: int, of: int, entityId: int, out: bool, rule: string|null}>  $found
-     * @return array<int, array{categoryId: int, category: string, counterpartyId: int|null, counterparty: string|null, count: int, of: int, refund: bool, rule: string|null}>
+     * @param  array<int, array{categoryId: int, counterpartyId: int|null, count: int, of: int, entityId: int, out: bool, rule: string|null, ruleAuto: bool}>  $found
+     * @return array<int, array{categoryId: int, category: string, counterpartyId: int|null, counterparty: string|null, count: int, of: int, refund: bool, rule: string|null, ruleAuto: bool}>
      */
     private function usable(array $found): array
     {
@@ -191,6 +191,7 @@ final class CategorySuggestions
                 'count' => $s['count'],
                 'of' => $s['of'],
                 'rule' => $s['rule'],
+                'ruleAuto' => $s['ruleAuto'],
                 // Money in on a cost: the booking must know it is meant.
                 'refund' => ! $s['out'] && $category->type === AccountType::Expense,
             ];

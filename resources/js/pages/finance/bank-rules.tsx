@@ -235,6 +235,7 @@ function RuleDialog({
                         <Label htmlFor="br-entity">{t('Entity')}</Label>
                         <Combobox
                             id="br-entity"
+                            disabled={rule !== undefined}
                             value={form.data.entity_id}
                             onChange={(v) =>
                                 form.setData((d) => ({
@@ -304,6 +305,7 @@ function RuleDialog({
                         <InputError message={form.errors.counterparty_id} />
                     </div>
                     <AutoPost
+                        error={form.errors.auto_post}
                         checked={form.data.auto_post}
                         onChange={(v) => form.setData('auto_post', v)}
                     />
