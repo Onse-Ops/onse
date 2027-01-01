@@ -3,7 +3,7 @@
 namespace App\Enums;
 
 /**
- * Roles seeded on install. Their permissions stay editable (except owner,
+ * Roles seeded on install, each edition its own (App\Modules\Edition). Their permissions stay editable (except owner,
  * which implicitly holds everything); they just cannot be deleted or renamed.
  */
 enum SystemRole: string
@@ -15,6 +15,8 @@ enum SystemRole: string
     case Auditor = 'auditor';
     case Compliance = 'compliance';
     case Employee = 'employee';
+    case Adult = 'adult';
+    case Viewer = 'viewer';
 
     public function label(): string
     {
@@ -26,6 +28,8 @@ enum SystemRole: string
             self::Auditor => 'Auditor',
             self::Compliance => 'Compliance',
             self::Employee => 'Employee',
+            self::Adult => 'Adult',
+            self::Viewer => 'Viewer',
         };
     }
 
@@ -39,6 +43,8 @@ enum SystemRole: string
             self::Auditor => 'Read-only access to books, people and the audit log.',
             self::Compliance => 'KYC files of officers and beneficial owners, incl. source of funds.',
             self::Employee => 'Self-service portal only.',
+            self::Adult => 'Sees and records money, plans budgets and keeps the papers.',
+            self::Viewer => 'Sees money, budgets and papers, changes nothing.',
         };
     }
 
@@ -78,6 +84,21 @@ enum SystemRole: string
                 Permission::EntitiesView,
                 Permission::PeopleView,
                 Permission::ComplianceView, Permission::ComplianceManage,
+            ],
+            // People, modules, settings and the activity of others stay with the owner.
+            self::Adult => [
+                Permission::EntitiesView, Permission::EntitiesManage,
+                // Approves what the other one recorded above the limit; nobody approves their own.
+                Permission::FinanceView, Permission::FinancePost, Permission::FinanceApprove, Permission::FinanceCategories,
+                Permission::WalletsView, Permission::WalletsManage,
+                Permission::BudgetView, Permission::BudgetEdit,
+                Permission::ReportsConsolidated,
+            ],
+            self::Viewer => [
+                Permission::EntitiesView,
+                Permission::FinanceView, Permission::WalletsView,
+                Permission::BudgetView,
+                Permission::ReportsConsolidated,
             ],
             self::Auditor => [
                 Permission::EntitiesView,

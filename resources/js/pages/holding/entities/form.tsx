@@ -21,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { useModules } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import { monthName } from '@/lib/intl';
 import entities from '@/routes/holding/entities';
@@ -148,6 +149,7 @@ export default function EntityForm({
         </div>
     );
 
+    const on = useModules();
     const title = entity ? entity.name : t('Add entity');
 
     return (
@@ -245,26 +247,29 @@ export default function EntityForm({
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{t('Contract terms')}</CardTitle>
-                        <CardDescription>
-                            {t(
-                                'Used in agreements of this entity as {{entity.governing_law}} and {{entity.courts}}. Without a governing law, the country of incorporation is used.',
-                            )}
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="grid gap-4 sm:grid-cols-2">
-                        {field('governing_law', t('Governing law'), {
-                            placeholder: t('e.g. the Republic of Cyprus'),
-                        })}
-                        {field('dispute_courts', t('Courts for disputes'), {
-                            placeholder: t(
-                                'e.g. the courts of Limassol, Cyprus',
-                            ),
-                        })}
-                    </CardContent>
-                </Card>
+                {/* Hidden values are still sent, so saving keeps them. */}
+                {on('agreements') && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t('Contract terms')}</CardTitle>
+                            <CardDescription>
+                                {t(
+                                    'Used in agreements of this entity as {{entity.governing_law}} and {{entity.courts}}. Without a governing law, the country of incorporation is used.',
+                                )}
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="grid gap-4 sm:grid-cols-2">
+                            {field('governing_law', t('Governing law'), {
+                                placeholder: t('e.g. the Republic of Cyprus'),
+                            })}
+                            {field('dispute_courts', t('Courts for disputes'), {
+                                placeholder: t(
+                                    'e.g. the courts of Limassol, Cyprus',
+                                ),
+                            })}
+                        </CardContent>
+                    </Card>
+                )}
 
                 <Card>
                     <CardHeader>

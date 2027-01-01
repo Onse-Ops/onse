@@ -3,6 +3,7 @@
 namespace App\Modules;
 
 use App\Enums\SystemRole;
+use App\Support\Locales;
 use App\Support\Settings;
 use RuntimeException;
 
@@ -15,18 +16,36 @@ use RuntimeException;
 enum Edition: string
 {
     case Business = 'business';
+    /** A family (product/household.md). Not offered for installing yet: see installable(). */
+    case Household = 'household';
 
     /** Setting that remembers what the instance was installed as. */
     public const KEY = 'edition';
+
+    /** Setting with the language category names are written in (Household). */
+    public const BOOKS_LOCALE = 'books_locale';
 
     public static function current(): self
     {
         // Missing while a config cached before editions existed is still in use.
         $value = (string) (config('onse.edition') ?: self::Business->value);
 
-        return self::tryFrom($value) ?? throw new RuntimeException(
-            "ONSE_EDITION is \"{$value}\", which is not an edition. Use one of: ".implode(', ', array_column(self::cases(), 'value')).'.',
+        $edition = self::tryFrom($value);
+
+        return $edition !== null && (in_array($edition, self::installable(), true) || app()->runningUnitTests()) ? $edition : throw new RuntimeException(
+            "ONSE_EDITION is \"{$value}\", which is not an edition. Use one of: ".implode(', ', array_column(self::installable(), 'value')).'.',
         );
+    }
+
+    /**
+     * Editions ONSE_EDITION accepts. Household joins when it is finished
+     * (product/household.md §8); until then only tests use it.
+     *
+     * @return list<self>
+     */
+    public static function installable(): array
+    {
+        return [self::Business];
     }
 
     /**
@@ -60,6 +79,7 @@ enum Edition: string
     {
         return match ($this) {
             self::Business => Module::cases(),
+            self::Household => [Module::Budgets, Module::Commitments],
         };
     }
 
@@ -73,7 +93,16 @@ enum Edition: string
     {
         return match ($this) {
             self::Business => config('chart_of_accounts'),
+            // Stored text: in the language of the books, whoever reads them.
+            self::Household => array_map(fn (array $row) => [...$row, 'name' => __($row['name'], [], self::booksLocale())], config('household.chart')),
         };
+    }
+
+    private static function booksLocale(): string
+    {
+        $locale = Settings::get(self::BOOKS_LOCALE);
+
+        return is_string($locale) && in_array($locale, Locales::supported(), true) ? $locale : 'en';
     }
 
     /**
@@ -85,6 +114,34 @@ enum Edition: string
     {
         return match ($this) {
             self::Business => ['lines' => config('pnl.lines'), 'accounts' => config('pnl.accounts')],
+            self::Household => config('household.pnl'),
+        };
+    }
+
+    /**
+     * Folder with texts this edition says differently, read over lang/*.json:
+     * keyed by the same English text, one file per language, English included.
+     * null = the app's own words.
+     */
+    public function wording(): ?string
+    {
+        return match ($this) {
+            self::Business => null,
+            self::Household => lang_path('household'),
+        };
+    }
+
+    /**
+     * Document types a new instance starts with, and where each is offered;
+     * null = the ones the app came with (App\Documents\DocumentTypes).
+     *
+     * @return array<string, list<string>>|null
+     */
+    public function documentTypes(): ?array
+    {
+        return match ($this) {
+            self::Business => null,
+            self::Household => config('household.document_types'),
         };
     }
 
@@ -92,7 +149,8 @@ enum Edition: string
     public function systemRoles(): array
     {
         return match ($this) {
-            self::Business => SystemRole::cases(),
+            self::Business => [SystemRole::Owner, SystemRole::Finance, SystemRole::Hr, SystemRole::Manager, SystemRole::Auditor, SystemRole::Compliance, SystemRole::Employee],
+            self::Household => [SystemRole::Owner, SystemRole::Adult, SystemRole::Viewer],
         };
     }
 }

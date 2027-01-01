@@ -12,6 +12,7 @@ use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\FetchExchangeRates;
 use App\Ledger\Fx\NbuRates;
 use App\Listeners\RecordSecurityEvent;
+use App\Modules\Edition;
 use App\Modules\Modules;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -55,6 +56,11 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        // Texts the edition says differently: read after lang/*.json, so they win.
+        if (($wording = Edition::current()->wording()) !== null) {
+            $this->app->make('translator')->addPath($wording);
+        }
 
         GateRegistrar::register();
 

@@ -142,6 +142,8 @@ The chart still contains every account the engine looks up; `EditionTest` alread
 
 The app says "entity", "company", "counterparty", "P&L". A household needs "household", "payee", "income and spending". Changing each page would put the edition everywhere, so instead there is a layer on top of the translations: `lang/household/{en,uk,ru,pt}.json`, keyed by the same English text and read last, in the backend and the frontend. Screens don't change.
 
+The words: a set of records is "books" (a family may have private ones next to the shared), the section about the home is "Household", a counterparty is a "payee", the P&L is "Income and spending" and its result "Left over". In Ukrainian and Russian "книга обліку" / "книга учёта", in Portuguese "livro de contas".
+
 A test checks that every replaced text exists in the app, is there in all four languages and keeps its placeholders. Another renders each household page and fails on words that don't belong ("entity", "intercompany", "EBITDA").
 
 ### 5.3 Setup

@@ -5,6 +5,7 @@ namespace Tests\Feature\Seeders;
 use App\Enums\SystemRole;
 use App\Models\Role;
 use App\Models\User;
+use App\Modules\Edition;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -22,7 +23,7 @@ class SeederTest extends TestCase
         $this->seed(RoleSeeder::class);
         $this->seed(RoleSeeder::class);
 
-        $this->assertSame(count(SystemRole::cases()), Role::query()->count());
+        $this->assertSame(count(Edition::Business->systemRoles()), Role::query()->count());
         $this->assertSame(['finance.view'], $finance->fresh()->permissions());
     }
 

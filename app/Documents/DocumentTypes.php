@@ -39,6 +39,7 @@ final class DocumentTypes
         'employment_contract', 'service_agreement', 'amendment', 'nda', 'ip_assignment', 'policy', 'equity_grant', 'termination',
         'contract', 'order', 'certificate', 'kyc',
         'incorporation', 'articles', 'register_extract', 'shareholders', 'resolution', 'licence', 'tax', 'bank',
+        'home.lease', 'home.property', 'home.insurance', 'home.warranty', 'home.vehicle', 'home.identity', 'home.health', 'home.school', 'home.loan',
         self::OTHER,
     ];
 
@@ -198,6 +199,15 @@ final class DocumentTypes
             'licence' => __('Licence or permit', [], $locale),
             'tax' => __('Tax registration', [], $locale),
             'bank' => __('Bank document', [], $locale),
+            'home.lease' => __('Lease', [], $locale),
+            'home.property' => __('Property papers', [], $locale),
+            'home.insurance' => __('Insurance policy', [], $locale),
+            'home.warranty' => __('Warranty or receipt', [], $locale),
+            'home.vehicle' => __('Vehicle papers', [], $locale),
+            'home.identity' => __('Identity papers', [], $locale),
+            'home.health' => __('Medical papers', [], $locale),
+            'home.school' => __('School papers', [], $locale),
+            'home.loan' => __('Loan or mortgage', [], $locale),
             default => __('Other document', [], $locale),
         };
     }
