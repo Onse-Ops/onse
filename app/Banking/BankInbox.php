@@ -207,7 +207,7 @@ final class BankInbox
             } catch (LedgerException $e) {
                 $failed[$id] = $e->getMessage();
             } catch (Throwable $e) {
-                // E.g. the mail to approvers, sent once the line is saved.
+                // It may have been raised after the line was saved.
                 report($e);
                 if ($row->fresh()?->status === 'booked') {
                     $booked++;

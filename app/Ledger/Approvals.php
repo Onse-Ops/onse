@@ -116,6 +116,7 @@ final class Approvals
             ->get()
             ->filter(fn (User $u) => $u->can(Permission::FinanceApprove->value, $entry->entity_id));
 
-        DB::afterCommit(fn () => Notification::send($approvers, new ExpenseAwaitingApproval($entry, $requester !== null ? $requester->name : __('Automation'))));
+        // Saved already: a mail outage (reported) must not look like a failure, nor stop what else runs after commit.
+        DB::afterCommit(fn () => rescue(fn () => Notification::send($approvers, new ExpenseAwaitingApproval($entry, $requester !== null ? $requester->name : __('Automation')))));
     }
 }

@@ -18,7 +18,9 @@ use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\MoneyAccount;
 use Brick\Math\BigDecimal;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Feature\Finance\LedgerTestCase;
@@ -226,6 +228,25 @@ class BankSuggestionsTest extends LedgerTestCase
         $result = app(BankInbox::class)->bookMany([$line->id => ['category_id' => $this->account($this->a, '6500')->id, 'counterparty_id' => null]], $user, true);
         $this->assertSame(['booked' => 1, 'failed' => []], $result);
         $this->assertSame('booked', $line->refresh()->status);
+    }
+
+    public function test_a_mail_outage_does_not_touch_lines_above_the_approval_limit(): void
+    {
+        $this->a->update(['expense_approval_threshold' => '1000']);
+        $this->userWithRole(SystemRole::Finance, $this->a);
+        $big = $this->line('-1500', 'big');
+        $failed = $matched = false;
+        Notification::shouldReceive('send')->once()->andReturnUsing(function () use (&$failed) {
+            $failed = true;
+            throw new RuntimeException('mail server down');
+        });
+        DB::listen(function (QueryExecuted $q) use (&$failed, &$matched) {
+            $matched = $matched || ($failed && str_contains($q->sql, 'expected_payments'));
+        });
+
+        $this->post(route('finance.bank-inbox.book', $big), ['category_id' => $this->account($this->a, '6500')->id, 'post' => true])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertFalse($big->refresh()->journalEntry->isPosted());
+        $this->assertTrue($matched, 'payments are still matched afterwards');
     }
 
     private function expect(BankImportRow $line, JournalEntry $entry): void
