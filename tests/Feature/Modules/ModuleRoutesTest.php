@@ -138,5 +138,7 @@ class ModuleRoutesTest extends TestCase
         Settings::set(Modules::KEY, ['equity' => false]);
 
         $this->get(route('equity.index'))->assertRedirect(route('login'));
+        // Nor do they learn what the instance uses.
+        $this->get(route('login'))->assertOk()->assertInertia(fn ($page) => $page->where('modules', []));
     }
 }

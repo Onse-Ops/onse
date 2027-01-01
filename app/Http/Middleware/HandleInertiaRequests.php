@@ -81,7 +81,8 @@ class HandleInertiaRequests extends Middleware
                 ] : [],
             ],
             // Which modules are on: navigation and shared pages leave out the rest.
-            'modules' => fn () => Modules::flags(),
+            // Not told to guests (login, signing links).
+            'modules' => fn () => $user instanceof User ? Modules::flags() : [],
             // Header entity switcher: "All entities" (null) or one entity.
             'entitySwitcher' => fn () => $user instanceof User && $user->access()->canAnywhere(Permission::EntitiesView) ? [
                 'current' => CurrentEntity::id($request),
