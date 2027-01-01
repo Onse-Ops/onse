@@ -6,6 +6,7 @@ use App\Enums\Permission;
 use App\Ledger\Operations\RecordManualJournal;
 use App\Mcp\Support\Resolve;
 use App\Models\User;
+use App\Modules\Module;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -17,6 +18,11 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Manual journal entries (e.g. from an accountant\'s adjustments or a trial balance import): balanced debit/credit lines on chart codes. Needs finance.journal_manual. Drafts unless post is true.')]
 class RecordJournalsTool extends BatchTool
 {
+    public function modules(): array
+    {
+        return [Module::Accounting];
+    }
+
     protected function item(array $item, User $user, Request $request): array
     {
         $entity = Resolve::entity($user, $item['entity'] ?? null, Permission::FinanceJournalManual);

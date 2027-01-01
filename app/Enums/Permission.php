@@ -19,6 +19,8 @@ enum Permission: string
     case FinanceView = 'finance.view';
     case FinancePost = 'finance.post';
     case FinanceApprove = 'finance.approve';
+    /** Income and spending categories and their report line; the full chart needs journal_manual. */
+    case FinanceCategories = 'finance.categories';
     case FinanceJournalManual = 'finance.journal_manual';
     case FinancePeriodClose = 'finance.period_close';
 
@@ -61,6 +63,10 @@ enum Permission: string
     /** The module it belongs to (App\Modules\Module); null = core, always on. */
     public function module(): ?Module
     {
+        if (in_array($this, [self::FinanceJournalManual, self::FinancePeriodClose], true)) {
+            return Module::Accounting;
+        }
+
         return match ($this->group()) {
             'compensation' => Module::Employment,
             'payroll' => Module::Payroll,
@@ -91,6 +97,7 @@ enum Permission: string
             self::FinanceView => __('View finances'),
             self::FinancePost => __('Record transactions'),
             self::FinanceApprove => __('Approve transactions'),
+            self::FinanceCategories => __('Manage income and spending categories'),
             self::FinanceJournalManual => __('Post manual journal entries'),
             self::FinancePeriodClose => __('Close accounting periods'),
             self::WalletsView => __('View crypto wallets'),

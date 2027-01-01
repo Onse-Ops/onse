@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\AccountType;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -121,6 +123,25 @@ class GlAccount extends Model
             // `NOT IN` alone would also drop NULL keys (SQL three-valued logic).
             ->where(fn (Builder $q) => $q->whereNull('system_key')
                 ->orWhereNotIn('system_key', self::ENGINE_ONLY_KEYS));
+    }
+
+    /**
+     * Leaves out accounts that mean nothing to people who don't see the chart:
+     * with accounting off, the ones only a module that is off would fill,
+     * unless something was booked there or a commitment or wallet rule is set
+     * to. For lists to pick from, never for checking what was picked.
+     *
+     * @param  Builder<GlAccount>  $query
+     */
+    public function scopeOffered(Builder $query): void
+    {
+        if (Modules::on(Module::Accounting)) {
+            return;
+        }
+        $keys = array_merge(...array_map(fn (Module $m) => Modules::on($m) ? [] : $m->systemAccounts(), Module::cases()));
+        $query->where(fn (Builder $q) => $q->whereNull('system_key')->orWhereNotIn('system_key', $keys)->orWhereHas('lines')
+            ->orWhereIn('id', Commitment::query()->whereNotNull('category_id')->select('category_id'))
+            ->orWhereIn('id', WalletRule::query()->whereNotNull('category_id')->select('category_id')));
     }
 
     /**

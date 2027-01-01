@@ -423,6 +423,9 @@ function EditAccountDialog({ account }: { account: Account }) {
                             }
                         />
                     </div>
+                    <InputError
+                        message={(form.errors as Record<string, string>).active}
+                    />
                     {structural ? (
                         <div className="flex flex-wrap gap-4">
                             <label className="flex items-center gap-2 text-sm">

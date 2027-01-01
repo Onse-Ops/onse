@@ -29,9 +29,10 @@ class ModuleRoutesTest extends TestCase
         'entities', 'entities/create', 'entities/{entity}', 'entities/{entity}/edit', 'entities/{entity}/logo', 'entities/{entity}/documents', 'entities/{entity}/notes',
         'entity-documents/*', 'entity-notes/*', 'entity-fields*',
         // Books.
-        'finance/transactions*', 'finance/drafts*', 'finance/reversals', 'finance/bank-inbox*', 'finance/rules*', 'finance/money-accounts*', 'finance/chart*',
-        'finance/counterparties*', 'finance/counterparty-documents*', 'finance/reports/*', 'finance/forecast', 'finance/periods*', 'finance/exchange-rates*', 'finance/fx-rate', 'finance/settings',
-        'pnl', 'pnl/*',
+        'finance/transactions', 'finance/transactions/new/{type}', 'finance/transactions/{entry}', 'finance/transactions/{entry}/edit', 'finance/transactions/{entry}/post',
+        'finance/transactions/{entry}/reverse', 'finance/transactions/{entry}/description', 'finance/transactions/{entry}/attachments*', 'finance/drafts*', 'finance/reversals', 'finance/bank-inbox*', 'finance/money-accounts*', 'finance/categories*',
+        'finance/counterparties*', 'finance/counterparty-documents*', 'finance/reports/statement', 'finance/reports/categories', 'finance/reports/funding', 'finance/reports/debts', 'finance/forecast', 'finance/exchange-rates*', 'finance/fx-rate', 'finance/settings',
+        'pnl', 'pnl/matrix', 'pnl/drill', 'pnl/export',
         // People directory and the portal.
         'persons', 'persons/create', 'persons/lookup', 'persons/{person}', 'persons/{person}/edit', 'persons/{person}/archive', 'persons/{person}/documents', 'person-documents/*',
         'me', 'me/profile', 'me/profile/complete',
@@ -39,6 +40,7 @@ class ModuleRoutesTest extends TestCase
 
     /** A parameterless page of each module. */
     private const PAGES = [
+        'accounting' => 'pnl.structure',
         'structure' => 'holding.structure',
         'employment' => 'people.calendar',
         'payroll' => 'payroll.index',

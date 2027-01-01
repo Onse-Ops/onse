@@ -14,6 +14,7 @@ use App\Http\Controllers\CurrentEntityController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Equity\EquityController;
 use App\Http\Controllers\Finance\BankImportController;
+use App\Http\Controllers\Finance\CategoryController;
 use App\Http\Controllers\Finance\ChartOfAccountsController;
 use App\Http\Controllers\Finance\CommitmentController;
 use App\Http\Controllers\Finance\CounterpartyController;
@@ -183,14 +184,16 @@ Route::middleware(['auth'])->group(function () {
             // Commitments used to be recurring templates.
             Route::redirect('recurring', '/finance/commitments');
         });
-        // Posting rules: the rules themselves, then recording by one.
-        Route::post('rules/preview', [PostingRuleController::class, 'preview'])->name('rules.preview');
-        Route::resource('rules', PostingRuleController::class)->except(['show'])->parameters(['rules' => 'rule']);
-        Route::get('rules/{rule}/record', [RuleEntryController::class, 'create'])->name('rules.entries.create');
-        Route::post('rules/{rule}/record', [RuleEntryController::class, 'store'])->middleware('throttle:60,1')->name('rules.entries.store');
-        Route::post('rules/{rule}/preview', [RuleEntryController::class, 'preview'])->name('rules.entries.preview');
-        Route::get('transactions/{entry}/rule', [RuleEntryController::class, 'edit'])->name('rules.entries.edit');
-        Route::put('transactions/{entry}/rule', [RuleEntryController::class, 'update'])->name('rules.entries.update');
+        Route::middleware('module:accounting')->group(function () {
+            // Posting rules: the rules themselves, then recording by one.
+            Route::post('rules/preview', [PostingRuleController::class, 'preview'])->name('rules.preview');
+            Route::resource('rules', PostingRuleController::class)->except(['show'])->parameters(['rules' => 'rule']);
+            Route::get('rules/{rule}/record', [RuleEntryController::class, 'create'])->name('rules.entries.create');
+            Route::post('rules/{rule}/record', [RuleEntryController::class, 'store'])->middleware('throttle:60,1')->name('rules.entries.store');
+            Route::post('rules/{rule}/preview', [RuleEntryController::class, 'preview'])->name('rules.entries.preview');
+            Route::get('transactions/{entry}/rule', [RuleEntryController::class, 'edit'])->name('rules.entries.edit');
+            Route::put('transactions/{entry}/rule', [RuleEntryController::class, 'update'])->name('rules.entries.update');
+        });
         Route::middleware('module:commitments')->group(function () {
             Route::get('cards', [PaymentCardController::class, 'index'])->name('cards.index');
             Route::post('cards', [PaymentCardController::class, 'store'])->name('cards.store');
@@ -212,9 +215,15 @@ Route::middleware(['auth'])->group(function () {
         Route::resource('money-accounts', MoneyAccountController::class)->except(['show']);
         Route::post('money-accounts/{money_account}/archive', [MoneyAccountController::class, 'archive'])->name('money-accounts.archive');
 
-        Route::get('chart', [ChartOfAccountsController::class, 'index'])->name('chart.index');
-        Route::post('chart', [ChartOfAccountsController::class, 'store'])->name('chart.store');
-        Route::put('chart/{account}', [ChartOfAccountsController::class, 'update'])->name('chart.update');
+        Route::middleware('module:accounting')->group(function () {
+            Route::get('chart', [ChartOfAccountsController::class, 'index'])->name('chart.index');
+            Route::post('chart', [ChartOfAccountsController::class, 'store'])->name('chart.store');
+            Route::put('chart/{account}', [ChartOfAccountsController::class, 'update'])->name('chart.update');
+        });
+
+        Route::get('categories', [CategoryController::class, 'index'])->name('categories.index');
+        Route::post('categories', [CategoryController::class, 'store'])->name('categories.store');
+        Route::put('categories/{category}', [CategoryController::class, 'update'])->name('categories.update');
 
         Route::get('counterparties', [CounterpartyController::class, 'index'])->name('counterparties.index');
         Route::post('counterparties', [CounterpartyController::class, 'store'])->name('counterparties.store');
@@ -226,16 +235,20 @@ Route::middleware(['auth'])->group(function () {
         Route::put('counterparty-documents/{document}', [CounterpartyDocumentController::class, 'update'])->name('counterparties.documents.update');
         Route::delete('counterparty-documents/{document}', [CounterpartyDocumentController::class, 'destroy'])->name('counterparties.documents.destroy');
 
-        Route::get('reports/trial-balance', [ReportController::class, 'trialBalance'])->name('reports.trial-balance');
+        Route::middleware('module:accounting')->group(function () {
+            Route::get('reports/trial-balance', [ReportController::class, 'trialBalance'])->name('reports.trial-balance');
+        });
         Route::get('reports/statement', [ReportController::class, 'statement'])->name('reports.statement');
         Route::get('reports/categories', [OverviewController::class, 'categories'])->name('reports.categories');
         Route::get('reports/funding', [OverviewController::class, 'funding'])->name('reports.funding');
         Route::get('reports/debts', [OverviewController::class, 'debts'])->name('reports.debts');
         Route::get('forecast', [OverviewController::class, 'forecast'])->name('forecast');
 
-        Route::get('periods', [PeriodController::class, 'index'])->name('periods.index');
-        Route::post('periods/{entity}/lock', [PeriodController::class, 'lock'])->name('periods.lock');
-        Route::post('periods/{entity}/unlock', [PeriodController::class, 'unlock'])->name('periods.unlock');
+        Route::middleware('module:accounting')->group(function () {
+            Route::get('periods', [PeriodController::class, 'index'])->name('periods.index');
+            Route::post('periods/{entity}/lock', [PeriodController::class, 'lock'])->name('periods.lock');
+            Route::post('periods/{entity}/unlock', [PeriodController::class, 'unlock'])->name('periods.unlock');
+        });
 
         Route::get('exchange-rates', [ExchangeRateController::class, 'index'])->name('exchange-rates.index');
         Route::post('exchange-rates', [ExchangeRateController::class, 'store'])->name('exchange-rates.store');
@@ -343,12 +356,14 @@ Route::middleware(['auth'])->group(function () {
         Route::get('matrix', [PnlController::class, 'matrix'])->name('matrix');
         Route::get('drill', [PnlController::class, 'drill'])->name('drill');
         Route::get('export', [PnlController::class, 'export'])->name('export');
-        Route::get('structure', [PnlStructureController::class, 'index'])->name('structure');
-        Route::post('structure', [PnlStructureController::class, 'store'])->name('structure.store');
-        Route::put('structure/{line}', [PnlStructureController::class, 'update'])->name('structure.update');
-        Route::post('structure/{line}/move', [PnlStructureController::class, 'move'])->name('structure.move');
-        Route::delete('structure/{line}', [PnlStructureController::class, 'destroy'])->name('structure.destroy');
-        Route::put('accounts/{account}/line', [PnlStructureController::class, 'map'])->name('accounts.map');
+        Route::middleware('module:accounting')->group(function () {
+            Route::get('structure', [PnlStructureController::class, 'index'])->name('structure');
+            Route::post('structure', [PnlStructureController::class, 'store'])->name('structure.store');
+            Route::put('structure/{line}', [PnlStructureController::class, 'update'])->name('structure.update');
+            Route::post('structure/{line}/move', [PnlStructureController::class, 'move'])->name('structure.move');
+            Route::delete('structure/{line}', [PnlStructureController::class, 'destroy'])->name('structure.destroy');
+            Route::put('accounts/{account}/line', [PnlStructureController::class, 'map'])->name('accounts.map');
+        });
     });
     Route::middleware('module:budgets')->group(function () {
         Route::get('budgets', [BudgetController::class, 'index'])->name('budgets.index');

@@ -28,6 +28,7 @@ import equity from '@/routes/equity';
 import bankInbox from '@/routes/finance/bank-inbox';
 import documentTypes from '@/routes/document-types';
 import drafts from '@/routes/finance/drafts';
+import categories from '@/routes/finance/categories';
 import chart from '@/routes/finance/chart';
 import counterparties from '@/routes/finance/counterparties';
 import exchangeRates from '@/routes/finance/exchange-rates';
@@ -187,10 +188,11 @@ export function buildNavigation(
                         title: t('Commitments'),
                         href: commitments.index(),
                     },
-                !!can['finance.view'] && {
-                    title: t('Posting rules'),
-                    href: postingRules.index(),
-                },
+                !!can['finance.view'] &&
+                    on('accounting') && {
+                        title: t('Posting rules'),
+                        href: postingRules.index(),
+                    },
                 !!can['finance.view'] && {
                     title: t('Reversals'),
                     href: reversals.index(),
@@ -270,10 +272,11 @@ export function buildNavigation(
                     title: t('Debts'),
                     href: reports.debts(),
                 },
-                !!can['finance.view'] && {
-                    title: t('Trial balance'),
-                    href: reports.trialBalance(),
-                },
+                !!can['finance.view'] &&
+                    on('accounting') && {
+                        title: t('Trial balance'),
+                        href: reports.trialBalance(),
+                    },
                 !!can['finance.view'] && {
                     title: t('Account statement'),
                     href: reports.statement(),
@@ -431,20 +434,28 @@ export function buildNavigation(
                 group: 'company',
             },
             !!can['finance.view'] && {
-                title: t('Chart of accounts'),
-                href: chart.index(),
+                title: t('Categories'),
+                href: categories.index(),
                 group: 'books',
             },
-            !!can['finance.view'] && {
-                title: t('P&L structure'),
-                href: pnl.structure(),
-                group: 'books',
-            },
-            !!can['finance.view'] && {
-                title: t('Accounting periods'),
-                href: periods.index(),
-                group: 'books',
-            },
+            !!can['finance.view'] &&
+                on('accounting') && {
+                    title: t('Chart of accounts'),
+                    href: chart.index(),
+                    group: 'books',
+                },
+            !!can['finance.view'] &&
+                on('accounting') && {
+                    title: t('P&L structure'),
+                    href: pnl.structure(),
+                    group: 'books',
+                },
+            !!can['finance.view'] &&
+                on('accounting') && {
+                    title: t('Accounting periods'),
+                    href: periods.index(),
+                    group: 'books',
+                },
             !!can['finance.view'] && {
                 title: t('Exchange rates'),
                 href: exchangeRates.index(),

@@ -19,9 +19,11 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useModules } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import { formatDate } from '@/lib/intl';
 import { isZero } from '@/lib/money';
+import categories from '@/routes/finance/categories';
 import pnl from '@/routes/pnl';
 
 export type PnlRow = {
@@ -57,6 +59,7 @@ export default function PnlIndex({
     ...filterProps
 }: Props) {
     const { t, locale } = useTrans();
+    const on = useModules();
     const { filters } = filterProps;
     const hasBudget = statement.rows.some((r) => r.budget !== null);
     const n = (v: string | null, tone: 'auto' | 'none' = 'auto') => (
@@ -91,7 +94,11 @@ export default function PnlIndex({
                                     { n: statement.unmappedAccounts },
                                 )}{' '}
                                 <Link
-                                    href={pnl.structure()}
+                                    href={
+                                        on('accounting')
+                                            ? pnl.structure()
+                                            : categories.index()
+                                    }
                                     className="underline"
                                 >
                                     {t('Map them')}

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Finance;
 use App\Enums\AccountType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Ledger\Categories;
 use App\Models\Currency;
 use App\Models\GlAccount;
 use App\Models\User;
@@ -18,7 +19,7 @@ use Inertia\Response;
 
 /**
  * Per-entity chart of accounts. Changing it is an accountant's job, so it
- * needs finance.journal_manual. System and money accounts keep their
+ * needs finance.journal_manual (categories alone: CategoryController). System and money accounts keep their
  * structure; only names and descriptions of those can change.
  */
 class ChartOfAccountsController extends Controller
@@ -96,6 +97,10 @@ class ChartOfAccountsController extends Controller
         // Accounts the engine relies on must stay usable.
         if (! $structural) {
             unset($data['is_active'], $data['is_intercompany']);
+        }
+
+        if (isset($data['is_active']) && ! $data['is_active']) {
+            Categories::assertUnused($account);
         }
 
         $account->update($data);
