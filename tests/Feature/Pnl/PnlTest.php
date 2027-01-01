@@ -179,6 +179,8 @@ class PnlTest extends LedgerTestCase
 
     public function test_over_budget_alert_is_sent_once(): void
     {
+        // Alerts look at last month and this one; the budget is for November.
+        $this->travelTo('2026-12-01 08:00');
         Notification::fake();
         $this->post(route('budgets.store'), ['year' => 2026, 'name' => 'B']);
         $version = BudgetVersion::query()->sole();
