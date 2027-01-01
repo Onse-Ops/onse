@@ -245,7 +245,7 @@ class ModuleSettingsTest extends LedgerTestCase
         $this->assertFalse($ending->fresh()->is_active, 'it ended during the break');
         $days = fn (Commitment $c) => ExpectedPayment::query()->where('commitment_id', $c->id)->where('status', 'open')->orderBy('due_on')->get()->map(fn ($p) => $p->due_on->toDateString())->all();
         // What was laid out before the break stays for people to answer; the calendar is ready without waiting for the night.
-        $this->assertSame(['2026-06-12', '2026-07-12', '2026-10-12', '2026-11-12'], $days($drafting));
+        $this->assertSame(['2026-06-12', '2026-07-12', '2026-09-12', '2026-10-12', '2026-11-12'], $days($drafting));
 
         $this->artisan('commitments:run')->assertSuccessful();
         $this->artisan('payments:alerts')->assertSuccessful();
@@ -274,6 +274,34 @@ class ModuleSettingsTest extends LedgerTestCase
         $this->travelTo(CarbonImmutable::parse('2026-06-21 09:00'));
         $this->artisan('payments:alerts')->assertSuccessful();
         Notification::assertSentToTimes($this->owner, ServiceMayBeBlocked::class, 1);
+    }
+
+    /** Dates are laid out 60 days ahead: one due late in a long break was never there. */
+    public function test_a_payment_due_late_in_a_long_break_is_not_missed(): void
+    {
+        Notification::fake();
+        $commitment = $this->commitment(['grace_days' => 14]);
+        $this->turn(Module::Commitments, false);
+        $this->travelTo(CarbonImmutable::parse('2026-09-20 09:00'));
+        $this->turn(Module::Commitments, true);
+        $this->assertTrue(ExpectedPayment::query()->where('commitment_id', $commitment->id)->whereDate('due_on', '2026-09-12')->exists());
+
+        $this->travelTo(CarbonImmutable::parse('2026-09-25 09:00'));
+        $this->artisan('payments:alerts')->assertSuccessful();
+        Notification::assertSentToTimes($this->owner, ServiceMayBeBlocked::class, 1);
+    }
+
+    public function test_payout_details_waiting_for_approval_block_employment(): void
+    {
+        $person = Person::factory()->create(['legal_name' => 'Anna Koval', 'preferred_name' => null]);
+        $person->forceFill(['payout_pending' => ['iban' => 'PT50'], 'payout_pending_at' => now()])->save();
+        $this->turn(Module::Payroll, false)->assertSessionHasNoErrors();
+
+        $this->assertSame(['total' => 1, 'items' => [['label' => 'Payout details: Anna Koval', 'url' => route('persons.show', $person)]]], $this->row(Module::Employment)['openWork']);
+        $this->turn(Module::Employment, false)->assertSessionHasErrors('module');
+
+        $person->forceFill(['payout_pending' => null, 'payout_pending_at' => null])->save();
+        $this->turn(Module::Employment, false)->assertSessionHasNoErrors();
     }
 
     public function test_turning_on_what_is_on_changes_nothing(): void

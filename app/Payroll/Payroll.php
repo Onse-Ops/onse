@@ -23,6 +23,8 @@ use App\Models\PayrollRefund;
 use App\Models\PayrollRun;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
@@ -808,6 +810,10 @@ final class Payroll
      */
     public function matchCandidates(MoneyAccount $account, string $direction = 'out'): Collection
     {
+        if (! Modules::on(Module::Crypto)) {
+            return new Collection;
+        }
+
         return WalletTransaction::query()
             ->where('status', WalletTransaction::PENDING)
             ->where('direction', $direction)
@@ -866,6 +872,9 @@ final class Payroll
 
     private function matchable(MoneyAccount $account, int $id, string $direction = 'out'): WalletTransaction
     {
+        if (! Modules::on(Module::Crypto)) {
+            throw new LedgerException(__('Crypto wallets are turned off.'), 'wallet_transaction_id');
+        }
         $tx = WalletTransaction::query()->whereKey($id)->where('status', WalletTransaction::PENDING)->where('direction', $direction)
             ->whereHas('walletToken', fn ($q) => $q->where('money_account_id', $account->id))->first();
 

@@ -12,6 +12,8 @@ use App\Models\EntityOfficer;
 use App\Models\Person;
 use App\Models\PersonDocument;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Traits\Localizable;
@@ -456,7 +458,7 @@ final class AgreementRenderer
     /** The company signer's office ("Director"), when they are an officer of the entity. */
     private static function signatoryTitle(int $entityId, AgreementSigner $signer): ?string
     {
-        if ($signer->person_id === null) {
+        if ($signer->person_id === null || ! Modules::on(Module::Structure)) {
             return null;
         }
         $officer = EntityOfficer::query()->activeOn()->where('entity_id', $entityId)->where('person_id', $signer->person_id)

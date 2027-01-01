@@ -207,18 +207,20 @@ Only these methods may depend on the edition. There are no `if (household)` chec
 
 Unfinished work blocks it. The screen lists what is open, with links:
 
-| Module                           | Can't be turned off while…                                           | Warning only                                                                                         |
-| -------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `payroll`                        | a run is submitted, or approved and not fully paid                   | drafts are kept                                                                                      |
-| `invoicing`                      | an issued invoice or bill is unpaid                                  | drafts are kept                                                                                      |
-| `agreements`                     | an agreement is waiting for signatures (its link would stop working) | expiry reminders stop                                                                                |
-| `employment`                     | a time-off request is waiting                                        | –                                                                                                    |
-| `crypto`                         | –                                                                    | transfers in the inbox stay unbooked; syncing stops, so balances go out of date                      |
-| `commitments`                    | –                                                                    | reminders about payments and expiring cards stop                                                     |
-| `compliance`                     | –                                                                    | reminders about expiring documents stop; directors without another role lose access to their company |
-| `structure`, `equity`, `budgets` | –                                                                    | –                                                                                                    |
+| Module                           | Can't be turned off while…                                             | Warning only                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `payroll`                        | a run is submitted, or approved and not fully paid                     | drafts are kept                                                                                      |
+| `invoicing`                      | an issued invoice or bill is unpaid                                    | drafts are kept                                                                                      |
+| `agreements`                     | an agreement is waiting for signatures (its link would stop working)   | expiry reminders stop                                                                                |
+| `employment`                     | a time-off request is waiting, or new payout details wait for approval | –                                                                                                    |
+| `crypto`                         | –                                                                      | transfers in the inbox stay unbooked; syncing stops, so balances go out of date                      |
+| `commitments`                    | –                                                                      | reminders about payments and expiring cards stop                                                     |
+| `compliance`                     | –                                                                      | reminders about expiring documents stop; directors without another role lose access to their company |
+| `structure`, `equity`, `budgets` | –                                                                      | –                                                                                                    |
 
 Plus the dependency rule from §3.2.
+
+The check runs when the switch is saved. Someone who submits a payroll, issues an invoice or sends an agreement in that same moment can still finish it afterwards. Nobody gains access and nothing is lost: the record is there when the module is on again. Locking every such step for it isn't worth it.
 
 ### Turning it on again
 

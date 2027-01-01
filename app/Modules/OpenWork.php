@@ -9,6 +9,7 @@ use App\Enums\TimeOffStatus;
 use App\Models\Agreement;
 use App\Models\Invoice;
 use App\Models\PayrollRun;
+use App\Models\Person;
 use App\Models\TimeOffRequest;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -39,12 +40,25 @@ final class OpenWork
                 Agreement::query()->with(['person', 'counterparty'])->whereIn('status', [AgreementStatus::Sent, AgreementStatus::PartiallySigned]),
                 fn (Agreement $a) => ["{$a->title}, {$a->partyName()}", route('people.agreements.show', $a)],
             ),
-            Module::Employment => self::list(
+            Module::Employment => self::both(self::list(
                 TimeOffRequest::query()->with('person')->where('status', TimeOffStatus::Requested)->orderBy('start_date'),
                 fn (TimeOffRequest $r) => ["{$r->person->displayName()}, {$r->start_date->toDateString()}", route('people.calendar', ['month' => $r->start_date->format('Y-m')])],
-            ),
+            ), self::list(
+                Person::query()->whereNotNull('payout_pending')->orderBy('payout_pending_at'),
+                fn (Person $p) => [__('Payout details').": {$p->displayName()}", route('persons.show', $p)],
+            )),
             default => ['total' => 0, 'items' => []],
         };
+    }
+
+    /**
+     * @param  array{total: int, items: list<array{label: string, url: string}>}  $a
+     * @param  array{total: int, items: list<array{label: string, url: string}>}  $b
+     * @return array{total: int, items: list<array{label: string, url: string}>}
+     */
+    private static function both(array $a, array $b): array
+    {
+        return ['total' => $a['total'] + $b['total'], 'items' => array_slice([...$a['items'], ...$b['items']], 0, self::SHOWN)];
     }
 
     /**

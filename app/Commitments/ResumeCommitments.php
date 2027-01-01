@@ -22,10 +22,11 @@ final class ResumeCommitments
 
         DB::transaction(function () use ($today) {
             foreach (Commitment::query()->where('is_active', true)->orderBy('id')->lockForUpdate()->get() as $c) {
+                // Before it moves on, like the daily run: a payment due just now may still be waiting.
+                $this->expected->plan($c);
                 Schedule::skipTo($c, $today);
                 Schedule::finishIfPastEnd($c);
                 $c->save();
-                $this->expected->plan($c);
             }
 
             // Their last day passed during the break; one that is still ahead is worth an email.

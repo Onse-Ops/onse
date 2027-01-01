@@ -4,6 +4,7 @@ namespace Tests\Feature\Modules;
 
 use App\Actions\Holding\DeleteEntity;
 use App\Audit\Audit;
+use App\Commitments\PaymentMatcher;
 use App\Enums\MoneyAccountType;
 use App\Enums\SystemRole;
 use App\Invoicing\InvoiceDocument;
@@ -27,6 +28,7 @@ use App\Models\PayrollRun;
 use App\Models\Person;
 use App\Models\User;
 use App\Models\Wallet;
+use App\Models\WalletTransaction;
 use App\Modules\Module;
 use App\Modules\Modules;
 use App\Payroll\PaymentMethods;
@@ -431,6 +433,76 @@ class ModulePagesTest extends LedgerTestCase
 
         $this->off(Module::Agreements);
         $this->assertNull($url());
+    }
+
+    public function test_an_officer_is_no_company_signer_while_officers_are_off(): void
+    {
+        $this->engage();
+        $this->anna->forceFill(['email' => 'anna@example.com'])->save();
+        $dan = Person::factory()->create(['legal_name' => 'Dan Director', 'preferred_name' => null, 'email' => 'dan@example.com']);
+        EntityOfficer::query()->create(['entity_id' => $this->company->id, 'person_id' => $dan->id, 'role' => 'director', 'can_sign' => true, 'effective_from' => '2026-01-01']);
+        $form = fn () => $this->page($this->owner, 'people.agreements.create', ['person' => $this->anna->id]);
+        $save = fn () => $this->actingAs($this->owner->fresh())->post(route('people.agreements.store'), [
+            'entity_id' => $this->company->id, 'person_id' => $this->anna->id, 'type' => 'nda', 'title' => 'T', 'body_html' => '<p>Hi</p>', 'auto_renew' => false, 'sequential' => true,
+            'signers' => [['role' => 'employee', 'person_id' => $this->anna->id, 'name' => 'A', 'email' => 'anna@example.com'], ['role' => 'company', 'person_id' => $dan->id, 'name' => 'D', 'email' => 'dan@example.com']],
+        ]);
+        $this->assertContains('Dan Director', array_column($form()['signatories'], 'name'));
+        $this->assertCount(1, $form()['engagements']);
+        $save()->assertSessionHasNoErrors();
+        $this->assertSame(1, Agreement::query()->count());
+
+        // Nobody could end his office now, so it lets him sign nothing new.
+        $this->off(Module::Structure, Module::Employment);
+        $this->assertNotContains('Dan Director', array_column($form()['signatories'], 'name'));
+        $this->assertCount(0, $form()['engagements']);
+        $save()->assertSessionHasErrors('signers.1.email');
+        $this->assertSame(1, Agreement::query()->count());
+    }
+
+    public function test_the_cap_table_names_no_shareholders_while_ownership_is_off(): void
+    {
+        EntityOwnership::query()->create(['entity_id' => $this->company->id, 'owner_person_id' => $this->anna->id, 'percentage' => '100', 'shares' => 1000, 'effective_from' => '2026-01-01']);
+        $table = fn () => $this->page($this->owner, 'equity.index', ['entity' => $this->company->id])['capTable'];
+        $this->assertSame([1, 1000], [count($table()['holders']), $table()['issued']]);
+
+        $this->off(Module::Structure);
+        $this->assertSame([0, null], [count($table()['holders']), $table()['issued']]);
+    }
+
+    public function test_wallet_transfers_are_neither_shown_nor_matched_while_crypto_is_off(): void
+    {
+        $wallet = $this->wallet();
+        $token = $wallet->tokens()->firstOrFail();
+        $account = MoneyAccount::query()->findOrFail($token->money_account_id);
+        $tx = WalletTransaction::query()->create(['wallet_id' => $wallet->id, 'wallet_token_id' => $token->id, 'tx_hash' => 'abc', 'log_index' => 0, 'occurred_at' => '2026-06-09 10:00:00',
+            'direction' => 'out', 'from_address' => $wallet->address, 'to_address' => 'TVendor', 'amount' => '200', 'currency_code' => 'USDT']);
+        $commitment = $this->commitment(null);
+        $commitment->forceFill(['money_account_id' => $account->id, 'currency_code' => 'USDT'])->save();
+        $payment = ExpectedPayment::query()->where('commitment_id', $commitment->id)->orderBy('due_on')->firstOrFail();
+        $payment->forceFill(['currency_code' => 'USDT'])->save();
+        $payroll = app(Payroll::class);
+        $suggested = fn () => app(PaymentMatcher::class)->suggestions(collect([$payment->fresh()]));
+        $match = fn () => $this->actingAs($this->owner->fresh())->put(route('finance.payments.match', $payment), ['kind' => 'wallet', 'id' => $tx->id]);
+        $this->assertCount(1, $payroll->matchCandidates($account));
+        $this->assertNotSame([], $suggested());
+
+        $this->off(Module::Crypto);
+        $this->assertCount(0, $payroll->matchCandidates($account));
+        $this->assertSame([], $suggested());
+        $match();
+        $this->assertNull($payment->fresh()->wallet_transaction_id);
+        // By its id too, past the list.
+        $this->engage();
+        $run = $payroll->draft($this->company, CarbonImmutable::parse('2026-05-01'), $this->owner);
+        $payroll->submit($run, $this->owner);
+        $payroll->approve($run->fresh(), $this->owner());
+        $this->post(route('payroll.pay', $run), ['money_account_id' => $account->id, 'date' => '2026-06-10', 'items' => [['line_id' => $run->lines()->firstOrFail()->id, 'paid' => '200', 'settled' => '180']], 'rate' => '0.9', 'wallet_transaction_id' => $tx->id])
+            ->assertSessionHasErrors(['wallet_transaction_id' => 'Crypto wallets are turned off.']);
+        $this->assertSame('pending', $tx->fresh()->status);
+
+        $this->off();
+        $match()->assertSessionHasNoErrors();
+        $this->assertSame($tx->id, $payment->fresh()->wallet_transaction_id);
     }
 
     public function test_a_grant_names_no_agreement_while_agreements_are_off(): void

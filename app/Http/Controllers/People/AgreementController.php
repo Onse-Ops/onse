@@ -18,6 +18,8 @@ use App\Models\EntityOfficer;
 use App\Models\Person;
 use App\Models\SignatureEvent;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\People\AgreementDocuments;
 use App\People\AgreementRenderer;
 use App\People\PeopleAccess;
@@ -684,8 +686,9 @@ class AgreementController extends Controller
             return ['role' => 'employee', 'person_id' => $person->id, 'user_id' => null, 'name' => $person->legal_name, 'email' => mb_strtolower((string) $person->email)];
         }
 
-        // A signing officer of the entity, at their stored address…
-        if (filled($signer['person_id'] ?? null)) {
+        // A signing officer of the entity, at their stored address (not while
+        // nobody can see or end their office)…
+        if (Modules::on(Module::Structure) && filled($signer['person_id'] ?? null)) {
             $officer = EntityOfficer::query()->activeOn()->with('person')->where('entity_id', $entityId)
                 ->where('person_id', $signer['person_id'])->where('can_sign', true)->first();
             if ($officer !== null && filled($officer->person->email)) {
@@ -817,7 +820,7 @@ class AgreementController extends Controller
             'counterpartyTypes' => DocumentTypes::options(DocumentTypes::COUNTERPARTIES, $keepType),
             'templates' => AgreementTemplate::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'type', 'body'])
                 ->map(fn (AgreementTemplate $t) => ['id' => $t->id, 'name' => $t->name, 'type' => $t->type, 'fills' => AgreementRenderer::fills($t->body)])->values(),
-            'engagements' => $person ? $person->engagements()->with('compensations')->whereIn('entity_id', $entities->pluck('id'))->get()
+            'engagements' => $person && Modules::on(Module::Employment) ? $person->engagements()->with('compensations')->whereIn('entity_id', $entities->pluck('id'))->get()
                 ->map(fn (Engagement $e) => [
                     'id' => $e->id,
                     'entityId' => $e->entity_id,
@@ -844,7 +847,8 @@ class AgreementController extends Controller
     private function signatories(array $entityIds): array
     {
         $list = [];
-        $officers = EntityOfficer::query()->activeOn()->where('can_sign', true)->whereIn('entity_id', $entityIds)->with('person:id,legal_name,email')->get();
+        $officers = Modules::on(Module::Structure)
+            ? EntityOfficer::query()->activeOn()->where('can_sign', true)->whereIn('entity_id', $entityIds)->with('person:id,legal_name,email')->get() : [];
         foreach ($officers as $o) {
             if (filled($o->person->email)) {
                 $email = mb_strtolower((string) $o->person->email);
