@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Modules\Module;
+
 /**
  * The permission catalogue. Code-defined so every check is greppable and a
  * typo fails loudly; roles grant a subset of these in `role_permissions`.
@@ -54,6 +56,21 @@ enum Permission: string
     public function group(): string
     {
         return explode('.', $this->value)[0];
+    }
+
+    /** The module it belongs to (App\Modules\Module); null = core, always on. */
+    public function module(): ?Module
+    {
+        return match ($this->group()) {
+            'compensation' => Module::Employment,
+            'payroll' => Module::Payroll,
+            'agreements' => Module::Agreements,
+            'compliance' => Module::Compliance,
+            'equity' => Module::Equity,
+            'budget' => Module::Budgets,
+            'wallets' => Module::Crypto,
+            default => null,
+        };
     }
 
     public function isGlobalOnly(): bool

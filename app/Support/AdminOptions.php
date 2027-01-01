@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Enums\Permission;
 use App\Models\Entity;
 use App\Models\Role;
+use App\Modules\Modules;
 
 /**
  * Select options shared by the admin screens.
@@ -32,6 +33,10 @@ final class AdminOptions
     {
         $groups = [];
         foreach (Permission::cases() as $permission) {
+            // Of no use while its module is off; roles keep the grants they have.
+            if (! Modules::allow($permission)) {
+                continue;
+            }
             $groups[$permission->group()][] = [
                 'value' => $permission->value,
                 'label' => $permission->label(),

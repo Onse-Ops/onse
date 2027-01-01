@@ -122,11 +122,13 @@ final class Integrations
                 throw ValidationException::withMessages(['abilities' => __('Exchange rates apply to the whole holding: choose all entities.')]);
             }
             foreach ($ability->permissions() as $permission) {
+                // `granted`, not `can`: a permission whose module is off now
+                // starts to work when it is turned on, so it must be held too.
                 // A scoped integration never gets global-only permissions (UserAccess drops them).
                 $held = match (true) {
-                    $entityIds === null => $by->can($permission->value),
+                    $entityIds === null => $by->access()->granted($permission),
                     $permission->isGlobalOnly() => true,
-                    default => collect($entityIds)->every(fn (int $id) => $by->can($permission->value, $id)),
+                    default => collect($entityIds)->every(fn (int $id) => $by->access()->granted($permission, $id)),
                 };
                 if (! $held) {
                     throw ValidationException::withMessages(['abilities' => __('You can only hand out access you have yourself (:permission).', ['permission' => $permission->label()])]);
