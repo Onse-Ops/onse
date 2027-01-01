@@ -21,6 +21,8 @@ use Illuminate\Validation\ValidationException;
 final class DirectorAccess
 {
     /**
+     * Call in the transaction that saves, with $old read under a lock.
+     *
      * @param  array<string, mixed>  $data  validated officer fields (person_id, role, effective_from, effective_to)
      *
      * @throws ValidationException
@@ -102,6 +104,10 @@ final class DirectorAccess
     private static function grants(array $record): bool
     {
         if ($record['role'] !== OfficerRole::Director->value || ! ComplianceSettings::directorsManage()) {
+            return false;
+        }
+        // Over already: gives no access, whatever it said before.
+        if ($record['effective_to'] !== null && $record['effective_to'] < now()->toDateString()) {
             return false;
         }
 

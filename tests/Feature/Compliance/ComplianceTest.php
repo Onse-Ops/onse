@@ -593,6 +593,37 @@ class ComplianceTest extends TestCase
         $this->assertNull($this->dave->refresh()->archived_at);
     }
 
+    public function test_a_directorship_that_stays_over_can_be_corrected_and_edits_see_the_current_record(): void
+    {
+        $this->loginFor($this->carol);
+        $manager = $this->userWith(['entities.view', 'entities.manage', 'people.view']);
+        $record = EntityOfficer::query()->where('person_id', $this->carol->id)->sole();
+        $until = fn (string $date) => $this->actingAs($manager->fresh())->put(route('holding.entities.officers.update', [$this->opco, $record]), [
+            'person_id' => $this->carol->id, 'role' => 'director', 'can_sign' => true, 'effective_from' => '2020-01-01', 'effective_to' => $date,
+        ]);
+
+        // Over either way: a later date in the past gives nobody anything.
+        $record->forceFill(['effective_to' => now()->subYear()->toDateString()])->save();
+        $until(now()->subDay()->toDateString())->assertSessionHasNoErrors();
+        $this->assertSame(now()->subDay()->toDateString(), $record->refresh()->effective_to?->toDateString());
+        // The last day still counts.
+        $until(now()->toDateString())->assertSessionHasErrors('person_id');
+
+        // Someone else ends it between loading the record and saving: what
+        // looked like a shortening is now an extension.
+        $record->forceFill(['effective_to' => null])->save();
+        $raced = false;
+        EntityOfficer::retrieved(function (EntityOfficer $o) use (&$raced) {
+            if (! $raced) {
+                $raced = true;
+                EntityOfficer::query()->toBase()->where('id', $o->id)->update(['effective_to' => now()->subDay()->toDateString()]);
+            }
+        });
+        $until(now()->addYear()->toDateString())->assertSessionHasErrors('person_id');
+        $this->assertTrue($raced);
+        $this->assertSame(now()->subDay()->toDateString(), $record->refresh()->effective_to?->toDateString());
+    }
+
     public function test_director_access_can_be_turned_off_and_needs_an_active_login(): void
     {
         $carol = $this->loginFor($this->carol);

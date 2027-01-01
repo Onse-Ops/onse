@@ -162,7 +162,8 @@ class McpEndRecordsTest extends LedgerTestCase
         $this->end($manager, $until('2099-12-31'))->assertSee('"failed":1')->assertSee('compliance files');
         $this->assertSame('2025-12-31', $director->fresh()?->effective_to?->toDateString());
         $this->assertFalse($login->fresh()->can('compliance.view', $a));
-        // Ending sooner takes access away, so it stays possible.
+        // A correction that leaves it over is no grant; ending sooner neither.
+        $this->end($manager, $until('2026-03-31'))->assertSee('"ok":1');
         $this->end($manager, $until('2025-06-30'))->assertSee('"ok":1');
 
         $this->end($with('entities.view', 'entities.manage', 'people.view', 'compliance.manage'), $until('2099-12-31'))->assertSee('"ok":1');

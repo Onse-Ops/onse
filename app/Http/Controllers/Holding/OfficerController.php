@@ -39,6 +39,8 @@ class OfficerController extends Controller
 
         $data = $this->validated($request, $officer);
         DB::transaction(function () use ($request, $entity, $data, $officer) {
+            // As it is now, not as it was when the request began.
+            $officer = EntityOfficer::query()->whereKey($officer->id)->lockForUpdate()->firstOrFail();
             DirectorAccess::check($request->user(), $entity, $data, $officer);
             $officer->update($data);
         });

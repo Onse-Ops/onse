@@ -197,6 +197,7 @@ class EndRecordsTool extends BatchTool
             throw new AuthorizationException;
         }
         Gate::forUser($user)->authorize(Permission::EntitiesManage->value, $officer->entity_id);
+        $officer = EntityOfficer::query()->whereKey($officer->id)->lockForUpdate()->firstOrFail();
         $this->validate(['effective_to' => $end, 'effective_from' => $officer->effective_from->toDateString()], [
             'effective_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:effective_from'],
         ]);
