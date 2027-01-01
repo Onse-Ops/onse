@@ -713,7 +713,7 @@ function BookDialog({
                     {row.payment ? t('Book otherwise') : t('Book')}
                 </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent className="max-h-[90vh] overflow-y-auto">
                 <form onSubmit={submit} className="grid gap-4">
                     <DialogHeader>
                         <DialogTitle>
@@ -821,7 +821,7 @@ function BookDialog({
                                     )}
                                 </F>
                             ) : (
-                                <fieldset className="grid gap-2">
+                                <fieldset className="grid min-w-0 gap-2">
                                     <legend className="mb-2 text-sm font-medium">
                                         {t('Parts')}
                                     </legend>
@@ -905,7 +905,7 @@ function BookDialog({
                                     >
                                         {left === null
                                             ? t(
-                                                  'Enter an amount for each part.',
+                                                  'Each part needs an amount above zero.',
                                               )
                                             : left === '0'
                                               ? t('The parts add up.')
@@ -1021,7 +1021,9 @@ function BookDialog({
                             type="submit"
                             disabled={
                                 form.processing ||
-                                (splits.length > 0 && left !== '0')
+                                (splits.length > 0 &&
+                                    (left !== '0' ||
+                                        splits.some((s) => !s.amount.trim())))
                             }
                         >
                             {confirming ? t('Book anyway') : t('Book')}

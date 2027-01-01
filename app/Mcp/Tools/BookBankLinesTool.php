@@ -42,6 +42,7 @@ class BookBankLinesTool extends BatchTool
             'splits' => ['nullable', 'array', 'min:2', 'max:20'],
             'splits.*.category' => ['required', 'string', 'max:255'],
             'splits.*.amount' => ['required', 'string', 'max:60'],
+            'splits.*.refund' => ['nullable', 'boolean'],
         ]);
         // Unknown rows and rows of other entities get the same answer.
         $row = BankImportRow::query()->with('moneyAccount.entity')->whereKey((int) $data['row'])->first();
@@ -71,14 +72,14 @@ class BookBankLinesTool extends BatchTool
                     $out = BigDecimal::of($row->amount)->isNegative();
                     // Said, not guessed: a cost category for money in is usually a mistake.
                     $refund = (bool) ($data['refund'] ?? false);
-                    if ($refund && $out) {
+                    $splits = array_values($data['splits'] ?? []);
+                    if ($out && ($refund || collect($splits)->contains(fn (array $s) => (bool) ($s['refund'] ?? false)))) {
                         throw new LedgerException(__('A refund is money in: this line is money out.'), 'refund');
                     }
-                    $type = $out || $refund ? AccountType::Expense : AccountType::Revenue;
-                    $splits = array_values($data['splits'] ?? []);
+                    $type = fn (bool $refund) => $out || $refund ? AccountType::Expense : AccountType::Revenue;
                     $input += [
-                        'category_id' => $splits === [] ? Resolve::category($entity, $data['category'] ?? '', $type)->id : null,
-                        'splits' => array_map(fn (array $s) => ['category_id' => Resolve::category($entity, $s['category'], $type)->id, 'amount' => (string) $s['amount']], $splits),
+                        'category_id' => $splits === [] ? Resolve::category($entity, $data['category'] ?? '', $type($refund))->id : null,
+                        'splits' => array_map(fn (array $s) => ['category_id' => Resolve::category($entity, $s['category'], $type((bool) ($s['refund'] ?? $refund)))->id, 'amount' => (string) $s['amount']], $splits),
                         'counterparty_id' => Resolve::counterparty($user, $data['counterparty'] ?? null, (bool) $request->get('create_missing_counterparties', false))?->id,
                     ];
                 }
@@ -117,6 +118,7 @@ class BookBankLinesTool extends BatchTool
             'splits' => $schema->array()->items($schema->object([
                 'category' => $schema->string()->required(),
                 'amount' => $schema->string()->description('Positive, account currency')->required(),
+                'refund' => $schema->boolean()->description('This part returns an earlier cost (default: refund of the line).'),
             ]))->description('book cashflow: several categories instead of category; the amounts add up to the line exactly.'),
             'refund' => $schema->boolean()->description('book cashflow: money in that returns an earlier cost; category is then the expense category, which it lowers.'),
             'counterparty' => $schema->string()->description('book cashflow: name or id.'),

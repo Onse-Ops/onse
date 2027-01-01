@@ -52,7 +52,7 @@ class TransactionController extends Controller
             return null;
         }
 
-        return ['amount' => Money::str(BigDecimal::of($main->amount)->abs()), 'currency' => $main->currency_code];
+        return ['amount' => Money::str($entry->debitedIn($main->currency_code)), 'currency' => $main->currency_code];
     }
 
     public function index(Request $request): Response

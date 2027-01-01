@@ -101,17 +101,11 @@ final class RecordCashflow
         }
         $parts = [];
         $left = $amount;
-        // In the books' currency each part is rounded on its own: the largest takes the difference.
-        $difference = $this->support->functional($amount, $rate, $entity);
-        $largest = 0;
         foreach ($splits as $i => $split) {
             $split = is_array($split) ? $split : [];
             $part = $this->support->positiveAmount($split['amount'] ?? '', "splits.$i.amount", $currency);
-            $functional = $this->support->functional($part, $rate, $entity);
-            $parts[] = [$this->category($split['category_id'] ?? 0, $entity, $isExpense, "splits.$i.category_id"), $part, $functional];
+            $parts[] = [$this->category($split['category_id'] ?? 0, $entity, $isExpense, "splits.$i.category_id"), $part];
             $left = $left->minus($part);
-            $difference = $difference->minus($functional);
-            $largest = $part->isGreaterThan($parts[$largest][1]) ? $i : $largest;
         }
         if (! $left->isZero()) {
             throw new LedgerException(__('The parts must add up to :total :currency: the difference is :left.', [
@@ -119,11 +113,46 @@ final class RecordCashflow
             ]), 'splits');
         }
 
-        $lines = [];
-        foreach ($parts as $i => [$category, $part, $functional]) {
-            $lines[] = new LineInput($category, $isExpense, $currency, $part, $rate, $counterparty, $description, $i === $largest ? $functional->plus($difference) : $functional);
+        $booked = $this->share(array_column($parts, 1), $this->support->functional($amount, $rate, $entity), $rate, $entity);
+
+        return array_map(
+            fn (array $p, BigDecimal $functional) => new LineInput($p[0], $isExpense, $currency, $p[1], $rate, $counterparty, $description, $functional),
+            $parts, $booked,
+        );
+    }
+
+    /**
+     * The parts in the books' currency, adding up to $total. Each is rounded on
+     * its own but never to nothing; the largest ones take the difference.
+     *
+     * @param  list<BigDecimal>  $parts
+     * @return list<BigDecimal>
+     */
+    private function share(array $parts, BigDecimal $total, BigDecimal $rate, Entity $entity): array
+    {
+        $unit = Money::minorUnit($entity->functional_currency);
+        if ($total->isLessThan($unit->multipliedBy(count($parts)))) {
+            throw new LedgerException(__('This amount is too small in :currency to split into :n parts.', ['currency' => $entity->functional_currency, 'n' => count($parts)]), 'splits');
         }
 
-        return $lines;
+        $booked = [];
+        $difference = $total;
+        foreach ($parts as $part) {
+            $functional = $this->support->functional($part, $rate, $entity);
+            $booked[] = $functional = $functional->isLessThan($unit) ? $unit : $functional;
+            $difference = $difference->minus($functional);
+        }
+        // At most one unit per part, so this ends quickly and never empties a part.
+        $step = $difference->isNegative() ? $unit->negated() : $unit;
+        while (! $difference->isZero()) {
+            $largest = 0;
+            foreach ($booked as $i => $functional) {
+                $largest = $functional->isGreaterThan($booked[$largest]) ? $i : $largest;
+            }
+            $booked[$largest] = $booked[$largest]->plus($step);
+            $difference = $difference->minus($step);
+        }
+
+        return array_values($booked);
     }
 }
