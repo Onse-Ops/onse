@@ -91,7 +91,7 @@ The inbox today books one line at a time, suggests nothing, can't split a line, 
 3. **Many at once.** Select lines, book them with their suggestions or with one category.
 4. **Split.** One line into several categories (a supermarket bill: food, home). The parts must add up to the line.
 5. **Refunds.** Money in may go to a spending category and lowers it, both here and in the income form.
-6. **Remembered file format.** The column mapping is kept per account.
+6. **Remembered file format.** Already there: the column mapping of the last file is offered again. Lines sent by the assistant or the API used to replace it; they no longer do.
 
 ### 4.3 Things you own and owe
 

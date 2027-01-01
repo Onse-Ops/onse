@@ -74,12 +74,17 @@ export function MoneyAccountPicker({
  */
 export function CategoryPicker({
     categories,
+    moneyIn = false,
     ...props
-}: Common & { categories: { id: number; label: string; type?: string }[] }) {
+}: Common & {
+    categories: { id: number; label: string; type?: string }[];
+    /** For money received: spending categories in the list are refunds. */
+    moneyIn?: boolean;
+}) {
     const { t } = useTrans();
     const groups: Record<string, string> = {
         revenue: t('Income'),
-        expense: t('Expenses'),
+        expense: moneyIn ? t('Refund of an earlier cost') : t('Expenses'),
         equity: t('Owners and equity'),
         liability: t('Loans and liabilities'),
         asset: t('Assets and receivables'),

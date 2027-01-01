@@ -169,6 +169,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('reversals', [ReversalController::class, 'index'])->name('reversals.index');
         Route::get('bank-inbox', [BankImportController::class, 'index'])->name('bank-inbox.index');
         Route::post('bank-inbox', [BankImportController::class, 'store'])->name('bank-inbox.store');
+        Route::post('bank-inbox/book', [BankImportController::class, 'bookMany'])->name('bank-inbox.book-many');
         Route::post('bank-inbox/{row}/book', [BankImportController::class, 'book'])->name('bank-inbox.book');
         Route::post('bank-inbox/{row}/link', [BankImportController::class, 'link'])->name('bank-inbox.link');
         Route::post('bank-inbox/{row}/ignore', [BankImportController::class, 'ignore'])->name('bank-inbox.ignore');

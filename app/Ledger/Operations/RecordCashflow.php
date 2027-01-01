@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\DB;
  *   Expense  Dr category      Cr money account
  *   Income   Dr money account Cr category
  *
+ * Income may name a spending category too: a refund, which lowers that cost.
+ *
  * Both lines carry the same amount and rate, so the entry always balances.
  */
 final class RecordCashflow
@@ -36,7 +38,7 @@ final class RecordCashflow
         $isExpense = $type === JournalType::Expense;
 
         $money = $this->support->moneyAccount($input['money_account_id'], $entity, 'money_account_id');
-        $category = $this->support->category($input['category_id'], $entity, $isExpense ? AccountType::Expense : AccountType::Revenue);
+        $category = $this->support->category($input['category_id'], $entity, $isExpense ? AccountType::Expense : AccountType::Revenue, refunds: ! $isExpense);
         $currency = $money->currency_code;
         $amount = $this->support->positiveAmount($input['amount'], 'amount', $currency);
         $rate = $this->support->rate($currency, $entity, $date, $input['rate'] ?? null);
