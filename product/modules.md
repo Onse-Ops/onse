@@ -198,7 +198,7 @@ Changes in step 1:
 
 - `ChartOfAccounts::ensureFor` reads the chart through `Edition`.
 - The default P&L lines are inserted by migration `2026_12_03_100000_create_pnl_tables`, which runs before any seeder. It reads them through `Edition` too. For business the result is identical, and instances that already ran it aren't affected.
-- The seeder records the edition in settings on first install (existing instances: `business`). If `ONSE_EDITION` later differs from the recorded one, startup stops with a clear message. Changing edition on a live database would mix two charts of accounts, so it isn't supported.
+- A migration records the edition in settings: `business` for a database that existed before, `ONSE_EDITION` for a new one. The seeder, which runs on every deploy, compares the two first: if `ONSE_EDITION` differs from the recorded one, startup stops with a clear message. Changing edition on a live database would mix two charts of accounts, so it isn't supported.
 - A test checks that every edition's chart has all the system accounts the engine looks up (`fx_gain_loss`, `opening_balance`, `network_fees`…).
 
 Only these methods may depend on the edition. There are no `if (household)` checks in controllers or pages; if step 2 needs a different behaviour, it becomes a module or a template.

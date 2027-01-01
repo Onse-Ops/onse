@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Edition;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -68,10 +69,11 @@ return new class extends Migration
         // Default structure and mapping of the template accounts.
         $now = now();
         $ids = [];
-        foreach (config('pnl.lines') as $i => $line) {
+        $template = Edition::current()->pnlTemplate();
+        foreach ($template['lines'] as $i => $line) {
             $ids[$line['code']] = DB::table('pnl_lines')->insertGetId([...$line, 'position' => ($i + 1) * 10, 'created_at' => $now, 'updated_at' => $now]);
         }
-        foreach (config('pnl.accounts') as $code => $line) {
+        foreach ($template['accounts'] as $code => $line) {
             DB::table('gl_accounts')->where('code', $code)->whereNull('pnl_line_id')->update(['pnl_line_id' => $ids[$line]]);
         }
     }

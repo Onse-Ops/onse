@@ -76,6 +76,6 @@ enum Module: string
     /** What an instance gets until its owner chooses. */
     public function onByDefault(): bool
     {
-        return true;
+        return in_array($this, Edition::current()->defaultModules(), true);
     }
 }

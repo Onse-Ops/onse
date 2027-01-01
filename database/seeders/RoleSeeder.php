@@ -3,8 +3,8 @@
 namespace Database\Seeders;
 
 use App\Enums\Permission;
-use App\Enums\SystemRole;
 use App\Models\Role;
+use App\Modules\Edition;
 use Illuminate\Database\Seeder;
 
 /**
@@ -15,7 +15,7 @@ class RoleSeeder extends Seeder
 {
     public function run(): void
     {
-        foreach (SystemRole::cases() as $systemRole) {
+        foreach (Edition::current()->systemRoles() as $systemRole) {
             $role = Role::query()->firstOrNew(['name' => $systemRole->value]);
 
             if ($role->exists) {
