@@ -224,6 +224,10 @@ export default function RoleForm({
                                         ))}
                                     </fieldset>
                                 ))}
+                                <InputError
+                                    className="sm:col-span-2"
+                                    message={form.errors.permissions}
+                                />
                             </div>
                         )}
                     </CardContent>

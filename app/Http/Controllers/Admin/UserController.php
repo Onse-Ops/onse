@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Rbac\ComplianceGuard;
 use App\Actions\Rbac\OwnerGuard;
 use App\Actions\Rbac\ReplaceManualRoles;
 use App\Audit\Audit;
@@ -139,6 +140,13 @@ class UserController extends Controller
         DB::transaction(function () use ($user, $data, $replaceRoles, $actor) {
             // Before deactivating: serialise with other owner-affecting changes.
             OwnerGuard::lock();
+
+            $takesOver = $data['email'] !== $user->email ? 'email' : ($data['is_active'] && ! $user->is_active ? 'is_active' : null);
+            if ($takesOver !== null && ! $user->is($actor) && ! ComplianceGuard::covers($actor, $user)) {
+                throw ValidationException::withMessages([$takesOver => $takesOver === 'email'
+                    ? __('This account has access to compliance files. Only someone who has the same access, or an owner, can change its email.')
+                    : __('This account has access to compliance files. Only someone who has the same access, or an owner, can activate it.')]);
+            }
 
             $user->update([
                 'name' => $data['name'],

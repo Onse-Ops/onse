@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Rbac\ComplianceGuard;
 use App\Auth\AuthSettings;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
@@ -54,6 +55,8 @@ class SsoGroupMappingController extends Controller
         if ($role->isOwner() && $entityId !== null) {
             throw ValidationException::withMessages(['entity_id' => __('The owner role can only be granted for all entities.')]);
         }
+
+        ComplianceGuard::checkMapping($request->user(), $role, $entityId === null ? null : (int) $entityId);
 
         $duplicate = SsoGroupMapping::query()
             ->whereRaw('lower("group") = ?', [mb_strtolower($data['group'])])

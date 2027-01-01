@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Rbac\ComplianceGuard;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
+use App\Models\User;
 use App\Modules\Modules;
 use App\Support\AdminOptions;
 use Illuminate\Http\RedirectResponse;
@@ -52,9 +54,9 @@ class RoleController extends Controller
             ...$this->commonRules(),
         ]);
 
-        $role = DB::transaction(function () use ($data) {
+        $role = DB::transaction(function () use ($request, $data) {
             $role = Role::create(['name' => $data['name'], 'label' => $data['label'], 'description' => $data['description'] ?? null]);
-            $this->syncPermissions($role, $data['permissions']);
+            $this->syncPermissions($request->user(), $role, $data['permissions']);
 
             return $role;
         });
@@ -85,9 +87,9 @@ class RoleController extends Controller
     {
         $data = $request->validate($this->commonRules());
 
-        DB::transaction(function () use ($role, $data) {
+        DB::transaction(function () use ($request, $role, $data) {
             $role->update(['label' => $data['label'], 'description' => $data['description'] ?? null]);
-            $this->syncPermissions($role, $data['permissions']);
+            $this->syncPermissions($request->user(), $role, $data['permissions']);
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Role saved.')]);
@@ -129,11 +131,13 @@ class RoleController extends Controller
      *
      * @param  list<string>  $permissions
      */
-    private function syncPermissions(Role $role, array $permissions): void
+    private function syncPermissions(User $actor, Role $role, array $permissions): void
     {
         $before = $role->permissions();
         $shown = array_map(fn (Permission $p) => $p->value, array_filter(Permission::cases(), Modules::allow(...)));
-        $role->syncPermissions([...array_intersect($permissions, $shown), ...array_diff($before, $shown)]);
+        $wanted = [...array_intersect($permissions, $shown), ...array_diff($before, $shown)];
+        ComplianceGuard::checkRole($actor, $before, $wanted);
+        $role->syncPermissions($wanted);
         $after = $role->permissions();
 
         if ($before !== $after) {
