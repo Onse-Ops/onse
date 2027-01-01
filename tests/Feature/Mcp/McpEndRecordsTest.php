@@ -143,4 +143,29 @@ class McpEndRecordsTest extends LedgerTestCase
         $this->assertNull($pay->fresh()?->effective_to);
         $this->assertNull($director->fresh()?->effective_to);
     }
+
+    public function test_reopening_a_director_with_a_login_needs_the_compliance_right(): void
+    {
+        $a = $this->entity('ALPHA');
+        $login = User::factory()->create();
+        $jane = Person::factory()->create(['user_id' => $login->id]);
+        $director = $a->officers()->create(['person_id' => $jane->id, 'role' => 'director', 'can_sign' => true, 'effective_from' => '2025-01-01', 'effective_to' => '2025-12-31']);
+        $with = function (string ...$permissions): User {
+            $role = Role::create(['name' => 'r'.count($permissions), 'label' => 'R']);
+            $role->syncPermissions(array_values($permissions));
+
+            return User::factory()->withRole($role)->create();
+        };
+        $manager = $with('entities.view', 'entities.manage', 'people.view');
+        $until = fn (string $date) => [['kind' => 'officer', 'id' => $director->id, 'end_date' => $date]];
+
+        $this->end($manager, $until('2099-12-31'))->assertSee('"failed":1')->assertSee('compliance files');
+        $this->assertSame('2025-12-31', $director->fresh()?->effective_to?->toDateString());
+        $this->assertFalse($login->fresh()->can('compliance.view', $a));
+        // Ending sooner takes access away, so it stays possible.
+        $this->end($manager, $until('2025-06-30'))->assertSee('"ok":1');
+
+        $this->end($with('entities.view', 'entities.manage', 'people.view', 'compliance.manage'), $until('2099-12-31'))->assertSee('"ok":1');
+        $this->assertTrue($login->fresh()->can('compliance.view', $a));
+    }
 }

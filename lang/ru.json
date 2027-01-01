@@ -2742,6 +2742,7 @@
     "This person has a login: as a director they would handle the company's compliance files. Only someone who handles them may appoint a director with a login.": "У этого человека есть вход в систему: как директор он будет работать с файлами комплаенса компании. Назначить директора со входом может только тот, кто сам работает с этими файлами.",
     "This person has no active login. Upload their documents for them.": "У этого человека нет активного входа. Загрузите документы за него.",
     "This person holds or held roles or shares. Archive them instead.": "Этот человек занимает или занимал роли либо владеет долями. Вместо этого архивируйте его.",
+    "This person is a director with a login: restored, they would handle their company's compliance files again. Only someone who handles them may restore this person.": "Этот человек — директор и имеет вход в систему: после восстановления он снова будет работать с файлами комплаенса компании. Восстановить его может только тот, кто сам работает с этими файлами.",
     "This person is a director: with a login they would handle their company's compliance files. Only someone who handles them may link one.": "Этот человек — директор: со входом в систему он будет работать с файлами комплаенса компании. Дать ему вход может только тот, кто сам работает с этими файлами.",
     "This person is not an officer or beneficial owner of the company.": "Этот человек не является должностным лицом или бенефициаром компании.",
     "This rate is out of range.": "Этот курс вне допустимых пределов.",

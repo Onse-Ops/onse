@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Notifications\ComplianceDocumentsRequested;
 use App\Notifications\PersonDocumentExpiring;
 use App\People\ProfileCompleteness;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
@@ -544,6 +545,52 @@ class ComplianceTest extends TestCase
         $link($admin, $this->carol, null);
         ComplianceSettings::save([...ComplianceSettings::all(), 'directors_manage' => false]);
         $link($admin, $this->carol, $login->id)->assertSessionHasNoErrors();
+    }
+
+    public function test_signing_in_does_not_link_a_director_by_email(): void
+    {
+        $signIn = function (Person $p): ?int {
+            $user = User::query()->firstWhere('email', $p->email) ?? User::factory()->create(['email' => $p->email]);
+            event(new Login('web', $user->fresh(), false));
+
+            return $p->refresh()->user_id;
+        };
+        $this->carol->update(['email' => 'carol@example.com']);
+        $this->bob->update(['email' => 'bob@example.com']);
+
+        $this->assertNotNull($signIn($this->bob), 'others are linked as before');
+        $this->assertNull($signIn($this->carol));
+        $this->assertFalse(User::query()->firstWhere('email', 'carol@example.com')->access()->can(Permission::ComplianceView, $this->opco));
+
+        // Who handles the files already gets nothing new; neither does a former director.
+        $role = Role::create(['name' => 'kyc', 'label' => 'KYC']);
+        $role->syncPermissions(['compliance.manage']);
+        $assignment = User::query()->firstWhere('email', 'carol@example.com')->assignRole($role, $this->opco);
+        $this->assertNotNull($signIn($this->carol));
+        $assignment->delete();
+        $this->carol->forceFill(['user_id' => null])->save();
+        EntityOfficer::query()->where('person_id', $this->carol->id)->update(['effective_to' => now()->subDay()->toDateString()]);
+        $this->assertNotNull($signIn($this->carol));
+    }
+
+    public function test_restoring_an_archived_director_with_a_login_is_a_grant(): void
+    {
+        $carol = $this->loginFor($this->carol);
+        $hr = $this->userWith(['people.view', 'people.manage']);
+        $toggle = fn (User $by, Person $p) => $this->actingAs($by->fresh())->post(route('persons.archive', $p));
+
+        $toggle($hr, $this->carol)->assertSessionHasNoErrors();
+        $this->assertFalse($carol->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+        $toggle($hr, $this->carol->refresh())->assertSessionHasErrors('person');
+        $this->assertNotNull($this->carol->refresh()->archived_at);
+        $toggle($this->userWith(['people.view', 'people.manage', 'compliance.manage']), $this->carol)->assertSessionHasNoErrors();
+        $this->assertTrue($carol->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+
+        // Without a login nothing is given back.
+        foreach ([1, 2] as $_) {
+            $toggle($hr, $this->dave->refresh())->assertSessionHasNoErrors();
+        }
+        $this->assertNull($this->dave->refresh()->archived_at);
     }
 
     public function test_director_access_can_be_turned_off_and_needs_an_active_login(): void

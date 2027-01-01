@@ -241,8 +241,10 @@ class PersonController extends Controller
         abort_unless(PeopleAccess::can($request->user(), $person, Permission::PeopleManage), 403);
 
         $person->fill($this->validated($request, $person));
-        $this->applyUserLink($request, $person);
-        $person->save();
+        DB::transaction(function () use ($request, $person) {
+            $this->applyUserLink($request, $person);
+            $person->save();
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Person saved.')]);
 
