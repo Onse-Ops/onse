@@ -32,13 +32,12 @@ final class InboxPayment
                     'categoryId' => $p->commitment->category_id,
                     'counterpartyId' => $p->commitment->counterparty_id,
                     // It pays this document: booking it as an expense too would count it twice.
-                    'invoice' => $p->invoice !== null && $entryId === null ? ['number' => $p->invoice->number, 'url' => route('finance.invoices.show', $p->invoice)] : null,
+                    // So it is named even while its page is gone (no url).
+                    'invoice' => $p->invoice !== null && $entryId === null ? ['number' => $p->invoice->number, 'url' => Modules::on(Module::Invoicing) ? route('finance.invoices.show', $p->invoice) : null] : null,
                     // In the books already (recorded by hand, a draft, the invoice's payment): link the line to that entry.
                     'entryId' => $entryId,
                 ]];
-            })
-            // It pays a document nobody can open now; offering to book it would count it twice.
-            ->reject(fn (array $row) => $row['invoice'] !== null && ! Modules::on(Module::Invoicing))->all();
+            })->all();
     }
 
     /** An invoice paid in full takes no more payments: the line is the payment it already has from this account. */

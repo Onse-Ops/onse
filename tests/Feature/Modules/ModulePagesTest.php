@@ -6,6 +6,7 @@ use App\Actions\Holding\DeleteEntity;
 use App\Audit\Audit;
 use App\Enums\MoneyAccountType;
 use App\Enums\SystemRole;
+use App\Invoicing\InvoiceDocument;
 use App\Invoicing\Invoices;
 use App\Models\Agreement;
 use App\Models\BankImportRow;
@@ -29,6 +30,7 @@ use App\Models\Wallet;
 use App\Modules\Module;
 use App\Modules\Modules;
 use App\Payroll\PaymentMethods;
+use App\Payroll\PayoutPlan;
 use App\Payroll\Payroll;
 use App\Support\Settings;
 use Carbon\CarbonImmutable;
@@ -289,6 +291,46 @@ class ModulePagesTest extends LedgerTestCase
         $this->assertSame([], $this->page($this->owner, 'finance.invoices.create')['wallets']);
     }
 
+    public function test_an_invoice_is_not_issued_with_a_wallet_while_crypto_is_off(): void
+    {
+        $wallet = $this->wallet();
+        $client = Counterparty::query()->create(['name' => 'Client', 'kind' => 'customer']);
+        $invoices = app(Invoices::class);
+        $draft = fn () => $invoices->saveDraft([
+            'entity_id' => $this->company->id, 'kind' => 'sales', 'counterparty_id' => $client->id, 'currency_code' => 'EUR', 'issue_date' => '2026-06-09', 'due_date' => '2026-06-30',
+            'lines' => [['description' => 'x', 'quantity' => '1', 'unit_price' => '120', 'gl_account_id' => $this->account($this->company, '4200')->id, 'tax_rate_id' => null]],
+            'payment_options' => ['accounts' => [$this->bank->id], 'wallets' => [$wallet->id]],
+        ], $this->owner);
+        $printed = fn (Invoice $i) => array_map(count(...), array_intersect_key(InvoiceDocument::data($i->fresh()), ['accounts' => 1, 'wallets' => 1]));
+        $sent = $invoices->issue($draft(), $this->owner);
+        $waiting = $draft();
+        $this->assertSame(['accounts' => 1, 'wallets' => 1], $printed($waiting));
+
+        $this->off(Module::Crypto);
+        $this->assertSame(['accounts' => 1, 'wallets' => 0], $printed($waiting));
+        $this->assertSame([$wallet->id], $waiting->fresh()->payment_options['wallets'], 'the draft keeps its choice');
+        $issued = $invoices->issue($waiting, $this->owner);
+        $this->assertSame(['accounts' => [$this->bank->id], 'wallets' => []], $issued->fresh()->payment_options);
+        $this->assertSame(['accounts' => 1, 'wallets' => 1], $printed($sent), 'an issued document stays as it was sent');
+    }
+
+    public function test_a_payroll_run_says_wallets_are_off_and_suggests_none(): void
+    {
+        $wallet = $this->wallet();
+        $this->engage()->compensations()->update(['payout_method' => 'crypto', 'currency_code' => 'USDT']);
+        $this->anna->forceFill(['payout_details' => ['crypto_address' => 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', 'crypto_network' => 'tron']])->save();
+        $run = app(Payroll::class)->draft($this->company, CarbonImmutable::parse('2026-05-01'), $this->owner);
+        $problem = fn () => $this->page($this->owner, 'payroll.show', $run)['run']['lines'][0]['payoutProblem'];
+        $plan = app(PayoutPlan::class);
+        $suggested = fn () => $plan->accountFor($run->lines()->firstOrFail(), $plan->accounts($run));
+        $this->assertNull($problem());
+        $this->assertSame($wallet->tokens()->value('money_account_id'), $suggested());
+
+        $this->off(Module::Crypto);
+        $this->assertSame('Crypto wallets are turned off.', $problem());
+        $this->assertNull($suggested());
+    }
+
     public function test_the_counterparty_page_without_invoices_and_services(): void
     {
         $acme = Counterparty::query()->create(['name' => 'Acme', 'kind' => 'vendor']);
@@ -322,7 +364,9 @@ class ModulePagesTest extends LedgerTestCase
 
         $this->off(Module::Invoicing);
         $this->assertNotContains("invoice-{$loose->id}", array_column($rows(), 'key'));
-        $this->assertNull(collect($rows())->firstWhere('id', $linked->id)['invoice']);
+        // Named, so it is clear why this payment can't be recorded here; no link.
+        $row = collect($rows())->firstWhere('id', $linked->id);
+        $this->assertSame([['number' => $linked->fresh()->invoice->number, 'url' => null], false], [$row['invoice'], $row['canRecord']]);
     }
 
     public function test_the_bank_inbox_says_nothing_of_payments_or_bills_that_are_off(): void
@@ -338,12 +382,13 @@ class ModulePagesTest extends LedgerTestCase
         $this->off(Module::Commitments);
         $this->assertNull($offered());
 
-        // It pays a bill: with invoices off, "book it" would count the cost twice.
-        $payment->forceFill(['invoice_id' => $this->bill($acme)->id])->save();
+        // It pays a bill: still named with invoices off, or booking the line would count the cost twice.
+        $bill = $this->bill($acme);
+        $payment->forceFill(['invoice_id' => $bill->id])->save();
         $this->off();
-        $this->assertNotNull($offered()['invoice']);
+        $this->assertSame(['number' => $bill->number, 'url' => route('finance.invoices.show', $bill)], $offered()['invoice']);
         $this->off(Module::Invoicing);
-        $this->assertNull($offered());
+        $this->assertSame(['number' => $bill->number, 'url' => null], $offered()['invoice']);
     }
 
     public function test_the_forecast_leaves_out_commitments_and_payroll(): void

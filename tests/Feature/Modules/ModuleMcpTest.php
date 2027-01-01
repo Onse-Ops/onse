@@ -112,6 +112,16 @@ class ModuleMcpTest extends LedgerTestCase
         OnseServer::actingAs($owner)->tool(EndRecordsTool::class, $items)->assertNotRegistered();
     }
 
+    public function test_finding_people_says_nothing_of_their_work_while_employment_is_off(): void
+    {
+        $job = Engagement::query()->create(['person_id' => Person::factory()->create(['legal_name' => 'Jane Doe'])->id, 'entity_id' => $this->entity('ALPHA')->id, 'type' => 'employment', 'title' => 'Rocket engineer', 'start_date' => '2026-01-01']);
+        $owner = $this->owner();
+        OnseServer::actingAs($owner)->tool(Tools\FindPeopleTool::class, [])->assertSee('Jane Doe')->assertSee($job->title);
+
+        $this->off('employment');
+        OnseServer::actingAs($owner)->tool(Tools\FindPeopleTool::class, [])->assertSee('Jane Doe')->assertDontSee($job->title)->assertDontSee('engagements');
+    }
+
     public function test_reference_data_leaves_out_the_lists_of_modules_that_are_off(): void
     {
         $owner = $this->owner();

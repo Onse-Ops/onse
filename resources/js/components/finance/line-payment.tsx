@@ -13,7 +13,8 @@ export type LinePayment = {
     categoryId: number;
     counterpartyId: number | null;
     /** It pays this document, so it is not booked as an expense or income. */
-    invoice: { number: string | null; url: string } | null;
+    /** No url while invoicing is off. */
+    invoice: { number: string | null; url: string | null } | null;
     /** The transaction that books it already: recorded by hand, a draft, or the invoice's payment. */
     entryId: number | null;
 };
@@ -28,6 +29,9 @@ export function LinePaymentNote({ payment: p }: { payment: LinePayment }) {
                 name: p.name,
                 date: formatDate(p.dueOn, locale),
             })}
+            {p.invoice &&
+                !p.invoice.url &&
+                ` · ${t('Pays :number, which is in the books already: booking it as a new cost or income would count it twice.', { number: p.invoice.number ?? t('Draft') })}`}
         </div>
     );
 }
@@ -52,7 +56,10 @@ export function LinePaymentAction({
     const { t } = useTrans();
     const [busy, setBusy] = useState(false);
 
-    if (p.invoice) {
+    if (p.invoice && !p.invoice.url) {
+        return null; // the note says why
+    }
+    if (p.invoice?.url) {
         return (
             <Button size="sm" asChild>
                 <Link href={p.invoice.url}>

@@ -11,6 +11,8 @@ use App\Models\MoneyAccount;
 use App\Models\PayrollLine;
 use App\Models\PayrollRun;
 use App\Models\WalletToken;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\People\PayoutNetworks;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
@@ -40,7 +42,10 @@ final class PayoutPlan
             ->keyBy('money_account_id');
         $kinds = Currency::query()->whereIn('code', $accounts->pluck('currency_code')->unique())->get(['code', 'kind', 'decimals'])->keyBy('code');
 
-        return $accounts->map(function (MoneyAccount $m) use ($wallets, $kinds) {
+        // While wallets are off none is suggested; one a person planned stays.
+        $walletsOn = Modules::on(Module::Crypto);
+
+        return $accounts->map(function (MoneyAccount $m) use ($wallets, $kinds, $walletsOn) {
             $crypto = $m->type === MoneyAccountType::CryptoWallet;
             $wallet = $wallets->get($m->id)?->wallet;
             $currency = $kinds->get($m->currency_code);
@@ -55,8 +60,8 @@ final class PayoutPlan
                 // provider account alike; a bank payment can cover several.
                 'perPerson' => $crypto || ($currency !== null && $currency->kind !== 'fiat'),
                 'network' => $crypto ? $wallet?->chain : null,
-                'paysPayroll' => $crypto ? (bool) ($wallet?->pays_payroll && $wallet->is_active) : (bool) $m->pays_payroll,
-                'default' => $crypto ? (bool) ($wallet?->payroll_default && $wallet->is_active) : (bool) $m->payroll_default,
+                'paysPayroll' => $crypto ? (bool) ($walletsOn && $wallet?->pays_payroll && $wallet->is_active) : (bool) $m->pays_payroll,
+                'default' => $crypto ? (bool) ($walletsOn && $wallet?->payroll_default && $wallet->is_active) : (bool) $m->payroll_default,
                 // Amounts people send: cents for money and stablecoins, finer for coins.
                 'sendDecimals' => $currency !== null && $currency->kind === 'crypto' ? min($decimals, 8) : min($decimals, 2),
             ];

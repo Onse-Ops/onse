@@ -30,6 +30,8 @@ use App\Models\MoneyAccount;
 use App\Models\TaxRate;
 use App\Models\User;
 use App\Models\Wallet;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
@@ -174,6 +176,10 @@ final class Invoices
             $series = $invoice->kind === InvoiceKind::Sales ? Numbering::SALES : Numbering::PURCHASE;
             $invoice->number = $this->numbering->next($entity, $series, $date->year);
             $invoice->parties = $this->parties($invoice);
+            // Nobody sees the wallets, or what arrives in them, while they are off.
+            if (! Modules::on(Module::Crypto) && ($invoice->payment_options['wallets'] ?? []) !== []) {
+                $invoice->payment_options = [...$invoice->payment_options, 'wallets' => []];
+            }
 
             $uuid = $invoice->partner_entity_id !== null ? (string) Str::uuid() : null;
             $entry = $this->ledger->createDraft(

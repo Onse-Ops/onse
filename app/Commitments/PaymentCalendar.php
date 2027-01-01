@@ -111,8 +111,8 @@ final class PaymentCalendar
                 'canResolve' => $user->can(Permission::FinancePost->value, $c->entity_id) || $c->responsibles->contains('id', $user->id),
                 // Found in the bank or wallet data, not only said by a person.
                 'seen' => PaymentLine::keyOf($p) !== null,
-                'invoice' => $p->invoice !== null && Modules::on(Module::Invoicing) && $user->can(Permission::FinanceView->value, $c->entity_id)
-                    ? ['number' => $p->invoice->number, 'url' => route('finance.invoices.show', $p->invoice)] : null,
+                'invoice' => $p->invoice !== null && $user->can(Permission::FinanceView->value, $c->entity_id)
+                    ? ['number' => $p->invoice->number, 'url' => Modules::on(Module::Invoicing) ? route('finance.invoices.show', $p->invoice) : null] : null,
                 'entryUrl' => $p->journal_entry_id !== null && $user->can(Permission::FinanceView->value, $c->entity_id) ? route('finance.transactions.show', $p->journal_entry_id) : null,
                 'suggestions' => array_map(fn (PaymentLine $l) => [
                     'kind' => $l->kind, 'id' => $l->id, 'date' => $l->date->toDateString(), 'amount' => Money::str($l->amount), 'currency' => $l->currency, 'text' => $l->text,

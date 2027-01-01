@@ -173,6 +173,9 @@ final class PaymentMethods
     public static function problem(string $method, string $currency, array $methods, ?array $details): ?string
     {
         if ($method === 'crypto') {
+            if (! Modules::on(Module::Crypto)) {
+                return __('Crypto wallets are turned off.');
+            }
             $address = $details['crypto_address'] ?? null;
             $network = PayoutNetworks::key($details['crypto_network'] ?? null);
             if (blank($address)) {
