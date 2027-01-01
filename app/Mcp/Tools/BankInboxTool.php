@@ -18,7 +18,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('bank-inbox')]
 #[IsReadOnly]
-#[Description('Bank statement lines in the inbox (newest first): by default the ones waiting to be booked, including possible duplicates of an earlier import. Amount: negative = money out. suggestion = the category most earlier lines of the same payee got; check it before booking. Book, link, ignore or reopen them with book-bank-lines.')]
+#[Description('Bank statement lines in the inbox (newest first): by default the ones waiting to be booked, including possible duplicates of an earlier import. Amount: negative = money out. suggestion = the category a bank rule gives, or else the one most earlier lines of the same payee got; check it before booking. Book, link, ignore or reopen them with book-bank-lines.')]
 class BankInboxTool extends OnseTool
 {
     public const STATUSES = ['waiting', 'pending', 'duplicate', 'booked', 'ignored'];
@@ -66,7 +66,9 @@ class BankInboxTool extends OnseTool
                 'category_id' => $suggestions[$r->id]['categoryId'], 'category' => $suggestions[$r->id]['category'],
                 'counterparty_id' => $suggestions[$r->id]['counterpartyId'], 'counterparty' => $suggestions[$r->id]['counterparty'],
                 'refund' => $suggestions[$r->id]['refund'],
-                'because' => "{$suggestions[$r->id]['count']} of {$suggestions[$r->id]['of']} earlier lines of this payee",
+                'because' => $suggestions[$r->id]['rule'] !== null
+                    ? "a rule someone made for: {$suggestions[$r->id]['rule']}"
+                    : "{$suggestions[$r->id]['count']} of {$suggestions[$r->id]['of']} earlier lines of this payee",
             ] : null,
             'entry' => $r->journalEntry ? ['id' => $r->journalEntry->id, 'number' => $r->journalEntry->number, 'status' => $r->journalEntry->status->value] : null,
         ])->values()->all());

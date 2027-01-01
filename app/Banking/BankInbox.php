@@ -103,7 +103,9 @@ final class BankInbox
 
             $import->update(['rows_count' => count($lines), 'duplicates_count' => $duplicates]);
             activity('finance')->causedBy($user)->performedOn($import)->withProperties(['rows' => count($lines), 'duplicates' => $duplicates])->event('bank_imported')->log('bank_imported');
+            // In this order: a line that pays an invoice or a recorded payment is not for a rule.
             PaymentMatcher::runAfterCommit([$account->id]);
+            BankRules::runAfterCommit($import, $user);
 
             return $import;
         });
@@ -114,7 +116,7 @@ final class BankInbox
      * to/from another money account of the same entity.
      *
      * @param  array<string, mixed>  $input  kind? (cashflow|transfer), category_id or splits (category_id + amount each), counterparty_id?, description?, rate?,
-     *                                       other_account_id?, amount_other?, rate_other?, confirm_duplicate?
+     *                                       other_account_id?, amount_other?, rate_other?, confirm_duplicate?, bank_rule_id? (the rule booking it)
      */
     public function book(BankImportRow $row, array $input, User $user, bool $post): JournalEntry
     {
@@ -171,7 +173,7 @@ final class BankInbox
                     'source' => 'bank_import',
                 ], $user, $post);
             }
-            $this->resolve($row, 'booked', $entry, true, $user);
+            $this->resolve($row, 'booked', $entry, true, $user, isset($input['bank_rule_id']) ? (int) $input['bank_rule_id'] : null);
 
             return $entry;
         });
@@ -182,7 +184,7 @@ final class BankInbox
      * can't be booked (closed month, no rate, possible duplicate) stays in the
      * inbox and says why, the others go on.
      *
-     * @param  array<int, array{category_id: int, counterparty_id: int|null}>  $choices  by line id
+     * @param  array<int, array{category_id: int, counterparty_id: int|null, bank_rule_id?: int}>  $choices  by line id
      * @return array{booked: int, failed: array<int, string>} failed: line id => reason
      */
     public function bookMany(array $choices, User $user, bool $post): array
@@ -287,7 +289,7 @@ final class BankInbox
                     });
                 }
             }
-            $row->forceFill(['status' => $row->flagged_duplicate ? 'duplicate' : 'pending', 'journal_entry_id' => null, 'created_entry' => false, 'resolved_by' => null, 'resolved_at' => null])->save();
+            $row->forceFill(['status' => $row->flagged_duplicate ? 'duplicate' : 'pending', 'journal_entry_id' => null, 'created_entry' => false, 'bank_rule_id' => null, 'resolved_by' => null, 'resolved_at' => null])->save();
         });
     }
 
@@ -302,12 +304,13 @@ final class BankInbox
         return $locked;
     }
 
-    private function resolve(BankImportRow $row, string $status, ?JournalEntry $entry, bool $created, User $user): void
+    private function resolve(BankImportRow $row, string $status, ?JournalEntry $entry, bool $created, User $user, ?int $ruleId = null): void
     {
         $row->forceFill([
             'status' => $status,
             'journal_entry_id' => $entry?->id,
             'created_entry' => $created,
+            'bank_rule_id' => $ruleId,
             'resolved_by' => $user->id,
             'resolved_at' => now(),
         ])->save();

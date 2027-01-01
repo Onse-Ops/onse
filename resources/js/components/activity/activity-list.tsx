@@ -164,6 +164,7 @@ export function useActivityLabels() {
         PaymentCard: t('Card'),
         Wallet: t('Wallet'),
         WalletRule: t('Wallet rule'),
+        BankRule: t('Bank rule'),
         WalletTransaction: t('Wallet transfer'),
         PayrollRun: t('Payroll'),
         PayrollLine: t('Payroll line'),

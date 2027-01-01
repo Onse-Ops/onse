@@ -14,6 +14,7 @@ use App\Http\Controllers\CurrentEntityController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Equity\EquityController;
 use App\Http\Controllers\Finance\BankImportController;
+use App\Http\Controllers\Finance\BankRuleController;
 use App\Http\Controllers\Finance\CategoryController;
 use App\Http\Controllers\Finance\ChartOfAccountsController;
 use App\Http\Controllers\Finance\CommitmentController;
@@ -170,6 +171,10 @@ Route::middleware(['auth'])->group(function () {
         Route::get('bank-inbox', [BankImportController::class, 'index'])->name('bank-inbox.index');
         Route::post('bank-inbox', [BankImportController::class, 'store'])->name('bank-inbox.store');
         Route::post('bank-inbox/book', [BankImportController::class, 'bookMany'])->name('bank-inbox.book-many');
+        Route::get('bank-inbox/rules', [BankRuleController::class, 'index'])->name('bank-rules.index');
+        Route::post('bank-inbox/rules', [BankRuleController::class, 'store'])->name('bank-rules.store');
+        Route::put('bank-inbox/rules/{rule}', [BankRuleController::class, 'update'])->name('bank-rules.update');
+        Route::delete('bank-inbox/rules/{rule}', [BankRuleController::class, 'destroy'])->name('bank-rules.destroy');
         Route::post('bank-inbox/{row}/book', [BankImportController::class, 'book'])->name('bank-inbox.book');
         Route::post('bank-inbox/{row}/link', [BankImportController::class, 'link'])->name('bank-inbox.link');
         Route::post('bank-inbox/{row}/ignore', [BankImportController::class, 'ignore'])->name('bank-inbox.ignore');

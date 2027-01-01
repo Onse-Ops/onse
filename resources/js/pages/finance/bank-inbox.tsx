@@ -4,6 +4,7 @@ import { Lightbulb, Split, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
+import { AutoPost } from '@/components/finance/auto-post';
 import {
     LinePaymentAction,
     LinePaymentNote,
@@ -41,6 +42,7 @@ import { splitLeft } from '@/lib/split-math';
 import { action } from '@/lib/action';
 import { moneyInCategories } from '@/lib/money-in-categories';
 import bankInbox from '@/routes/finance/bank-inbox';
+import bankRules from '@/routes/finance/bank-rules';
 import transactions from '@/routes/finance/transactions';
 import type { Paginated } from '@/types';
 import {
@@ -69,6 +71,10 @@ type Row = {
     payment: LinePayment | null;
     /** How most earlier lines of the same payee were booked. */
     suggestion: Suggestion | null;
+    /** What a rule made from it would look for. */
+    ruleText: string;
+    /** The rule that booked it by itself. */
+    byRule: string | null;
 };
 
 type Suggestion = {
@@ -79,6 +85,8 @@ type Suggestion = {
     count: number;
     of: number;
     refund: boolean;
+    /** The words of the rule it comes from. */
+    rule: string | null;
 };
 
 type Category = { id: number; entityId: number; label: string; type: string };
@@ -147,7 +155,14 @@ export default function BankInbox({
                     )}
                     actions={
                         importAccounts.length > 0 && (
-                            <ImportDialog accounts={importAccounts} />
+                            <>
+                                <Button variant="outline" asChild>
+                                    <Link href={bankRules.index()}>
+                                        {t('Bank rules')}
+                                    </Link>
+                                </Button>
+                                <ImportDialog accounts={importAccounts} />
+                            </>
                         )
                     }
                 />
@@ -297,6 +312,14 @@ export default function BankInbox({
                                             <SuggestionNote
                                                 suggestion={r.suggestion}
                                             />
+                                        )}
+                                        {r.byRule && (
+                                            <div className="text-xs text-muted-foreground">
+                                                {t(
+                                                    'Booked by the rule “:text”',
+                                                    { text: r.byRule },
+                                                )}
+                                            </div>
                                         )}
                                         {notBooked[r.id] && (
                                             <InputError
@@ -484,9 +507,11 @@ function SuggestionNote({ suggestion: s }: { suggestion: Suggestion }) {
                     {[s.category, s.counterparty].filter(Boolean).join(' · ')}
                 </span>
                 {' · '}
-                {s.refund
-                    ? t('a refund? Like :n of :of earlier payments', numbers)
-                    : t('like :n of :of earlier lines', numbers)}
+                {s.rule !== null
+                    ? t('by your rule “:text”', { text: s.rule })
+                    : s.refund
+                      ? t('a refund? Like :n of :of earlier payments', numbers)
+                      : t('like :n of :of earlier lines', numbers)}
             </span>
         </div>
     );
@@ -646,6 +671,9 @@ function BookDialog({
         description: row.description ?? '',
         post: true,
         confirm_duplicate: false,
+        always: false,
+        rule_text: row.suggestion?.rule ?? row.ruleText,
+        rule_auto: false,
     });
     const other = otherAccounts.find(
         (a) => String(a.id) === form.data.other_account_id,
@@ -662,6 +690,7 @@ function BookDialog({
             'splits',
             splits.map((s, n) => (n === i ? { ...s, ...change } : s)),
         );
+    const canBeRule = form.data.kind === 'cashflow' && splits.length === 0;
     const splitErrors = form.errors as Record<string, string | undefined>;
     const refund =
         !out &&
@@ -672,8 +701,12 @@ function BookDialog({
         );
 
     const send = (confirmDuplicate: boolean) => {
-        form.transform((d) => ({
+        form.transform(({ always, rule_text, rule_auto, ...d }) => ({
             ...d,
+            rule:
+                always && canBeRule
+                    ? { text: rule_text, auto_post: rule_auto }
+                    : null,
             category_id: splits.length > 0 ? null : d.category_id,
             splits: splits.length > 0 ? d.splits : null,
             counterparty_id: d.counterparty_id || null,
@@ -987,6 +1020,49 @@ function BookDialog({
                         />
                         {t('Post now')}
                     </label>
+                    {canBeRule && (
+                        <div className="grid gap-3">
+                            <label className="flex items-center gap-2 text-sm">
+                                <Checkbox
+                                    checked={form.data.always}
+                                    onCheckedChange={(v) =>
+                                        form.setData('always', v === true)
+                                    }
+                                />
+                                {t('Always like this')}
+                            </label>
+                            {form.data.always && (
+                                <div className="grid gap-3 rounded-md border p-3">
+                                    <F
+                                        id={`rule-${row.id}`}
+                                        label={t(
+                                            'When the bank’s text has these words',
+                                        )}
+                                        error={splitErrors['rule.text']}
+                                    >
+                                        <Input
+                                            id={`rule-${row.id}`}
+                                            value={form.data.rule_text}
+                                            maxLength={120}
+                                            required
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'rule_text',
+                                                    e.target.value,
+                                                )
+                                            }
+                                        />
+                                    </F>
+                                    <AutoPost
+                                        checked={form.data.rule_auto}
+                                        onChange={(v) =>
+                                            form.setData('rule_auto', v)
+                                        }
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    )}
                     <InputError
                         message={
                             (form.errors as Record<string, string | undefined>)

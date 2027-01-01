@@ -3,6 +3,7 @@
 namespace App\Ledger;
 
 use App\Enums\AccountType;
+use App\Models\BankRule;
 use App\Models\Commitment;
 use App\Models\Entity;
 use App\Models\GlAccount;
@@ -60,7 +61,7 @@ final class Categories
     }
 
     /**
-     * Refuses turning off an account that commitments or wallet rules book to:
+     * Refuses turning off an account that commitments, wallet rules or bank rules book to:
      * they would stop without anyone noticing. Says how many, not which: who
      * edits categories may not see them. Those of a module that is off don't
      * run, and nobody could change them.
@@ -72,8 +73,9 @@ final class Categories
         }
         $commitments = Modules::on(Module::Commitments) ? Commitment::query()->where('category_id', $account->id)->where('is_active', true)->count() : 0;
         $rules = Modules::on(Module::Crypto) ? WalletRule::query()->where('category_id', $account->id)->where('is_active', true)->count() : 0;
+        $rules += BankRule::query()->where('category_id', $account->id)->count();
         if ($commitments + $rules > 0) {
-            throw ValidationException::withMessages(['active' => __('It is still in use (commitments: :commitments, wallet rules: :rules). Give them another category first.', ['commitments' => $commitments, 'rules' => $rules])]);
+            throw ValidationException::withMessages(['active' => __('It is still in use (commitments: :commitments, rules: :rules). Give them another category first.', ['commitments' => $commitments, 'rules' => $rules])]);
         }
     }
 

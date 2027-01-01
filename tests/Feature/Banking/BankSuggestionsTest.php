@@ -72,7 +72,7 @@ class BankSuggestionsTest extends LedgerTestCase
         $waiting = $this->line('-15', 'CARD 1 FIGMA 12/12 REF 12345');
         $this->assertSame([
             'categoryId' => $this->account($this->a, '6400')->id, 'category' => $this->account($this->a, '6400')->label(),
-            'counterpartyId' => $figma->id, 'counterparty' => 'Figma Inc', 'count' => 2, 'of' => 3, 'refund' => false,
+            'counterpartyId' => $figma->id, 'counterparty' => 'Figma Inc', 'count' => 2, 'of' => 3, 'rule' => null, 'refund' => false,
         ], $this->suggestion($waiting));
 
         $this->assertNull($this->suggestion($this->line('-15', 'CARD 1 LIDL')));

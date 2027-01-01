@@ -33,6 +33,7 @@ final class DeleteEntity
     public const REMOVED = [
         ['posting_rules', 'entity_id'],    // versions and shares cascade
         ['wallet_rules', 'entity_id'],
+        ['bank_rules', 'entity_id'],
         ['payment_cards', 'entity_id'],
         ['wallets', 'entity_id'],          // tokens and synced transfers cascade
         ['money_accounts', 'entity_id'],

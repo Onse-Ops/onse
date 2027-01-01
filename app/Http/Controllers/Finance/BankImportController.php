@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Banking\BankInbox;
+use App\Banking\BankRules;
 use App\Banking\CategorySuggestions;
 use App\Commitments\InboxPayment;
 use App\Enums\Permission;
@@ -19,8 +20,10 @@ use App\Support\FinanceContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -41,7 +44,7 @@ class BankImportController extends Controller
         $current = CurrentEntity::get($request);
         $visible = Entity::query()->accessibleBy($user, Permission::FinanceView)->select('id');
 
-        $rows = BankImportRow::query()->with(['moneyAccount:id,entity_id,name,currency_code', 'moneyAccount.entity:id,code', 'journalEntry:id,number'])
+        $rows = BankImportRow::query()->with(['moneyAccount:id,entity_id,name,currency_code', 'moneyAccount.entity:id,code', 'journalEntry:id,number', 'bankRule:id,text'])
             ->whereHas('moneyAccount', fn ($q) => $q->whereIn('entity_id', $visible)->when($current && $user->can(Permission::FinanceView->value, $current), fn ($w) => $w->where('entity_id', $current->id)))
             ->when($request->integer('account'), fn ($q, $id) => $q->where('money_account_id', $id))
             ->where('status', $status)
@@ -74,6 +77,9 @@ class BankImportController extends Controller
                 'status' => $r->status,
                 'payment' => $payments[$r->id] ?? null,
                 'suggestion' => $suggestions[$r->id] ?? null,
+                // What a rule made from it would look for.
+                'ruleText' => CategorySuggestions::payee($r) ?? '',
+                'byRule' => $r->bankRule?->text,
                 'entry' => $r->journalEntry ? ['id' => $r->journalEntry->id, 'number' => $r->journalEntry->number] : null,
                 'canBook' => $user->can(Permission::FinancePost->value, $r->moneyAccount->entity_id),
             ]),
@@ -136,9 +142,24 @@ class BankImportController extends Controller
             'rate' => ['nullable', 'string', 'max:40'],
             'post' => ['sometimes', 'boolean'],
             'confirm_duplicate' => ['sometimes', 'boolean'],
+            // "Always like this": also a rule for the next ones.
+            'rule' => ['exclude_if:kind,transfer', 'nullable', 'array'],
+            'rule.text' => ['required_with:rule', 'string', 'max:120'],
+            'rule.auto_post' => ['required_with:rule', 'boolean'],
         ]);
+        /** @var User $user */
+        $user = $request->user();
+        $rule = $data['rule'] ?? null;
+        if ($rule !== null && filled($data['splits'] ?? null)) {
+            throw ValidationException::withMessages(['rule.text' => __('A rule gives one category: it cannot repeat a split.')]);
+        }
 
-        $this->call(fn () => $this->inbox->book($row, $data, $request->user(), (bool) ($data['post'] ?? false)));
+        $this->call(fn () => DB::transaction(function () use ($row, $data, $rule, $user) {
+            $this->inbox->book($row, Arr::except($data, 'rule'), $user, (bool) ($data['post'] ?? false));
+            if ($rule !== null) {
+                app(BankRules::class)->remember($row, (string) $rule['text'], (int) $data['category_id'], isset($data['counterparty_id']) ? (int) $data['counterparty_id'] : null, (bool) $rule['auto_post'], $user);
+            }
+        }));
 
         return back();
     }

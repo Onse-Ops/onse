@@ -5,6 +5,7 @@ namespace App\Banking;
 use App\Enums\AccountType;
 use App\Enums\JournalType;
 use App\Models\BankImportRow;
+use App\Models\BankRule;
 use App\Models\Counterparty;
 use App\Models\GlAccount;
 use Brick\Math\BigDecimal;
@@ -13,8 +14,8 @@ use Illuminate\Support\Collection;
 /**
  * Which category a waiting statement line probably belongs to: the one most
  * lines of the same payee were booked to in the same books. Counted, not
- * guessed, and shown with the numbers. Nothing is booked by it: a person
- * picks it.
+ * guessed, and shown with the numbers. A rule someone made for the line goes
+ * first. Nothing is booked by it: a person picks it.
  */
 final class CategorySuggestions
 {
@@ -27,24 +28,34 @@ final class CategorySuggestions
     /**
      * @param  Collection<int, BankImportRow>  $rows  with moneyAccount loaded
      * @param  array<int, mixed>  $payments  lines known to pay something (InboxPayment::forLines): those need no guess
-     * @return array<int, array{categoryId: int, category: string, counterpartyId: int|null, counterparty: string|null, count: int, of: int, refund: bool}> by line id
+     * @return array<int, array{categoryId: int, category: string, counterpartyId: int|null, counterparty: string|null, count: int, of: int, refund: bool, rule: string|null}> by line id; rule = the words of the rule it comes from
      */
     public function for(Collection $rows, array $payments = []): array
     {
-        $waiting = $rows->filter(fn (BankImportRow $r) => in_array($r->status, ['pending', 'duplicate'], true) && ! isset($payments[$r->id]) && self::payee($r) !== null);
+        $waiting = $rows->filter(fn (BankImportRow $r) => in_array($r->status, ['pending', 'duplicate'], true) && ! isset($payments[$r->id]));
+        $rules = $waiting->isEmpty() ? collect() : BankRule::query()->whereIn('entity_id', $waiting->map(fn (BankImportRow $r) => $r->moneyAccount->entity_id)->unique())->get()->groupBy('entity_id');
         $found = [];
         foreach ($waiting->groupBy(fn (BankImportRow $r) => $r->moneyAccount->entity_id) as $entityId => $ours) {
-            $history = $this->history((int) $entityId, $ours->map(fn (BankImportRow $r) => (string) self::payee($r))->unique()->flip()->all());
+            $history = $this->history((int) $entityId, $ours->map(fn (BankImportRow $r) => self::payee($r))->filter()->unique()->flip()->all());
             foreach ($ours as $row) {
-                $payee = (string) self::payee($row);
                 $out = self::isOut($row);
+                $rule = BankRules::pick($rules->get($entityId) ?? collect(), $row);
+                if ($rule !== null) {
+                    $found[$row->id] = ['categoryId' => $rule->category_id, 'counterpartyId' => $rule->counterparty_id, 'count' => 0, 'of' => 0, 'entityId' => (int) $entityId, 'out' => $out, 'rule' => $rule->text];
+
+                    continue;
+                }
+                $payee = self::payee($row);
+                if ($payee === null) {
+                    continue;
+                }
                 $suggestion = self::most($history[$payee][$out ? 'out' : 'in'] ?? []);
                 // Money back from someone we only ever paid is a refund.
                 if ($suggestion === null && ! $out && ! isset($history[$payee]['in'])) {
                     $suggestion = self::most($history[$payee]['out'] ?? []);
                 }
                 if ($suggestion !== null) {
-                    $found[$row->id] = [...$suggestion, 'entityId' => (int) $entityId, 'out' => $out];
+                    $found[$row->id] = [...$suggestion, 'entityId' => (int) $entityId, 'out' => $out, 'rule' => null];
                 }
             }
         }
@@ -152,8 +163,8 @@ final class CategorySuggestions
      * Only what the booking form would accept today (a category may have been
      * turned off, a counterparty archived), with names.
      *
-     * @param  array<int, array{categoryId: int, counterpartyId: int|null, count: int, of: int, entityId: int, out: bool}>  $found
-     * @return array<int, array{categoryId: int, category: string, counterpartyId: int|null, counterparty: string|null, count: int, of: int, refund: bool}>
+     * @param  array<int, array{categoryId: int, counterpartyId: int|null, count: int, of: int, entityId: int, out: bool, rule: string|null}>  $found
+     * @return array<int, array{categoryId: int, category: string, counterpartyId: int|null, counterparty: string|null, count: int, of: int, refund: bool, rule: string|null}>
      */
     private function usable(array $found): array
     {
@@ -179,6 +190,7 @@ final class CategorySuggestions
                 'counterparty' => $name,
                 'count' => $s['count'],
                 'of' => $s['of'],
+                'rule' => $s['rule'],
                 // Money in on a cost: the booking must know it is meant.
                 'refund' => ! $s['out'] && $category->type === AccountType::Expense,
             ];

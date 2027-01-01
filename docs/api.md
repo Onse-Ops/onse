@@ -27,7 +27,7 @@ Send the token as `Authorization: Bearer <token>` with `Accept: application/json
 
 The caller chooses, within the integration's abilities:
 
-- **Inbox** (`POST /bank-lines`): raw statement lines go to the account's bank inbox, where a person books or matches them. Best for bank and payment-provider feeds.
+- **Inbox** (`POST /bank-lines`): raw statement lines go to the account's bank inbox, where a person books or matches them, or a bank rule someone set to book by itself does. Best for bank and payment-provider feeds.
 - **Draft** (`POST /transactions`, `mode: draft`): categorised entries that someone reviews and posts.
 - **Posted** (`POST /transactions`, `mode: post`): booked immediately. An entry above the entity's approval limit stays a draft and the approvers are notified; the response shows `status: draft`.
 

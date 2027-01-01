@@ -104,7 +104,7 @@ class CategoriesTest extends LedgerTestCase
         $commitment = Commitment::query()->create(['entity_id' => $this->home->id, 'type' => 'expense', 'description' => 'Flat', 'money_account_id' => $this->moneyAccount($this->home)->id, 'category_id' => $rent->id, 'amount' => '5', 'currency_code' => 'EUR', 'every_months' => 1, 'anchor_date' => '2026-01-01', 'next_date' => '2026-01-01', 'is_active' => true]);
         $rule = WalletRule::query()->create(['entity_id' => $this->home->id, 'name' => 'R', 'action' => 'expense', 'category_id' => $rent->id, 'is_active' => true]);
         $off = fn () => $this->actingAs($this->editor)->put(route('finance.categories.update', $rent), ['name' => 'Rent', 'pnl_line_id' => $rent->pnl_line_id, 'active' => false]);
-        $message = fn (int $c, int $r) => ['active' => "It is still in use (commitments: {$c}, wallet rules: {$r}). Give them another category first."];
+        $message = fn (int $c, int $r) => ['active' => "It is still in use (commitments: {$c}, rules: {$r}). Give them another category first."];
 
         $off()->assertSessionHasErrors($message(1, 1));
         $this->assertSame(['Office and rent', true], [$rent->refresh()->name, $rent->is_active], 'nothing is half saved');
