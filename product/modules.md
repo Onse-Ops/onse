@@ -254,15 +254,15 @@ All of it on Postgres as well as SQLite.
 
 ## 7. Delivery
 
-Five pull requests. Until the fourth, everything is on and nothing can be switched, so no release contains a half-disabled module.
+Five pull requests. Until the fifth, everything is on and nothing can be switched, so no release contains a half-disabled module.
 
 1. **Registry and permissions.** `Module`, `Modules`, `Permission::module()`, the filter in `UserAccess` and `Gate::before`, role grants kept on save.
 2. **Routes and navigation.** Middleware, shared prop, `buildNavigation`, route coverage test.
 3. **Background and cross-module.** Schedule, commands, MCP, everything in §3.4.
-4. **Settings → Modules.** Screen, a note on the role form naming the modules that are off and whose permissions the role still holds, blockers, turning on again, smoke test per module. Independent access review before merge.
-5. **Edition.** `Edition`, templates, recorded edition and startup check.
+4. **Edition.** `Edition`, templates, recorded edition and startup check.
+5. **Settings → Modules.** Screen, a note on the role form naming the modules that are off and whose permissions the role still holds, blockers, turning on again, smoke test per module. Independent access review before merge.
 
-Each updates `CLAUDE.md` where it changes a convention. The last one documents `ONSE_EDITION` in the README.
+Each updates `CLAUDE.md` where it changes a convention. The fourth documents `ONSE_EDITION` in the README.
 
 ## 8. What comes next
 

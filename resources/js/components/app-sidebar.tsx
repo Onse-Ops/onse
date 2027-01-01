@@ -17,7 +17,7 @@ import { dashboard } from '@/routes';
 
 export function AppSidebar() {
     const { t } = useTrans();
-    const { auth, inboxCount, inboxCounts, timeOffCount } = usePage<{
+    const { auth, modules, inboxCount, inboxCounts, timeOffCount } = usePage<{
         inboxCount?: number;
         inboxCounts?: InboxCounts;
         timeOffCount?: number;
@@ -28,6 +28,7 @@ export function AppSidebar() {
         inboxCount ?? 0,
         timeOffCount ?? 0,
         inboxCounts,
+        modules,
     );
 
     return (

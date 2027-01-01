@@ -13,6 +13,9 @@ use App\Models\PayrollRun;
 use App\Models\Person;
 use App\Models\PostingRule;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
+use App\Support\Settings;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route;
@@ -109,6 +112,20 @@ class PageSmokeTest extends TestCase
         foreach ($pages as [$name, $url]) {
             $status = $this->actingAs($owner)->get($url)->status();
             $this->assertLessThan(400, $status, "{$name} ({$url}) returned {$status}");
+        }
+    }
+
+    /** Core pages cope without any module; pages of modules are gone. */
+    public function test_no_page_errors_with_every_module_off(): void
+    {
+        $pages = $this->pages();
+        Settings::set(Modules::KEY, array_fill_keys(array_column(Module::cases(), 'value'), false));
+
+        foreach (User::query()->where('email', 'like', '%@example.com')->get() as $user) {
+            foreach ($pages as [$name, $url]) {
+                $status = $this->actingAs($user)->get($url)->status();
+                $this->assertLessThan(500, $status, "{$user->email}: {$name} ({$url}) returned {$status}");
+            }
         }
     }
 

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\HealthController;
 use App\Http\Middleware\DemoGuard;
+use App\Http\Middleware\EnsureModuleIsOn;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -37,7 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
-        $middleware->alias(['audit' => TagAuditContext::class]);
+        $middleware->alias(['audit' => TagAuditContext::class, 'module' => EnsureModuleIsOn::class]);
         $middleware->web(prepend: [TagAuditContext::class.':web']);
         $middleware->api(prepend: [TagAuditContext::class.':api']);
 

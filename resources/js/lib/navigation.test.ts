@@ -37,6 +37,46 @@ describe('navigation', () => {
         expect(sectionHref(quiet)).toEqual(quiet.pages[0].href);
     });
 
+    it('leaves out modules that are off', () => {
+        const nav = (modules: Record<string, boolean>, can = all) =>
+            buildNavigation(t, can, 0, 0, {}, modules);
+        const titles = (modules: Record<string, boolean>) =>
+            nav(modules)
+                .main.flatMap((g) => g.sections)
+                .flatMap((s) => s.pages.map((p) => `${s.key}: ${p.title}`));
+        const gone = (key: string) => {
+            const left = titles({ [key]: false });
+            return titles({}).filter((p) => !left.includes(p));
+        };
+
+        expect(gone('invoicing')).toEqual([
+            'invoices: Sales invoices',
+            'invoices: Bills',
+            'invoices: Settings',
+        ]);
+        expect(gone('structure')).toEqual([
+            'entities: Structure',
+            'entities: Entity groups',
+        ]);
+        expect(gone('employment')).toEqual(['people: Calendar']);
+        // can.payments is false then too (the server sends both).
+        const left = nav({ commitments: false }, {
+            'finance.view': true,
+        } as Record<string, boolean>);
+        const pages = left.main.flatMap((g) =>
+            g.sections.flatMap((s) => s.pages.map((p) => p.title)),
+        );
+        for (const title of [
+            'Payments',
+            'Payments calendar',
+            'Commitments',
+            'Cards',
+        ]) {
+            expect(pages).not.toContain(title);
+        }
+        expect(pages).toContain('Bank lines');
+    });
+
     it('locates the longest matching page', () => {
         const nav = buildNavigation(t, all, 0);
         const sections = [

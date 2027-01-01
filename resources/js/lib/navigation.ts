@@ -93,6 +93,9 @@ export type NavSectionGroup = { label: string | null; sections: NavSection[] };
 
 type Can = Record<string, boolean | undefined>;
 
+/** Shared prop `modules`: what the owner has turned off is false. */
+export type ModuleFlags = Record<string, boolean | undefined>;
+
 /**
  * The whole navigation in one place (navigation only; every endpoint
  * authorises itself). Sections without a permitted page disappear.
@@ -112,7 +115,11 @@ export function buildNavigation(
     inboxCount: number,
     timeOffCount = 0,
     inboxCounts: InboxCounts = {},
+    modules: ModuleFlags = {},
 ): { main: NavSectionGroup[]; footer: NavSection[] } {
+    // Only for modules without permissions of their own: the permissions of
+    // the others are already false in `can`.
+    const on = (module: string) => modules[module] !== false;
     const pages = (...list: (NavPage | false)[]) =>
         list.filter((p): p is NavPage => p !== false);
     const section = (
@@ -142,7 +149,7 @@ export function buildNavigation(
                 },
                 // Its badge counts payments too, also for a wallet user without finance access.
                 !!(
-                    can['finance.view'] ||
+                    (can['finance.view'] && on('commitments')) ||
                     (can['wallets.view'] && can['payments'])
                 ) && {
                     title: t('Payments'),
@@ -173,11 +180,12 @@ export function buildNavigation(
                     title: t('All'),
                     href: transactions.index(),
                 },
-                !!can['finance.view'] && paymentsPage,
-                !!can['finance.view'] && {
-                    title: t('Commitments'),
-                    href: commitments.index(),
-                },
+                !!can['finance.view'] && on('commitments') && paymentsPage,
+                !!can['finance.view'] &&
+                    on('commitments') && {
+                        title: t('Commitments'),
+                        href: commitments.index(),
+                    },
                 !!can['finance.view'] && {
                     title: t('Posting rules'),
                     href: postingRules.index(),
@@ -193,20 +201,23 @@ export function buildNavigation(
             t('Invoices'),
             Receipt,
             pages(
-                !!can['finance.view'] && {
-                    title: t('Sales invoices'),
-                    href: invoices.index(),
-                    tab: 'sales',
-                },
-                !!can['finance.view'] && {
-                    title: t('Bills'),
-                    href: bills.index(),
-                    tab: 'bills',
-                },
-                !!can['finance.post'] && {
-                    title: t('Settings'),
-                    href: invoices.settings(),
-                },
+                !!can['finance.view'] &&
+                    on('invoicing') && {
+                        title: t('Sales invoices'),
+                        href: invoices.index(),
+                        tab: 'sales',
+                    },
+                !!can['finance.view'] &&
+                    on('invoicing') && {
+                        title: t('Bills'),
+                        href: bills.index(),
+                        tab: 'bills',
+                    },
+                !!can['finance.post'] &&
+                    on('invoicing') && {
+                        title: t('Settings'),
+                        href: invoices.settings(),
+                    },
             ),
         ),
         ...section(
@@ -218,10 +229,11 @@ export function buildNavigation(
                     title: t('Bank and cash'),
                     href: moneyAccounts.index(),
                 },
-                !!can['finance.view'] && {
-                    title: t('Cards'),
-                    href: cards.index(),
-                },
+                !!can['finance.view'] &&
+                    on('commitments') && {
+                        title: t('Cards'),
+                        href: cards.index(),
+                    },
                 !!can['wallets.view'] && {
                     title: t('Crypto wallets'),
                     href: wallets.index(),
@@ -291,7 +303,7 @@ export function buildNavigation(
                     title: t('People'),
                     href: persons.index(),
                 },
-                !!can['people.view'] && calendarPage,
+                !!can['people.view'] && on('employment') && calendarPage,
             ),
             timeOffCount || undefined,
         ),
@@ -318,18 +330,20 @@ export function buildNavigation(
                     title: t('Entities'),
                     href: entities.index(),
                 },
-                !!can['entities.view'] && {
-                    title: t('Structure'),
-                    href: structure(),
-                },
+                !!can['entities.view'] &&
+                    on('structure') && {
+                        title: t('Structure'),
+                        href: structure(),
+                    },
                 !!can['equity.view'] && {
                     title: t('Equity'),
                     href: equity.index(),
                 },
-                !!can['entities.manage:global'] && {
-                    title: t('Entity groups'),
-                    href: entityGroups.index(),
-                },
+                !!can['entities.manage:global'] &&
+                    on('structure') && {
+                        title: t('Entity groups'),
+                        href: entityGroups.index(),
+                    },
             ),
         ),
         // Who we deal with: vendors and customers, with their money and papers.

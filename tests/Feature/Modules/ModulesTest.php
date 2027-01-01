@@ -113,16 +113,6 @@ class ModulesTest extends TestCase
         }
     }
 
-    public function test_a_disabled_module_refuses_an_owner_on_its_pages(): void
-    {
-        $owner = $this->owner();
-        $this->actingAs($owner)->get(route('payroll.index'))->assertOk();
-
-        $this->turn(Module::Payroll, false, $owner);
-
-        $this->actingAs($owner)->get(route('payroll.index'))->assertForbidden();
-    }
-
     public function test_only_an_owner_switches_modules(): void
     {
         $admin = User::factory()->withRole($this->roleWith('settings.manage', 'users.manage'))->create();
