@@ -7,10 +7,8 @@ use App\Enums\JournalStatus;
 use App\Enums\MoneyAccountType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
-use App\Ledger\ChartOfAccounts;
 use App\Ledger\LedgerException;
-use App\Ledger\Operations\OperationSupport;
-use App\Ledger\Operations\RecordOpeningBalance;
+use App\Ledger\MoneyAccounts;
 use App\Ledger\Reports\Balances;
 use App\Models\Currency;
 use App\Models\Entity;
@@ -114,7 +112,7 @@ class MoneyAccountController extends Controller
         ]);
     }
 
-    public function store(Request $request, RecordOpeningBalance $opening, OperationSupport $support): RedirectResponse
+    public function store(Request $request, MoneyAccounts $accounts): RedirectResponse
     {
         $data = $request->validate([
             'entity_id' => ['required', 'integer', 'exists:entities,id'],
@@ -132,34 +130,7 @@ class MoneyAccountController extends Controller
         $type = MoneyAccountType::from($data['type']);
 
         try {
-            $account = DB::transaction(function () use ($data, $entity, $type, $opening, $support, $request) {
-                $gl = ChartOfAccounts::createChild(
-                    ChartOfAccounts::system($entity, $type->parentSystemKey()),
-                    $data['name'].' ('.$data['currency_code'].')',
-                    ['currency_code' => $data['currency_code']],
-                );
-
-                $account = MoneyAccount::query()->create([
-                    'entity_id' => $entity->id,
-                    'gl_account_id' => $gl->id,
-                    'name' => $data['name'],
-                    'type' => $type,
-                    'currency_code' => $data['currency_code'],
-                    'institution' => $data['institution'] ?? null,
-                    'identifier' => $data['identifier'] ?? null,
-                    'person_id' => $type === MoneyAccountType::Personal ? $data['person_id'] : null,
-                    'notes' => $data['notes'] ?? null,
-                ]);
-
-                if (filled($data['opening_balance'] ?? null)) {
-                    $amount = $support->amount($data['opening_balance'], 'opening_balance', $data['currency_code']);
-                    if (! $amount->isZero()) {
-                        $opening->handle($account->load('entity', 'glAccount'), $amount, CarbonImmutable::parse($data['opening_date'])->startOfDay(), $data['opening_rate'] ?? null, $request->user());
-                    }
-                }
-
-                return $account;
-            });
+            $accounts->open($entity, $type, $data, $request->user());
         } catch (LedgerException $e) {
             throw $e->toValidation();
         }

@@ -21,7 +21,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
-import { useModules } from '@/hooks/use-modules';
+import { useModules, useRegistrationDetails } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import { monthName } from '@/lib/intl';
 import entities from '@/routes/holding/entities';
@@ -150,6 +150,7 @@ export default function EntityForm({
     );
 
     const on = useModules();
+    const details = useRegistrationDetails();
     const title = entity ? entity.name : t('Add entity');
 
     return (
@@ -173,10 +174,11 @@ export default function EntityForm({
                             placeholder: 'HOLD',
                         })}
                         {field('name', t('Name'), { required: true })}
-                        {field('legal_name', t('Legal name'))}
-                        {field('legal_form', t('Legal form'), {
-                            placeholder: 'Ltd, Lda, TOV, GmbH…',
-                        })}
+                        {details && field('legal_name', t('Legal name'))}
+                        {details &&
+                            field('legal_form', t('Legal form'), {
+                                placeholder: 'Ltd, Lda, TOV, GmbH…',
+                            })}
                         <div className="grid gap-2">
                             <Label htmlFor="country">{t('Jurisdiction')}</Label>
                             <CountrySelect
@@ -219,12 +221,21 @@ export default function EntityForm({
                         <CardTitle>{t('Registration')}</CardTitle>
                     </CardHeader>
                     <CardContent className="grid gap-4 sm:grid-cols-2">
-                        {field('registration_number', t('Registration number'))}
-                        {field('incorporation_date', t('Incorporation date'), {
-                            type: 'date',
-                        })}
-                        {field('tax_id', t('Tax ID'))}
-                        {field('vat_id', t('VAT ID'))}
+                        {details && (
+                            <>
+                                {field(
+                                    'registration_number',
+                                    t('Registration number'),
+                                )}
+                                {field(
+                                    'incorporation_date',
+                                    t('Incorporation date'),
+                                    { type: 'date' },
+                                )}
+                                {field('tax_id', t('Tax ID'))}
+                                {field('vat_id', t('VAT ID'))}
+                            </>
+                        )}
                         <div className="grid gap-2 sm:col-span-2">
                             <Label htmlFor="address">
                                 {t('Registered address')}

@@ -21,7 +21,7 @@ class ModuleRoutesTest extends TestCase
      * here until someone decides which module it belongs to.
      */
     private const CORE = [
-        '/', 'dashboard', 'current-entity', 'activity', 'health', 'up', 'mcp', 'api/v1/*', 'admin/*',
+        '/', 'dashboard', 'setup*', 'current-entity', 'activity', 'health', 'up', 'mcp', 'api/v1/*', 'admin/*',
         // Signing in and the account.
         'login', 'logout', 'forgot-password', 'reset-password*', 'two-factor-challenge', 'user/*', 'passkeys/*', 'auth/authentik/*', '.well-known/*', 'sanctum/*', 'email/*',
         'settings', 'settings/profile', 'settings/security', 'settings/password', 'settings/appearance', 'settings/locale', 'settings/api-tokens*', 'settings/document-types*', 'settings/modules*',

@@ -92,7 +92,7 @@ final class AuditScope
 
     /** Events that are about signing in and account security. */
     private const AUTH_EVENTS = ['login', 'logout', 'login_failed', 'api_token_created', 'api_token_revoked', 'password_changed', 'password_reset',
-        'two_factor_enabled', 'two_factor_disabled', 'recovery_codes_regenerated', 'passkey_added', 'passkey_removed', 'password_link_sent'];
+        'two_factor_enabled', 'two_factor_disabled', 'recovery_codes_regenerated', 'passkey_added', 'passkey_removed', 'password_link_sent', 'password_link_shown'];
 
     /**
      * @return array{area: string, entityId: int|null, own: list<int>, related: list<int>}

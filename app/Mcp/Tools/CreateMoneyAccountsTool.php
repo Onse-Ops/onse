@@ -4,13 +4,9 @@ namespace App\Mcp\Tools;
 
 use App\Enums\MoneyAccountType;
 use App\Enums\Permission;
-use App\Ledger\ChartOfAccounts;
-use App\Ledger\Operations\OperationSupport;
-use App\Ledger\Operations\RecordOpeningBalance;
+use App\Ledger\MoneyAccounts;
 use App\Mcp\Support\Resolve;
-use App\Models\MoneyAccount;
 use App\Models\User;
-use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -38,21 +34,9 @@ class CreateMoneyAccountsTool extends BatchTool
         ]);
         $type = MoneyAccountType::from($data['type']);
 
-        $gl = ChartOfAccounts::createChild(ChartOfAccounts::system($entity, $type->parentSystemKey()), $data['name'].' ('.$data['currency_code'].')', ['currency_code' => $data['currency_code']]);
-        $account = MoneyAccount::query()->create([
-            'entity_id' => $entity->id, 'gl_account_id' => $gl->id, 'name' => $data['name'], 'type' => $type, 'currency_code' => $data['currency_code'],
-            'institution' => $data['institution'] ?? null, 'identifier' => $data['identifier'] ?? null, 'notes' => $data['notes'] ?? null,
-        ]);
+        $opened = app(MoneyAccounts::class)->open($entity, $type, $data, $user);
 
-        $openingId = null;
-        if (filled($data['opening_balance'] ?? null)) {
-            $amount = app(OperationSupport::class)->amount($data['opening_balance'], 'opening_balance', $data['currency_code']);
-            if (! $amount->isZero()) {
-                $openingId = app(RecordOpeningBalance::class)->handle($account->load('entity', 'glAccount'), $amount, CarbonImmutable::parse($data['opening_date'])->startOfDay(), null, $user)->id;
-            }
-        }
-
-        return ['id' => $account->id, 'opening_entry_id' => $openingId];
+        return ['id' => $opened['account']->id, 'opening_entry_id' => $opened['opening']?->id];
     }
 
     protected function itemSchema(JsonSchema $schema): array

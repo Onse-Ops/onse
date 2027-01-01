@@ -60,6 +60,7 @@ export function useActivityLabels() {
         password_changed: t('Password changed'),
         password_reset: t('Password reset'),
         password_link_sent: t('Password link sent'),
+        password_link_shown: t('Password link shown to an owner'),
         two_factor_enabled: t('Two-factor turned on'),
         two_factor_disabled: t('Two-factor turned off'),
         recovery_codes_regenerated: t('Recovery codes renewed'),

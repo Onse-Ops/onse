@@ -6,6 +6,7 @@ use App\Enums\AgreementStatus;
 use App\Enums\EntityStatus;
 use App\Enums\PayrollStatus;
 use App\Enums\Permission;
+use App\Home\HomeWidgets;
 use App\Ledger\Money;
 use App\Ledger\Reports\Balances;
 use App\Models\Agreement;
@@ -17,11 +18,14 @@ use App\Models\RoleAssignment;
 use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Pnl\PnlReport;
+use App\Pnl\PnlTotals;
+use App\Setup\Setup;
 use App\Support\CurrentEntity;
 use App\Support\Settings;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -32,13 +36,21 @@ use Inertia\Response;
  */
 class DashboardController extends Controller
 {
-    public function __construct(private readonly PnlReport $pnl) {}
+    public function __construct(private readonly PnlReport $pnl, private readonly HomeWidgets $home) {}
 
-    public function __invoke(Request $request): Response
+    public function __invoke(Request $request): Response|RedirectResponse
     {
         /** @var User $user */
         $user = $request->user();
         $access = $user->access();
+        $setup = Setup::waitsFor($user);
+        if ($setup && Setup::books() === null) {
+            return to_route('setup.show');
+        }
+        $home = $this->home->build($user, CurrentEntity::id($request));
+        if ($home !== null) {
+            return Inertia::render('home', ['widgets' => $home, 'setup' => $setup]);
+        }
         $financeEntities = $access->canAnywhere(Permission::FinanceView) ? Entity::query()->accessibleBy($user, Permission::FinanceView)->orderBy('code')->get() : collect();
         // The header switcher narrows the finance widgets, like the money
         // accounts screen and the P&L do.
@@ -146,30 +158,15 @@ class DashboardController extends Controller
         $summary = function (CarbonImmutable $from) use ($entities, $today, $currency, $consolidate, $budget, &$incomplete) {
             $statement = $this->pnl->statement($entities, $from, $today, $currency, $consolidate, $budget);
             $incomplete = $incomplete || $statement['missingRates'] !== [];
-            // Up to the result: a line below it (a change in value) is not in the net.
-            $rows = collect($statement['rows'])->values();
-            $result = $rows->where('kind', 'subtotal')->keys()->last();
-            $lines = ($result === null ? $rows : $rows->take($result))->where('kind', 'line');
-            $sum = fn (string $type) => $lines->where('type', $type)->where('code', '!=', PnlReport::UNMAPPED)
-                ->reduce(fn (BigDecimal $c, array $r) => $c->plus((string) $r['actual']), BigDecimal::zero());
-            $revenue = $sum('revenue');
-            $costs = $sum('expense');
-            // The unmapped row is a contribution (income +, cost −).
-            $unmapped = BigDecimal::of((string) ($lines->firstWhere('code', PnlReport::UNMAPPED)['actual'] ?? '0'));
-            if ($unmapped->isPositive()) {
-                $revenue = $revenue->plus($unmapped);
-            } else {
-                $costs = $costs->minus($unmapped);
-            }
-            $net = $result === null ? null : $rows[$result];
+            $totals = PnlTotals::of($statement);
 
             return [
                 'from' => $from->toDateString(),
-                'revenue' => Money::str($revenue),
-                'costs' => Money::str($costs),
-                'net' => $net['actual'] ?? '0',
-                'budgetNet' => $budget ? ($net['budget'] ?? null) : null,
-                'unmapped' => ! $unmapped->isZero(),
+                'revenue' => $totals->revenue,
+                'costs' => $totals->costs,
+                'net' => $totals->net,
+                'budgetNet' => $budget ? $totals->budgetNet : null,
+                'unmapped' => $totals->unmapped,
             ];
         };
 

@@ -58,8 +58,11 @@ final class PaymentCalendar
             ->count();
     }
 
-    /** @return array<string, mixed> */
-    public function build(User $user, ?int $entityId = null): array
+    /**
+     * @param  int  $fundingDays  how far "can the accounts cover it" looks
+     * @return array<string, mixed>
+     */
+    public function build(User $user, ?int $entityId = null, int $fundingDays = self::FUNDING_DAYS): array
     {
         $today = CarbonImmutable::today();
         $until = $today->addDays(self::DAYS);
@@ -172,7 +175,7 @@ final class PaymentCalendar
                 'income' => Money::str(Money::round($sums['income'], $currency)),
                 'missingRates' => array_keys($missing),
             ],
-            'accounts' => $this->funding($user, $payments, $data, $today),
+            'accounts' => $this->funding($user, $payments, $data, $today, $fundingDays),
         ];
     }
 
@@ -294,9 +297,9 @@ final class PaymentCalendar
      * @param  array<int, CarbonImmutable>  $data
      * @return list<array<string, mixed>>
      */
-    private function funding(User $user, Collection $payments, array $data, CarbonImmutable $today): array
+    private function funding(User $user, Collection $payments, array $data, CarbonImmutable $today, int $days): array
     {
-        $week = $today->addDays(self::FUNDING_DAYS);
+        $week = $today->addDays($days);
         $booked = JournalEntry::query()->where('status', JournalStatus::Posted)->whereDoesntHave('reversedBy')
             ->whereIn('id', $payments->map(fn (ExpectedPayment $p) => $p->commitment->last_entry_id)->filter()->unique()->values())
             ->get(['id', 'date'])->mapWithKeys(fn (JournalEntry $e) => [$e->id => $e->date->toDateString()]);
