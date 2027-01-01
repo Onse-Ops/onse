@@ -21,7 +21,8 @@ enum Edition: string
 
     public static function current(): self
     {
-        $value = (string) config('onse.edition');
+        // Missing while a config cached before editions existed is still in use.
+        $value = (string) (config('onse.edition') ?: self::Business->value);
 
         return self::tryFrom($value) ?? throw new RuntimeException(
             "ONSE_EDITION is \"{$value}\", which is not an edition. Use one of: ".implode(', ', array_column(self::cases(), 'value')).'.',

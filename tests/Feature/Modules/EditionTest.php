@@ -106,6 +106,17 @@ class EditionTest extends TestCase
         $this->assertSame('software', DB::table('pnl_lines')->where('id', $entity->glAccounts()->where('code', '6400')->value('pnl_line_id'))->value('code'));
     }
 
+    public function test_a_config_cached_before_editions_existed_means_business(): void
+    {
+        $onse = config('onse');
+        unset($onse['edition']);
+        config(['onse' => $onse]);
+
+        $this->assertSame(Edition::Business, Edition::current());
+        $this->seed(DatabaseSeeder::class);
+        $this->assertSame('business', Settings::get(Edition::KEY));
+    }
+
     public function test_an_unknown_edition_is_refused_by_name(): void
     {
         config(['onse.edition' => 'houshold']);
