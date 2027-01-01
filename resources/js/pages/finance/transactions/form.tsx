@@ -1,3 +1,4 @@
+import { moneyInCategories } from '@/lib/money-in-categories';
 import { Head, Link, useForm, type InertiaFormProps } from '@inertiajs/react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useMemo, type FormEvent } from 'react';
@@ -44,7 +45,12 @@ type MoneyAccountOption = {
     type: string;
     currency: string;
 };
-type CategoryOption = { id: number; entityId: number; label: string };
+type CategoryOption = {
+    id: number;
+    entityId: number;
+    label: string;
+    type: string;
+};
 type AccountOption = {
     id: number;
     entityId: number;
@@ -464,7 +470,9 @@ function CashflowFields({
         (a) => String(a.entityId) === data.entity_id,
     );
     const categories = (
-        type === 'expense' ? expenseCategories : incomeCategories
+        type === 'expense'
+            ? expenseCategories
+            : moneyInCategories(incomeCategories, expenseCategories)
     ).filter((c) => String(c.entityId) === data.entity_id);
     const account = accounts.find(
         (a) => String(a.id) === data.money_account_id,
@@ -497,6 +505,7 @@ function CashflowFields({
                             <CategoryPicker
                                 id="category_id"
                                 categories={categories}
+                                moneyIn={type !== 'expense'}
                                 value={data.category_id}
                                 onChange={(v) => form.setData('category_id', v)}
                             />

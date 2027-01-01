@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Finance;
 
 use App\Banking\BankInbox;
+use App\Banking\CategorySuggestions;
 use App\Commitments\InboxPayment;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
@@ -49,8 +50,13 @@ class BankImportController extends Controller
 
         $payments = InboxPayment::forLines('bank_import_row_id', $rows->pluck('id')->all());
 
+        $bookable = $rows->getCollection()->filter(fn (BankImportRow $r) => $user->can(Permission::FinancePost->value, $r->moneyAccount->entity_id));
+        $suggestions = app(CategorySuggestions::class)->for($bookable, $payments);
+
         $accounts = MoneyAccount::query()->active()->with('entity:id,code')->whereIn('entity_id', Entity::query()->accessibleBy($user, Permission::FinancePost)->select('id'))->orderBy('name')->get();
-        $last = BankImport::query()->whereIn('money_account_id', $accounts->pluck('id'))->latest('id')->get()->unique('money_account_id')->mapWithKeys(fn (BankImport $i) => [$i->money_account_id => $i->mapping]);
+        $last = BankImport::query()->whereIn('money_account_id', $accounts->pluck('id'))
+            // Lines sent by an assistant or the API have no columns to remember.
+            ->whereNotNull('mapping->date')->latest('id')->get()->unique('money_account_id')->mapWithKeys(fn (BankImport $i) => [$i->money_account_id => $i->mapping]);
 
         return Inertia::render('finance/bank-inbox', [
             'rows' => $rows->through(fn (BankImportRow $r) => [
@@ -67,6 +73,7 @@ class BankImportController extends Controller
                 'counterparty' => $r->counterparty_name,
                 'status' => $r->status,
                 'payment' => $payments[$r->id] ?? null,
+                'suggestion' => $suggestions[$r->id] ?? null,
                 'entry' => $r->journalEntry ? ['id' => $r->journalEntry->id, 'number' => $r->journalEntry->number] : null,
                 'canBook' => $user->can(Permission::FinancePost->value, $r->moneyAccount->entity_id),
             ]),
@@ -129,6 +136,36 @@ class BankImportController extends Controller
         ]);
 
         $this->call(fn () => $this->inbox->book($row, $data, $request->user(), (bool) ($data['post'] ?? false)));
+
+        return back();
+    }
+
+    /** Several lines at once, each with the category the person saw or chose. */
+    public function bookMany(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'rows' => ['required', 'array', 'min:1', 'max:100'],
+            'rows.*.id' => ['required', 'integer', 'distinct'],
+            'rows.*.category_id' => ['required', 'integer'],
+            'rows.*.counterparty_id' => ['nullable', 'integer', 'exists:counterparties,id'],
+            'post' => ['sometimes', 'boolean'],
+        ]);
+        $choices = [];
+        foreach ($data['rows'] as $r) {
+            $choices[(int) $r['id']] = ['category_id' => (int) $r['category_id'], 'counterparty_id' => isset($r['counterparty_id']) ? (int) $r['counterparty_id'] : null];
+        }
+        $rows = BankImportRow::query()->with('moneyAccount')->whereKey(array_keys($choices))->get();
+        abort_unless($rows->count() === count($choices), 404);
+        foreach ($rows->map(fn (BankImportRow $r) => $r->moneyAccount->entity_id)->unique() as $entityId) {
+            Gate::authorize(Permission::FinancePost->value, $entityId);
+        }
+
+        $result = $this->inbox->bookMany($choices, $request->user(), (bool) ($data['post'] ?? false));
+        $left = count($result['failed']);
+        Inertia::flash('toast', ['type' => $left === 0 ? 'success' : 'warning', 'message' => $left === 0
+            ? __('Lines booked: :n.', ['n' => $result['booked']])
+            : __('Lines booked: :n. Not booked: :left, see why next to them.', ['n' => $result['booked'], 'left' => $left])]);
+        Inertia::flash('notBooked', (object) $result['failed']);
 
         return back();
     }

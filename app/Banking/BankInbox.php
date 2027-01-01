@@ -2,6 +2,7 @@
 
 namespace App\Banking;
 
+use App\Commitments\InboxPayment;
 use App\Commitments\PaymentMatcher;
 use App\Enums\JournalType;
 use App\Ledger\Ledger;
@@ -18,6 +19,7 @@ use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 /**
  * Bank statement lines → books (PRD §5.4 CSV import). Duplicates (same
@@ -172,6 +174,50 @@ final class BankInbox
 
             return $entry;
         });
+    }
+
+    /**
+     * Book several lines as expenses or income, each on its own: one that
+     * can't be booked (closed month, no rate, possible duplicate) stays in the
+     * inbox and says why, the others go on.
+     *
+     * @param  array<int, array{category_id: int, counterparty_id: int|null}>  $choices  by line id
+     * @return array{booked: int, failed: array<int, string>} failed: line id => reason
+     */
+    public function bookMany(array $choices, User $user, bool $post): array
+    {
+        // One order for everyone, so two people booking the same lines don't block each other.
+        ksort($choices);
+        $rows = BankImportRow::query()->whereKey(array_keys($choices))->get()->keyBy('id');
+        $booked = 0;
+        $failed = [];
+        foreach ($choices as $id => $choice) {
+            $row = $rows->get($id);
+            if ($row === null) {
+                continue;
+            }
+            try {
+                // Asked line by line: booking the one before may have shown what this one pays.
+                $payment = InboxPayment::forLines('bank_import_row_id', [$id])[$id] ?? null;
+                if ($payment !== null && ($payment['invoice'] !== null || $payment['entryId'] !== null)) {
+                    throw new LedgerException(__('What it pays is in the books already: booking it as new would count it twice.'), 'row');
+                }
+                $this->book($row, $choice, $user, $post);
+                $booked++;
+            } catch (LedgerException $e) {
+                $failed[$id] = $e->getMessage();
+            } catch (Throwable $e) {
+                // It may have been raised after the line was saved.
+                report($e);
+                if ($row->fresh()?->status === 'booked') {
+                    $booked++;
+                } else {
+                    $failed[$id] = __('Something went wrong with this line. Try it again on its own.');
+                }
+            }
+        }
+
+        return ['booked' => $booked, 'failed' => $failed];
     }
 
     /** Match a line to an entry already in the books. */

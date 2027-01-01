@@ -143,9 +143,10 @@ final class OperationSupport
         return $account;
     }
 
-    public function category(mixed $id, Entity $entity, AccountType $type, string $field = 'category_id'): GlAccount
+    /** $refunds: money in may also go back to the spending category it came from. */
+    public function category(mixed $id, Entity $entity, AccountType $type, string $field = 'category_id', bool $refunds = false): GlAccount
     {
-        $account = GlAccount::query()->categories($type)->where('entity_id', $entity->id)->whereKey((int) $id)->first();
+        $account = GlAccount::query()->categories($type, $refunds)->where('entity_id', $entity->id)->whereKey((int) $id)->first();
 
         if ($account === null) {
             throw new LedgerException($type === AccountType::Expense ? __('Choose an expense category.') : __('Choose an income category.'), $field);

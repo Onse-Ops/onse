@@ -1,6 +1,6 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Money } from '@/components/money';
-import { TriangleAlert, Upload } from 'lucide-react';
+import { Lightbulb, TriangleAlert, Upload } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
@@ -37,6 +37,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Textarea } from '@/components/ui/textarea';
 import { useTrans } from '@/hooks/use-trans';
 import { formatDate } from '@/lib/intl';
+import { action } from '@/lib/action';
+import { moneyInCategories } from '@/lib/money-in-categories';
 import bankInbox from '@/routes/finance/bank-inbox';
 import transactions from '@/routes/finance/transactions';
 import type { Paginated } from '@/types';
@@ -64,7 +66,21 @@ type Row = {
     canBook: boolean;
     /** The expected payment it pays. */
     payment: LinePayment | null;
+    /** How most earlier lines of the same payee were booked. */
+    suggestion: Suggestion | null;
 };
+
+type Suggestion = {
+    categoryId: number;
+    category: string;
+    counterpartyId: number | null;
+    counterparty: string | null;
+    count: number;
+    of: number;
+    refund: boolean;
+};
+
+type Category = { id: number; entityId: number; label: string; type: string };
 
 type Mapping = Record<string, string | number | boolean | null>;
 
@@ -78,8 +94,8 @@ type Props = {
         currency: string;
         mapping: Mapping | null;
     }[];
-    expenseCategories: { id: number; entityId: number; label: string }[];
-    incomeCategories: { id: number; entityId: number; label: string }[];
+    expenseCategories: Category[];
+    incomeCategories: Category[];
     counterparties: { id: number; name: string }[];
     moneyAccounts: MoneyAccountOption[];
 };
@@ -101,7 +117,17 @@ export default function BankInbox({
     moneyAccounts,
 }: Props) {
     const { t, locale } = useTrans();
-    const errors = usePage().props.errors as Record<string, string>;
+    const page = usePage();
+    const errors = page.props.errors as Record<string, string>;
+    const notBooked = (page.flash.notBooked ?? {}) as Record<string, string>;
+    const categoriesFor = (out: boolean, entityId: number) =>
+        (out
+            ? expenseCategories
+            : moneyInCategories(incomeCategories, expenseCategories)
+        ).filter((c) => c.entityId === entityId);
+    const [picked, setPicked] = useState<number[]>([]);
+    const selectable = rows.data.filter(canBookWithOthers);
+    const selected = selectable.filter((r) => picked.includes(r.id));
     const labels: Record<string, string> = {
         pending: t('To book'),
         duplicate: t('Possible duplicates'),
@@ -153,10 +179,41 @@ export default function BankInbox({
                         errors.date
                     }
                 />
+                {selected.length > 0 && (
+                    <BookMany
+                        rows={selected}
+                        categoriesFor={categoriesFor}
+                        onDone={() => setPicked([])}
+                    />
+                )}
                 <div className="surface">
                     <Table>
                         <TableHeader>
                             <TableRow>
+                                {selectable.length > 0 && (
+                                    <TableHead className="w-8">
+                                        <Checkbox
+                                            aria-label={t('Select all')}
+                                            checked={
+                                                selected.length ===
+                                                selectable.length
+                                                    ? true
+                                                    : selected.length > 0
+                                                      ? 'indeterminate'
+                                                      : false
+                                            }
+                                            onCheckedChange={(v) =>
+                                                setPicked(
+                                                    v === true
+                                                        ? selectable.map(
+                                                              (r) => r.id,
+                                                          )
+                                                        : [],
+                                                )
+                                            }
+                                        />
+                                    </TableHead>
+                                )}
                                 <TableHead>{t('Date')}</TableHead>
                                 <TableHead>{t('Description')}</TableHead>
                                 <TableHead>{t('Account')}</TableHead>
@@ -170,7 +227,7 @@ export default function BankInbox({
                             {rows.data.length === 0 && (
                                 <TableRow>
                                     <TableCell
-                                        colSpan={5}
+                                        colSpan={6}
                                         className="py-8 text-center text-muted-foreground"
                                     >
                                         {t('Nothing here.')}
@@ -179,6 +236,37 @@ export default function BankInbox({
                             )}
                             {rows.data.map((r) => (
                                 <TableRow key={r.id}>
+                                    {selectable.length > 0 && (
+                                        <TableCell>
+                                            {canBookWithOthers(r) && (
+                                                <Checkbox
+                                                    aria-label={t(
+                                                        'Select :name',
+                                                        {
+                                                            name:
+                                                                r.description ??
+                                                                r.counterparty ??
+                                                                r.date,
+                                                        },
+                                                    )}
+                                                    checked={picked.includes(
+                                                        r.id,
+                                                    )}
+                                                    onCheckedChange={(v) =>
+                                                        setPicked((p) =>
+                                                            v === true
+                                                                ? [...p, r.id]
+                                                                : p.filter(
+                                                                      (id) =>
+                                                                          id !==
+                                                                          r.id,
+                                                                  ),
+                                                        )
+                                                    }
+                                                />
+                                            )}
+                                        </TableCell>
+                                    )}
                                     <TableCell className="whitespace-nowrap">
                                         {formatDate(r.date, locale)}
                                     </TableCell>
@@ -202,6 +290,17 @@ export default function BankInbox({
                                         {r.payment && (
                                             <LinePaymentNote
                                                 payment={r.payment}
+                                            />
+                                        )}
+                                        {r.suggestion && (
+                                            <SuggestionNote
+                                                suggestion={r.suggestion}
+                                            />
+                                        )}
+                                        {notBooked[r.id] && (
+                                            <InputError
+                                                className="text-xs"
+                                                message={notBooked[r.id]}
                                             />
                                         )}
                                     </TableCell>
@@ -276,16 +375,11 @@ export default function BankInbox({
                                                             />
                                                         )}
                                                     <BookDialog
+                                                        key={`${r.suggestion?.categoryId}-${r.suggestion?.counterpartyId}`}
                                                         row={r}
-                                                        categories={(r.amount.startsWith(
-                                                            '-',
-                                                        )
-                                                            ? expenseCategories
-                                                            : incomeCategories
-                                                        ).filter(
-                                                            (c) =>
-                                                                c.entityId ===
-                                                                r.entityId,
+                                                        categories={categoriesFor(
+                                                            isOut(r),
+                                                            r.entityId,
                                                         )}
                                                         counterparties={
                                                             counterparties
@@ -351,6 +445,177 @@ export default function BankInbox({
     );
 }
 
+const isOut = (r: Row) => r.amount.startsWith('-');
+
+/**
+ * Lines that can be booked together. Not possible duplicates, which need a
+ * look each, nor lines that pay something already in the books.
+ */
+const canBookWithOthers = (r: Row) =>
+    r.canBook &&
+    r.status === 'pending' &&
+    !r.payment?.invoice &&
+    (r.payment?.entryId ?? null) === null;
+
+/** What a line would be booked to without asking: its commitment's category, else the suggestion. */
+const knownChoice = (r: Row) =>
+    r.payment
+        ? {
+              category_id: r.payment.categoryId,
+              counterparty_id: r.payment.counterpartyId,
+          }
+        : r.suggestion
+          ? {
+                category_id: r.suggestion.categoryId,
+                counterparty_id: r.suggestion.counterpartyId,
+            }
+          : null;
+
+function SuggestionNote({ suggestion: s }: { suggestion: Suggestion }) {
+    const { t } = useTrans();
+    const numbers = { n: s.count, of: s.of };
+
+    return (
+        <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Lightbulb className="size-3 shrink-0" />
+            <span>
+                <span className="text-foreground">
+                    {[s.category, s.counterparty].filter(Boolean).join(' · ')}
+                </span>
+                {' · '}
+                {s.refund
+                    ? t('a refund? Like :n of :of earlier payments', numbers)
+                    : t('like :n of :of earlier lines', numbers)}
+            </span>
+        </div>
+    );
+}
+
+/** Book the selected lines with what is known about each, or all with one category. */
+function BookMany({
+    rows,
+    categoriesFor,
+    onDone,
+}: {
+    rows: Row[];
+    categoriesFor: (out: boolean, entityId: number) => Category[];
+    onDone: () => void;
+}) {
+    const { t } = useTrans();
+    const [category, setCategory] = useState('');
+    const [post, setPost] = useState(true);
+    const [busy, setBusy] = useState(false);
+    const known = rows.filter((r) => knownChoice(r) !== null);
+    const oneCompany = rows.every((r) => r.entityId === rows[0].entityId);
+    const categories = oneCompany
+        ? categoriesFor(rows.some(isOut), rows[0].entityId)
+        : [];
+    const chosen = categories.find((c) => String(c.id) === category) ?? null;
+    // Money in goes to a cost only when nothing else is selected, where the
+    // list says it is a refund: a receipt caught in "select all" stays out.
+    const fitting =
+        chosen?.type === 'expense' && rows.some(isOut)
+            ? rows.filter(isOut)
+            : rows;
+
+    const send = (
+        lines: {
+            id: number;
+            category_id: number;
+            counterparty_id: number | null;
+        }[],
+    ) =>
+        action.post(
+            bankInbox.bookMany.url(),
+            { rows: lines, post },
+            {
+                onStart: () => setBusy(true),
+                onFinish: () => setBusy(false),
+                onSuccess: onDone,
+            },
+        );
+
+    return (
+        <div className="flex flex-wrap items-center gap-3 surface p-3">
+            <span className="text-sm font-medium">
+                {t('Selected: :n', { n: rows.length })}
+            </span>
+            {known.length > 0 && (
+                <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                        send(
+                            known.flatMap((r) => {
+                                const choice = knownChoice(r);
+
+                                return choice ? [{ id: r.id, ...choice }] : [];
+                            }),
+                        )
+                    }
+                >
+                    {t('Book as suggested (:n)', { n: known.length })}
+                </Button>
+            )}
+            {oneCompany ? (
+                <div className="flex flex-wrap items-center gap-2">
+                    <div className="w-64">
+                        <CategoryPicker
+                            id="many-category"
+                            categories={categories}
+                            moneyIn={!rows.some(isOut)}
+                            value={category}
+                            onChange={setCategory}
+                        />
+                    </div>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy || chosen === null}
+                        onClick={() =>
+                            chosen !== null &&
+                            send(
+                                fitting.map((r) => ({
+                                    id: r.id,
+                                    category_id: chosen.id,
+                                    // The payee is known whatever the category.
+                                    counterparty_id:
+                                        knownChoice(r)?.counterparty_id ?? null,
+                                })),
+                            )
+                        }
+                    >
+                        {t('Book to this category (:n)', {
+                            n: fitting.length,
+                        })}
+                    </Button>
+                </div>
+            ) : (
+                <span className="text-sm text-muted-foreground">
+                    {t(
+                        'To book them to one category, select lines of one company.',
+                    )}
+                </span>
+            )}
+            <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                    checked={post}
+                    onCheckedChange={(v) => setPost(v === true)}
+                />
+                {t('Post now')}
+            </label>
+            <Button
+                size="sm"
+                variant="ghost"
+                className="ml-auto"
+                onClick={onDone}
+            >
+                {t('Clear selection')}
+            </Button>
+        </div>
+    );
+}
+
 function BookDialog({
     row,
     categories,
@@ -358,7 +623,7 @@ function BookDialog({
     otherAccounts,
 }: {
     row: Row;
-    categories: { id: number; label: string }[];
+    categories: Category[];
     counterparties: { id: number; name: string }[];
     otherAccounts: MoneyAccountOption[];
 }) {
@@ -370,8 +635,8 @@ function BookDialog({
     const duplicate = row.status === 'duplicate';
     const form = useForm({
         kind: 'cashflow' as 'cashflow' | 'transfer',
-        category_id: '',
-        counterparty_id: '',
+        category_id: String(row.suggestion?.categoryId ?? ''),
+        counterparty_id: String(row.suggestion?.counterpartyId ?? ''),
         other_account_id: '',
         amount_other: '',
         rate_other: '',
@@ -383,6 +648,12 @@ function BookDialog({
         (a) => String(a.id) === form.data.other_account_id,
     );
     const otherCurrency = other && other.currency !== row.currency;
+    const refund =
+        !out &&
+        categories.some(
+            (c) =>
+                c.type === 'expense' && String(c.id) === form.data.category_id,
+        );
 
     const send = (confirmDuplicate: boolean) => {
         form.transform((d) => ({
@@ -434,7 +705,9 @@ function BookDialog({
                                     : t('Book as transfer in')
                                 : out
                                   ? t('Book as expense')
-                                  : t('Book as income')}
+                                  : refund
+                                    ? t('Book as refund')
+                                    : t('Book as income')}
                         </DialogTitle>
                         {duplicate && (
                             <DialogDescription className="flex items-start gap-2 text-warning">
@@ -516,11 +789,17 @@ function BookDialog({
                                 <CategoryPicker
                                     id={`cat-${row.id}`}
                                     categories={categories}
+                                    moneyIn={!out}
                                     value={form.data.category_id}
                                     onChange={(v) =>
                                         form.setData('category_id', v)
                                     }
                                 />
+                                {row.suggestion && (
+                                    <SuggestionNote
+                                        suggestion={row.suggestion}
+                                    />
+                                )}
                             </F>
                             <F id={`cp-${row.id}`} label={t('Counterparty')}>
                                 <CounterpartyPicker

@@ -2,6 +2,8 @@
 
 namespace App\Mcp\Tools;
 
+use App\Banking\CategorySuggestions;
+use App\Commitments\InboxPayment;
 use App\Enums\Permission;
 use App\Ledger\Money;
 use App\Models\BankImportRow;
@@ -16,7 +18,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('bank-inbox')]
 #[IsReadOnly]
-#[Description('Bank statement lines in the inbox (newest first): by default the ones waiting to be booked, including possible duplicates of an earlier import. Amount: negative = money out. Book, link, ignore or reopen them with book-bank-lines.')]
+#[Description('Bank statement lines in the inbox (newest first): by default the ones waiting to be booked, including possible duplicates of an earlier import. Amount: negative = money out. suggestion = the category most earlier lines of the same payee got; check it before booking. Book, link, ignore or reopen them with book-bank-lines.')]
 class BankInboxTool extends OnseTool
 {
     public const STATUSES = ['waiting', 'pending', 'duplicate', 'booked', 'ignored'];
@@ -44,6 +46,8 @@ class BankInboxTool extends OnseTool
             ->when($data['to'] ?? null, fn ($q, $d) => $q->whereDate('date', '<=', $d))
             ->orderByDesc('date')->orderByDesc('id')->limit((int) ($data['limit'] ?? 50))->get();
 
+        $suggestions = app(CategorySuggestions::class)->for($rows, InboxPayment::forLines('bank_import_row_id', $rows->pluck('id')->all()));
+
         return $this->json($rows->map(fn (BankImportRow $r) => [
             'id' => $r->id,
             'entity' => $r->moneyAccount->entity->code,
@@ -57,6 +61,13 @@ class BankInboxTool extends OnseTool
             'counterparty' => $r->counterparty_name,
             'status' => $r->status,
             'possible_duplicate' => $r->status === 'duplicate' || $r->flagged_duplicate,
+            // How most lines of the same payee were booked before in these books.
+            'suggestion' => isset($suggestions[$r->id]) ? [
+                'category_id' => $suggestions[$r->id]['categoryId'], 'category' => $suggestions[$r->id]['category'],
+                'counterparty_id' => $suggestions[$r->id]['counterpartyId'], 'counterparty' => $suggestions[$r->id]['counterparty'],
+                'refund' => $suggestions[$r->id]['refund'],
+                'because' => "{$suggestions[$r->id]['count']} of {$suggestions[$r->id]['of']} earlier lines of this payee",
+            ] : null,
             'entry' => $r->journalEntry ? ['id' => $r->journalEntry->id, 'number' => $r->journalEntry->number, 'status' => $r->journalEntry->status->value] : null,
         ])->values()->all());
     }

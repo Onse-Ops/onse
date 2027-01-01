@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Banking\BankInbox;
 use App\Enums\AccountType;
 use App\Enums\Permission;
+use App\Ledger\LedgerException;
 use App\Mcp\Support\Resolve;
 use App\Models\BankImportRow;
 use App\Models\User;
@@ -17,7 +18,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('book-bank-lines')]
-#[Description('Work through the bank inbox (see bank-inbox). book: record the line as an expense (money out) or income (money in) with a category, or as a transfer to/from another account of the same entity (kind: transfer); drafts unless post is true, and the approval limit still applies. link: match the line to a posted entry already in the books (same account, amount and direction, within a few days). ignore: not to be booked. reopen: back to the inbox (a draft it created is deleted; a posted one must be reversed first with manage-transactions). A possible duplicate is booked only with confirm_duplicate.')]
+#[Description('Work through the bank inbox (see bank-inbox). book: record the line as an expense (money out) or income (money in) with a category, as a refund of an earlier cost (money in with refund: true and the expense category), or as a transfer to/from another account of the same entity (kind: transfer); drafts unless post is true, and the approval limit still applies. link: match the line to a posted entry already in the books (same account, amount and direction, within a few days). ignore: not to be booked. reopen: back to the inbox (a draft it created is deleted; a posted one must be reversed first with manage-transactions). A possible duplicate is booked only with confirm_duplicate.')]
 class BookBankLinesTool extends BatchTool
 {
     public const ACTIONS = ['book', 'link', 'ignore', 'reopen'];
@@ -37,6 +38,7 @@ class BookBankLinesTool extends BatchTool
             'description' => ['nullable', 'string', 'max:255'],
             'entry' => ['nullable', 'integer'],
             'confirm_duplicate' => ['nullable', 'boolean'],
+            'refund' => ['nullable', 'boolean'],
         ]);
         // Unknown rows and rows of other entities get the same answer.
         $row = BankImportRow::query()->with('moneyAccount.entity')->whereKey((int) $data['row'])->first();
@@ -64,8 +66,13 @@ class BookBankLinesTool extends BatchTool
                     ];
                 } else {
                     $out = BigDecimal::of($row->amount)->isNegative();
+                    // Said, not guessed: a cost category for money in is usually a mistake.
+                    $refund = (bool) ($data['refund'] ?? false);
+                    if ($refund && $out) {
+                        throw new LedgerException(__('A refund is money in: this line is money out.'), 'refund');
+                    }
                     $input += [
-                        'category_id' => Resolve::category($entity, $data['category'] ?? '', $out ? AccountType::Expense : AccountType::Revenue)->id,
+                        'category_id' => Resolve::category($entity, $data['category'] ?? '', $out || $refund ? AccountType::Expense : AccountType::Revenue)->id,
                         'counterparty_id' => Resolve::counterparty($user, $data['counterparty'] ?? null, (bool) $request->get('create_missing_counterparties', false))?->id,
                     ];
                 }
@@ -101,6 +108,7 @@ class BookBankLinesTool extends BatchTool
             'action' => $schema->string()->enum(self::ACTIONS)->required(),
             'kind' => $schema->string()->enum(['cashflow', 'transfer'])->description('book: cashflow (default; expense or income by the sign) or transfer.'),
             'category' => $schema->string()->description('book cashflow: chart code (e.g. 6400), name or id; an expense category for money out, income for money in.'),
+            'refund' => $schema->boolean()->description('book cashflow: money in that returns an earlier cost; category is then the expense category, which it lowers.'),
             'counterparty' => $schema->string()->description('book cashflow: name or id.'),
             'other_account' => $schema->string()->description('book transfer: the other money account of the entity (name, IBAN or id).'),
             'amount_other' => $schema->string()->description('book transfer between currencies: amount on the other account.'),

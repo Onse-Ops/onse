@@ -58,10 +58,10 @@ final class Resolve
     }
 
     /** A category account by code ("6400"), exact name or id. */
-    public static function category(Entity $entity, mixed $ref, AccountType $type, string $field = 'category'): GlAccount
+    public static function category(Entity $entity, mixed $ref, AccountType $type, string $field = 'category', bool $refunds = false): GlAccount
     {
         $ref = trim((string) $ref);
-        $q = fn () => GlAccount::query()->categories($type)->where('entity_id', $entity->id);
+        $q = fn () => GlAccount::query()->categories($type, $refunds)->where('entity_id', $entity->id);
         $account = $q()->where('code', $ref)->first()
             ?? $q()->whereRaw('lower(name) = ?', [mb_strtolower($ref)])->first()
             ?? (ctype_digit($ref) ? $q()->whereKey((int) $ref)->first() : null);

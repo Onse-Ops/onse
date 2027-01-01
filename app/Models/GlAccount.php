@@ -111,9 +111,9 @@ class GlAccount extends Model
      *
      * @param  Builder<GlAccount>  $query
      */
-    public function scopeCategories(Builder $query, AccountType $type): void
+    public function scopeCategories(Builder $query, AccountType $type, bool $refunds = false): void
     {
-        $query->whereIn('type', [$type, AccountType::Asset, AccountType::Liability, AccountType::Equity])
+        $query->whereIn('type', [$type, ...($refunds ? [AccountType::Expense] : []), AccountType::Asset, AccountType::Liability, AccountType::Equity])
             ->where('is_postable', true)
             ->where('is_active', true)
             ->whereNull('counterpart_entity_id')
