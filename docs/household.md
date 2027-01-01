@@ -22,6 +22,7 @@ cat > .env <<EOF
 APP_URL=http://192.168.1.10:8180
 APP_KEY=base64:$(openssl rand -base64 32)
 DB_PASSWORD=$(openssl rand -hex 24)
+APP_LOCALE=en
 ADMIN_NAME=Ana
 ADMIN_EMAIL=ana@example.com
 ADMIN_PASSWORD=$(openssl rand -hex 12)
@@ -29,7 +30,7 @@ EOF
 chmod 600 .env
 ```
 
-Open `.env` and set the address you will use (`APP_URL`), your name and your email. Then:
+Open `.env` and set the address you will use (`APP_URL`), your language (`en`, `uk`, `ru` or `pt`), your name and your email. Then:
 
 ```bash
 docker compose up -d
@@ -45,7 +46,7 @@ It is installed as a household for good: a business needs its own, separate inst
 | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ONSE_VERSION`                                                                                      | Version to run, such as `1.5`. Default: the latest                                                                                          |
 | `ONSE_PORT`                                                                                         | Port, default `8180`. `127.0.0.1:8180` allows only a proxy on the same machine                                                              |
-| `APP_LOCALE`                                                                                        | Language before sign-in: `en`, `uk`, `ru`, `pt`                                                                                             |
+| `APP_LOCALE`                                                                                        | Language the owner starts in: `en`, `uk`, `ru` or `pt`. Set it before the first start; everyone can change their own later                  |
 | `BACKUP_HOUR`, `BACKUP_TIMEZONE`, `BACKUP_KEEP_DAYS`, `BACKUP_DIR`                                  | The hour is a whole number from 0 to 23. Default: 3, UTC, 30 days, `./backups`. The newest seven are always kept                            |
 | `MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Email: invitations, forgotten passwords, payment reminders. Without it the owner gets password links to pass on, and there are no reminders |
 | `TRUSTED_PROXIES`                                                                                   | Address of your reverse proxy, so that Onse knows the page is open over https                                                               |

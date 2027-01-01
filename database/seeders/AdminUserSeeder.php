@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Enums\SystemRole;
 use App\Models\User;
+use App\Support\Locales;
 use Illuminate\Database\Seeder;
 
 /**
@@ -28,6 +29,8 @@ class AdminUserSeeder extends Seeder
         if (! $user->exists) {
             $user->fill(['name' => config('onse.admin.name'), 'is_active' => true]);
             $user->email_verified_at = now();
+            $locale = (string) config('app.locale');
+            $user->locale = in_array($locale, Locales::supported(), true) ? $locale : 'en';
 
             if (filled(config('onse.admin.password'))) {
                 $user->password = config('onse.admin.password');
