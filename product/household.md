@@ -153,19 +153,19 @@ First sign-in without any books opens a short setup for the owner:
 1. Name, main currency, language of the books.
 2. Accounts: name, currency, balance today.
 3. Do you hold crypto? Turns the module on.
-4. Who else uses it: an invitation as Adult or Viewer. Needs working email, otherwise a link to copy.
+4. Who else uses it: an invitation as Adult or Viewer. Without working email the owner gets a link to pass on (only an owner, never for another owner).
 
 Every step but the first can be skipped. It is built so that a business setup ("What do you need?") can use it later.
 
 ### 5.4 Home
 
-- **What we have**: total, by account, change since last month.
-- **This month**: came in, went out, left over, next to the usual month.
+- **What we have**: total, by account, change since last month. Starting balances entered this month are not a gain; the change is left out when a rate for it is missing.
+- **This month**: came in, went out, left over, next to the usual month: the average of up to three finished months, from the first one recorded from its start.
 - **Budget**: the lines closest to or over their limit.
-- **Due soon**: payments of the next 14 days, and whether the accounts cover them.
+- **Due soon**: payments of the next 14 days, and whether the accounts cover them (said only when every payment listed could be checked; a card that runs on credit is never short).
 - **To sort**: bank lines waiting.
 
-Each is a widget that checks permissions and modules itself. Today's dashboard becomes the business set of widgets and looks the same as now.
+Each is a widget that checks permissions and modules itself. An edition without widgets (business) keeps its dashboard.
 
 ### 5.5 Installing
 
