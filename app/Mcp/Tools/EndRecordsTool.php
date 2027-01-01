@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Actions\Holding\SaveOwnership;
+use App\Compliance\DirectorAccess;
 use App\Enums\EngagementStatus;
 use App\Enums\OfficerRole;
 use App\Enums\Permission;
@@ -196,9 +197,16 @@ class EndRecordsTool extends BatchTool
             throw new AuthorizationException;
         }
         Gate::forUser($user)->authorize(Permission::EntitiesManage->value, $officer->entity_id);
+        $officer = EntityOfficer::query()->whereKey($officer->id)->lockForUpdate()->firstOrFail();
         $this->validate(['effective_to' => $end, 'effective_from' => $officer->effective_from->toDateString()], [
             'effective_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:effective_from'],
         ]);
+
+        // A later end reopens or extends it, which may be a grant.
+        DirectorAccess::check($user, $officer->entity, [
+            'person_id' => $officer->person_id, 'role' => $officer->role->value,
+            'effective_from' => $officer->effective_from->toDateString(), 'effective_to' => $end,
+        ], $officer);
 
         $officer->update(['effective_to' => $end]);
 

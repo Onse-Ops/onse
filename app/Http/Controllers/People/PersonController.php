@@ -4,6 +4,7 @@ namespace App\Http\Controllers\People;
 
 use App\Actions\SetArchived;
 use App\Compliance\ComplianceAccess;
+use App\Compliance\DirectorAccess;
 use App\Enums\EngagementType;
 use App\Enums\Permission;
 use App\Http\Controllers\ActivityController;
@@ -240,8 +241,10 @@ class PersonController extends Controller
         abort_unless(PeopleAccess::can($request->user(), $person, Permission::PeopleManage), 403);
 
         $person->fill($this->validated($request, $person));
-        $this->applyUserLink($request, $person);
-        $person->save();
+        DB::transaction(function () use ($request, $person) {
+            $this->applyUserLink($request, $person);
+            $person->save();
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Person saved.')]);
 
@@ -350,7 +353,9 @@ class PersonController extends Controller
             'user_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('kind', 'person'), Rule::unique('persons', 'user_id')->ignore($person->id)],
         ]);
 
-        $person->user_id = $data['user_id'] ?? null;
+        $userId = isset($data['user_id']) ? (int) $data['user_id'] : null;
+        DirectorAccess::checkLink($request->user(), $person, $userId);
+        $person->user_id = $userId;
     }
 
     /** @return array<string, mixed> */

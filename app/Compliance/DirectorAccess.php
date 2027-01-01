@@ -13,13 +13,16 @@ use Illuminate\Validation\ValidationException;
 /**
  * Active directors handle their company's compliance files (UserAccess),
  * so a director record with a login is a grant: only someone who already
- * holds compliance.manage in that company may create or widen one. Without
+ * holds compliance.manage in that company may create or widen one, link
+ * a login to a director, or restore an archived one. Without
  * this, entities.manage could appoint themselves (or a colleague) and read
  * owners' source-of-funds papers.
  */
 final class DirectorAccess
 {
     /**
+     * Call in the transaction that saves, with $old read under a lock.
+     *
      * @param  array<string, mixed>  $data  validated officer fields (person_id, role, effective_from, effective_to)
      *
      * @throws ValidationException
@@ -46,14 +49,69 @@ final class DirectorAccess
         }
     }
 
+    /**
+     * The same grant from the other side: linking a login to someone who is
+     * a director, now or from a later date. Unlinking takes access away and
+     * is always fine.
+     *
+     * @throws ValidationException
+     */
+    public static function checkLink(User $actor, Person $person, ?int $userId): void
+    {
+        if ($userId === null || ! $person->exists || $userId === self::loginOf($person->id)) {
+            return;
+        }
+        if (! self::mayGrant($actor, $person)) {
+            throw ValidationException::withMessages(['user_id' => __('This person is a director: with a login they would handle their company\'s compliance files. Only someone who handles them may link one.')]);
+        }
+    }
+
+    /**
+     * An archived director has no access; restoring one with a login gives it back.
+     *
+     * @throws ValidationException
+     */
+    public static function checkRestore(User $actor, Person $person): void
+    {
+        if (self::loginOf($person->id) !== null && ! self::mayGrant($actor, $person)) {
+            throw ValidationException::withMessages(['person' => __('This person is a director with a login: restored, they would handle their company\'s compliance files again. Only someone who handles them may restore this person.')]);
+        }
+    }
+
+    /** Whether $actor holds the compliance right in every company the person directs, now or from a later date. */
+    public static function mayGrant(User $actor, Person $person): bool
+    {
+        if (! ComplianceSettings::directorsManage()) {
+            return true;
+        }
+
+        return EntityOfficer::query()->where('person_id', $person->id)->where('role', OfficerRole::Director)
+            ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', now()->toDateString()))
+            ->distinct()->pluck('entity_id')
+            ->every(fn ($entityId) => $actor->access()->granted(Permission::ComplianceManage, (int) $entityId));
+    }
+
+    /**
+     * Locked: appointing a person and linking their login at the same moment
+     * must see each other, so callers check and save in one transaction.
+     */
+    private static function loginOf(int $personId): ?int
+    {
+        return Person::query()->whereKey($personId)->lockForUpdate()->first(['id', 'user_id'])?->user_id;
+    }
+
     /** @param array{person_id: int, role: string, effective_from: string, effective_to: string|null} $record */
     private static function grants(array $record): bool
     {
         if ($record['role'] !== OfficerRole::Director->value || ! ComplianceSettings::directorsManage()) {
             return false;
         }
+        // Over already: gives no access, whatever it said before.
+        if ($record['effective_to'] !== null && $record['effective_to'] < now()->toDateString()) {
+            return false;
+        }
 
-        return Person::query()->whereKey($record['person_id'])->whereNotNull('user_id')->exists();
+        return self::loginOf($record['person_id']) !== null;
     }
 
     /** @param array{person_id: int, role: string, effective_from: string, effective_to: string|null} $new */

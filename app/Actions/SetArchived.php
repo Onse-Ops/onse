@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Audit\Audit;
+use App\Compliance\DirectorAccess;
 use App\Enums\Permission;
 use App\Models\Counterparty;
 use App\Models\MoneyAccount;
@@ -10,6 +11,7 @@ use App\Models\Person;
 use App\Models\User;
 use App\People\PeopleAccess;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -42,7 +44,13 @@ final class SetArchived
             throw new AuthorizationException;
         }
 
-        return $this->apply($person, $archived);
+        return DB::transaction(function () use ($user, $person, $archived) {
+            if ($person->archived_at !== null && $archived !== true) {
+                DirectorAccess::checkRestore($user, $person);
+            }
+
+            return $this->apply($person, $archived);
+        });
     }
 
     /**

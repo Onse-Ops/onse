@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Notifications\ComplianceDocumentsRequested;
 use App\Notifications\PersonDocumentExpiring;
 use App\People\ProfileCompleteness;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
@@ -503,6 +504,124 @@ class ComplianceTest extends TestCase
         $officer = $this->userWith(['entities.view', 'entities.manage', 'people.view', 'compliance.manage'], $this->opco);
         $appoint($officer, $self)->assertSessionHasNoErrors();
         $this->assertTrue($manager->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+    }
+
+    public function test_linking_a_login_to_a_director_is_the_same_grant(): void
+    {
+        $login = User::factory()->create();
+        $admin = $this->userWith(['users.manage', 'people.view', 'people.manage']);
+        $link = fn (User $by, Person $p, ?int $userId) => $this->actingAs($by->fresh())->put(route('persons.update', $p), ['legal_name' => $p->legal_name, 'user_id' => $userId]);
+        $record = EntityOfficer::query()->where('person_id', $this->carol->id)->sole();
+
+        $link($admin, $this->carol, $login->id)->assertSessionHasErrors('user_id');
+        // Also before they take office; not once they left it.
+        $record->forceFill(['effective_from' => now()->addMonth()->toDateString()])->save();
+        $link($admin, $this->carol, $login->id)->assertSessionHasErrors('user_id');
+        $this->assertNull($this->carol->refresh()->user_id);
+        $record->forceFill(['effective_from' => '2020-01-01', 'effective_to' => now()->subDay()->toDateString()])->save();
+        $link($admin, $this->carol, $login->id)->assertSessionHasNoErrors();
+        $this->assertSame($login->id, $this->carol->refresh()->user_id);
+
+        // Saving someone already linked, and unlinking, stay possible.
+        $record->forceFill(['effective_to' => null])->save();
+        $link($admin, $this->carol, $login->id)->assertSessionHasNoErrors();
+        $link($admin, $this->carol, null)->assertSessionHasNoErrors();
+        // People who are no directors are not concerned.
+        $link($admin, $this->bob, $login->id)->assertSessionHasNoErrors();
+        $link($admin, $this->bob, null)->assertSessionHasNoErrors();
+
+        // It takes compliance in every company they direct.
+        $this->officer($this->other, $this->carol);
+        $partly = $this->userWith(['users.manage', 'people.view', 'people.manage']);
+        $role = Role::create(['name' => 'kyc', 'label' => 'KYC']);
+        $role->syncPermissions(['compliance.manage']);
+        $partly->assignRole($role, $this->opco);
+        $link($partly, $this->carol, $login->id)->assertSessionHasErrors('user_id');
+        $partly->assignRole($role, $this->other);
+        $link($partly, $this->carol, $login->id)->assertSessionHasNoErrors();
+        $this->assertTrue($login->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+
+        // Nothing is granted while directors get no access by being one.
+        $link($admin, $this->carol, null);
+        ComplianceSettings::save([...ComplianceSettings::all(), 'directors_manage' => false]);
+        $link($admin, $this->carol, $login->id)->assertSessionHasNoErrors();
+    }
+
+    public function test_signing_in_does_not_link_a_director_by_email(): void
+    {
+        $signIn = function (Person $p): ?int {
+            $user = User::query()->firstWhere('email', $p->email) ?? User::factory()->create(['email' => $p->email]);
+            event(new Login('web', $user->fresh(), false));
+
+            return $p->refresh()->user_id;
+        };
+        $this->carol->update(['email' => 'carol@example.com']);
+        $this->bob->update(['email' => 'bob@example.com']);
+
+        $this->assertNotNull($signIn($this->bob), 'others are linked as before');
+        $this->assertNull($signIn($this->carol));
+        $this->assertFalse(User::query()->firstWhere('email', 'carol@example.com')->access()->can(Permission::ComplianceView, $this->opco));
+
+        // Who handles the files already gets nothing new; neither does a former director.
+        $role = Role::create(['name' => 'kyc', 'label' => 'KYC']);
+        $role->syncPermissions(['compliance.manage']);
+        $assignment = User::query()->firstWhere('email', 'carol@example.com')->assignRole($role, $this->opco);
+        $this->assertNotNull($signIn($this->carol));
+        $assignment->delete();
+        $this->carol->forceFill(['user_id' => null])->save();
+        EntityOfficer::query()->where('person_id', $this->carol->id)->update(['effective_to' => now()->subDay()->toDateString()]);
+        $this->assertNotNull($signIn($this->carol));
+    }
+
+    public function test_restoring_an_archived_director_with_a_login_is_a_grant(): void
+    {
+        $carol = $this->loginFor($this->carol);
+        $hr = $this->userWith(['people.view', 'people.manage']);
+        $toggle = fn (User $by, Person $p) => $this->actingAs($by->fresh())->post(route('persons.archive', $p));
+
+        $toggle($hr, $this->carol)->assertSessionHasNoErrors();
+        $this->assertFalse($carol->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+        $toggle($hr, $this->carol->refresh())->assertSessionHasErrors('person');
+        $this->assertNotNull($this->carol->refresh()->archived_at);
+        $toggle($this->userWith(['people.view', 'people.manage', 'compliance.manage']), $this->carol)->assertSessionHasNoErrors();
+        $this->assertTrue($carol->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+
+        // Without a login nothing is given back.
+        foreach ([1, 2] as $_) {
+            $toggle($hr, $this->dave->refresh())->assertSessionHasNoErrors();
+        }
+        $this->assertNull($this->dave->refresh()->archived_at);
+    }
+
+    public function test_a_directorship_that_stays_over_can_be_corrected_and_edits_see_the_current_record(): void
+    {
+        $this->loginFor($this->carol);
+        $manager = $this->userWith(['entities.view', 'entities.manage', 'people.view']);
+        $record = EntityOfficer::query()->where('person_id', $this->carol->id)->sole();
+        $until = fn (string $date) => $this->actingAs($manager->fresh())->put(route('holding.entities.officers.update', [$this->opco, $record]), [
+            'person_id' => $this->carol->id, 'role' => 'director', 'can_sign' => true, 'effective_from' => '2020-01-01', 'effective_to' => $date,
+        ]);
+
+        // Over either way: a later date in the past gives nobody anything.
+        $record->forceFill(['effective_to' => now()->subYear()->toDateString()])->save();
+        $until(now()->subDay()->toDateString())->assertSessionHasNoErrors();
+        $this->assertSame(now()->subDay()->toDateString(), $record->refresh()->effective_to?->toDateString());
+        // The last day still counts.
+        $until(now()->toDateString())->assertSessionHasErrors('person_id');
+
+        // Someone else ends it between loading the record and saving: what
+        // looked like a shortening is now an extension.
+        $record->forceFill(['effective_to' => null])->save();
+        $raced = false;
+        EntityOfficer::retrieved(function (EntityOfficer $o) use (&$raced) {
+            if (! $raced) {
+                $raced = true;
+                EntityOfficer::query()->toBase()->where('id', $o->id)->update(['effective_to' => now()->subDay()->toDateString()]);
+            }
+        });
+        $until(now()->addYear()->toDateString())->assertSessionHasErrors('person_id');
+        $this->assertTrue($raced);
+        $this->assertSame(now()->subDay()->toDateString(), $record->refresh()->effective_to?->toDateString());
     }
 
     public function test_director_access_can_be_turned_off_and_needs_an_active_login(): void
