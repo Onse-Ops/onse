@@ -39,7 +39,7 @@ Use [`docker-compose.coolify.yml`](docker-compose.coolify.yml), or run the relea
 
 - **Coolify**: New resource → your fork of this repo → build pack _Docker Compose_ → `docker-compose.coolify.yml`. Give the `app` service your domain and fill the variables Coolify lists. Database and Redis passwords are generated for you. Only `APP_URL`, `APP_KEY` and `ADMIN_EMAIL` are required; set `ADMIN_PASSWORD` for the owner's first sign-in. Authentik SSO is optional: fill `AUTHENTIK_BASE_URL`, `AUTHENTIK_CLIENT_ID` and `AUTHENTIK_CLIENT_SECRET`, and set `AUTH_LOCAL_ENABLED=false` to make it the only way in.
 - **Required**: `APP_KEY` (`php artisan key:generate --show`), `APP_URL`, `ADMIN_EMAIL`, `DB_*`, `REDIS_*`.
-- **Edition**: `ONSE_EDITION` says what the instance is installed as: its chart of accounts, P&L lines, roles and default modules. Only `business` (the default) exists for now. Choose it before the first start: it is stored in the database, and a later start with another value stops with a message instead of mixing two setups.
+- **Edition**: `ONSE_EDITION` says what the instance is installed as: its chart of accounts, P&L lines, roles and default modules. `business` is the default; `household` is Onse Home, for a family ([docs/household.md](docs/household.md)). Choose it before the first start: it is stored in the database, and a later start with another value stops with a message instead of mixing two setups.
 - **Recommended**: `MAIL_*`, `TRUSTED_PROXIES` behind a proxy, `DOCUMENTS_DISK=s3` + `AWS_*` for files, `SENTRY_LARAVEL_DSN`, and free API keys for `TRONGRID_API_KEY`, `ETHERSCAN_API_KEY`, `COINGECKO_API_KEY`.
 - **Documents on S3**: agreements, receipts, ID scans, company records and logos go to the `storage` volume unless `DOCUMENTS_DISK=s3`. Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` and `AWS_BUCKET`; for S3-compatible stores (Cloudflare R2, MinIO, Hetzner, Backblaze) also `AWS_ENDPOINT` and usually `AWS_USE_PATH_STYLE_ENDPOINT=true`. `AWS_ROOT` puts the files under a prefix so several instances can share a bucket. Keep the bucket private: files are served only through the app, which checks who may see them, and ID scans and company records are encrypted with `APP_KEY` before upload. The credentials need `s3:ListBucket`, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`. To move an instance that already has files: `php artisan documents:copy s3` (add `--dry-run` to preview), set `DOCUMENTS_DISK=s3`, restart, and run the command once more to pick up uploads made meanwhile. The old files stay until you delete them. `/health` reports the documents disk as the `storage` check. Locally, `docker compose --profile s3 up` with `DOCUMENTS_DISK=s3` in `.env` uses a MinIO (console on :9101, `onse` / `onse-secret`).
 - **Backups**: back up the Postgres database and the `storage` volume (or your S3 bucket). Keep `APP_KEY` safe. ID documents and some personal fields are encrypted with it and can't be read without it.
@@ -47,6 +47,10 @@ Use [`docker-compose.coolify.yml`](docker-compose.coolify.yml), or run the relea
 - **Updates**: change the image tag (or pull the new code) and redeploy; migrations run on start. `php artisan about` shows the version an instance runs.
 
 Never set `SEED_DEMO_DATA=true` in production.
+
+### Onse Home, for a family
+
+[`docker-compose.household.yml`](docker-compose.household.yml) installs Onse for a household: family categories and wording, accounts, budgets, regular payments and net worth, with a nightly backup built in. The guide is [docs/household.md](docs/household.md).
 
 ### Public demo
 
@@ -75,7 +79,7 @@ Never set `SEED_DEMO_DATA=true` in production.
 4. Optional: `AUTHENTIK_LOGOUT_URL=https://auth.example.com/application/o/<slug>/end-session/` to sign out of Authentik too.
 5. In the app: **Administration → SSO mappings** — map Authentik groups to roles, globally or for one entity. Roles are re-synced at every SSO sign-in; roles granted manually in the app are never touched by sync.
 
-First SSO sign-in links to an existing user by email (verified only), or creates one with `AUTHENTIK_DEFAULT_ROLE` (default `employee`; owner is never auto-granted). Someone who saw "email not verified" should sign out of Authentik and try again after step 2.
+First SSO sign-in links to an existing user by email (verified only), or creates one with `AUTHENTIK_DEFAULT_ROLE` (default `employee`, none in Onse Home; owner is never auto-granted). Someone who saw "email not verified" should sign out of Authentik and try again after step 2.
 
 **Local Authentik for testing:** `docker compose --profile sso up` starts Authentik on http://localhost:9000 (bootstrap login: `ADMIN_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`). When the app runs in Docker, use `AUTHENTIK_BASE_URL=http://host.docker.internal:9000` so the browser and the container resolve the same host.
 

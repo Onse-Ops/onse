@@ -28,6 +28,8 @@ fi
 
 # Migrations, seeders and caches: done once by the container that serves the web.
 prepare() {
+	# A volume restored from a backup holds only the documents.
+	mkdir -p storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
 	php artisan migrate --force
 	# Idempotent: system roles + ADMIN_EMAIL owner (+ demo data when enabled).
 	php artisan db:seed --force

@@ -125,7 +125,7 @@ class EditionTest extends TestCase
     {
         config(['onse.edition' => 'houshold']);
 
-        $this->expectExceptionMessage('ONSE_EDITION is "houshold", which is not an edition. Use one of: business.');
+        $this->expectExceptionMessage('ONSE_EDITION is "houshold", which is not an edition. Use one of: business, household.');
         Edition::current();
     }
 

@@ -25,6 +25,10 @@ return [
     // chart of accounts, P&L lines and roles. Can't be changed afterwards.
     'edition' => env('ONSE_EDITION') ?: 'business',
 
+    // Name in the browser tab; empty = the one the frontend was built with.
+    // Not app.name: its default can't change, sessions and cache keys use it.
+    'name' => env('APP_NAME'),
+
     // qpdf stamps signatures into uploaded PDFs (signature boxes); without
     // it, uploads are signed on a certificate page only.
     'qpdf' => env('QPDF_BINARY', 'qpdf'),
@@ -60,8 +64,9 @@ return [
         // Create a local user on first SSO login when no user matches.
         'auto_provision' => (bool) env('AUTHENTIK_AUTO_PROVISION', true),
 
-        // Role (by name) given to auto-provisioned users. Empty = none.
-        'default_role' => env('AUTHENTIK_DEFAULT_ROLE', 'employee'),
+        // Role (by name) given to auto-provisioned users. Empty = none,
+        // unset = the edition's (Edition::ssoDefaultRole).
+        'default_role' => env('AUTHENTIK_DEFAULT_ROLE'),
 
         // Re-sync roles from Authentik groups on every login.
         'group_sync' => (bool) env('AUTHENTIK_GROUP_SYNC', true),

@@ -7,6 +7,7 @@ use App\Auth\AuthentikLoginException;
 use App\Enums\RoleSource;
 use App\Models\Role;
 use App\Models\User;
+use App\Modules\Edition;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
@@ -93,7 +94,7 @@ final class LoginWithAuthentik
         ]);
         $user->forceFill(['authentik_sub' => $sub, 'email_verified_at' => now()])->save();
 
-        $defaultRole = config('onse.authentik.default_role');
+        $defaultRole = config('onse.authentik.default_role') ?? Edition::current()->ssoDefaultRole();
         if (filled($defaultRole) && ($role = Role::findByName($defaultRole)) && ! $role->isOwner()) {
             $user->assignRole($role, null, RoleSource::Manual);
         }

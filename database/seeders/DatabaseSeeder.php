@@ -19,7 +19,7 @@ class DatabaseSeeder extends Seeder
 
         // Demo data never lands in production, except on a public demo instance.
         if (config('onse.seed_demo_data') && (! app()->isProduction() || config('onse.demo'))) {
-            $this->call(DemoSeeder::class);
+            $this->call(Edition::current()->demoData());
         }
     }
 }

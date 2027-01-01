@@ -49,6 +49,8 @@ x-app: &app
         SENTRY_LARAVEL_DSN: '${SENTRY_LARAVEL_DSN:-}'
         # Demo: public accounts, listed on the login page.
         DEMO_MODE: 'true'
+        # household = a demo of Onse Home.
+        ONSE_EDITION: '${ONSE_EDITION:-business}'
         SEED_DEMO_DATA: 'true'
         ADMIN_EMAIL: admin@example.com
         ADMIN_NAME: 'Olivia Owner'

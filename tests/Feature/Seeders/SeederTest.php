@@ -40,6 +40,36 @@ class SeederTest extends TestCase
         $this->assertTrue(password_verify('secret-pass', $boss->password));
     }
 
+    public function test_the_owner_starts_in_the_language_of_the_instance(): void
+    {
+        config(['onse.admin.email' => 'ru@example.com', 'app.locale' => 'ru']);
+        $this->seed(DatabaseSeeder::class);
+        $owner = User::query()->where('email', 'ru@example.com')->sole();
+        $this->assertSame('ru', $owner->locale);
+
+        // Their own choice stays, and an unknown language doesn't stop a start.
+        $owner->update(['locale' => 'pt']);
+        $this->seed(DatabaseSeeder::class);
+        $this->assertSame('pt', $owner->fresh()->locale);
+        $owner->roleAssignments()->delete();
+        config(['onse.admin.email' => 'xx@example.com', 'app.locale' => 'xx']);
+        $this->seed(DatabaseSeeder::class);
+        $this->assertSame('en', User::query()->where('email', 'xx@example.com')->value('locale'));
+    }
+
+    public function test_the_next_start_does_not_bring_back_the_email_an_owner_left(): void
+    {
+        config(['onse.admin.email' => 'first@example.com', 'onse.admin.password' => 'from-the-env-file']);
+        $this->seed(DatabaseSeeder::class);
+        $owner = User::query()->where('email', 'first@example.com')->sole();
+        $owner->forceFill(['email' => 'moved@example.com', 'password' => 'my-own-password'])->save();
+
+        $this->seed(DatabaseSeeder::class);
+        $this->assertSame(['moved@example.com'], User::query()->owners()->pluck('email')->all());
+        $this->assertDatabaseMissing('users', ['email' => 'first@example.com']);
+        $this->assertTrue(password_verify('my-own-password', $owner->fresh()->password));
+    }
+
     public function test_demo_data_only_when_enabled(): void
     {
         $this->seed(DatabaseSeeder::class);

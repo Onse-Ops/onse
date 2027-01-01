@@ -13,6 +13,7 @@ x-app: &app
         target: dev
     image: onse-ops:dev
     environment: &app-env
+        APP_NAME: '${APP_NAME:-onse-ops}'
         APP_ENV: local
         APP_DEBUG: 'true'
         APP_URL: http://localhost:8180
