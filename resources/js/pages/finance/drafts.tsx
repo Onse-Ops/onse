@@ -390,7 +390,7 @@ export default function Drafts({
                                 ) : (
                                     <span />
                                 )}
-                                <div className="ml-auto flex gap-2">
+                                <div className="ml-auto flex flex-wrap justify-end gap-2">
                                     {d.can.edit && (
                                         <Button
                                             size="sm"

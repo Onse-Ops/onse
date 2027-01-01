@@ -67,6 +67,7 @@ jobs:
 
       # Every page of both editions in Chrome at phone size (product/mobile.md §8).
       - name: Check pages on a phone
+        timeout-minutes: 10
         run: npm run check:mobile
 
       - name: Keep the phone screenshots

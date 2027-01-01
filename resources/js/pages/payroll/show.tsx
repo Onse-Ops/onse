@@ -444,7 +444,7 @@ export default function PayrollShow({
                 )}
 
                 <Card>
-                    <CardHeader className="flex flex-row items-start justify-between gap-4">
+                    <CardHeader className="flex flex-row items-start justify-between gap-4 max-sm:flex-wrap">
                         <CardTitle>{t('People')}</CardTitle>
                         {draft && can.prepare && engagements.length > 0 && (
                             <AddLineDialog

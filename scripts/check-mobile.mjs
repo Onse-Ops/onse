@@ -151,27 +151,43 @@ async function openChrome() {
             resolve(message.result);
         }
     };
+    const fail = (why) => {
+        waiting.forEach(({ reject }) => reject(new Error(why)));
+        waiting.clear();
+    };
+    socket.onclose = () => fail('Chrome is gone');
     return {
         listeners,
         send: (method, params = {}, sessionId) =>
             new Promise((resolve, reject) => {
-                waiting.set(++last, { resolve, reject });
-                socket.send(
-                    JSON.stringify({ id: last, method, params, sessionId }),
-                );
+                const id = ++last;
+                const late = setTimeout(() => {
+                    waiting.delete(id);
+                    reject(new Error(`${method}: no answer in 30 seconds`));
+                }, 30_000);
+                const done = (then) => (value) => {
+                    clearTimeout(late);
+                    then(value);
+                };
+                waiting.set(id, {
+                    resolve: done(resolve),
+                    reject: done(reject),
+                });
+                socket.send(JSON.stringify({ id, method, params, sessionId }));
             }),
         close: async () => {
-            const gone = new Promise((resolve) => child.on('close', resolve));
-            child.kill();
-            await gone;
+            if (child.exitCode === null && child.signalCode === null) {
+                const gone = new Promise((r) => child.on('close', r));
+                child.kill('SIGKILL');
+                await gone;
+            }
             fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
         },
     };
 }
 
 /** Runs in the page. */
-function look() {
-    const width = window.innerWidth;
+function look(width) {
     const shown = (e) => {
         const r = e.getBoundingClientRect();
         const s = getComputedStyle(e);
@@ -180,9 +196,19 @@ function look() {
     const scrolls = (e) =>
         ['auto', 'scroll'].includes(getComputedStyle(e).overflowX);
     const reachable = (e) => {
-        for (let p = e.parentElement; p; p = p.parentElement) {
+        for (let p = e; p; p = p.parentElement) {
             if (scrolls(p) && p.scrollWidth > p.clientWidth) {
                 return true;
+            }
+        }
+        return false;
+    };
+    /** Shortened with an ellipsis on purpose, inside the screen. */
+    const truncated = (e) => {
+        for (let p = e; p; p = p.parentElement) {
+            if (getComputedStyle(p).textOverflow === 'ellipsis') {
+                const r = p.getBoundingClientRect();
+                return r.right <= width + 1 && r.left >= -1;
             }
         }
         return false;
@@ -193,10 +219,20 @@ function look() {
         if (!shown(e) || e.closest('.sr-only, [data-slot=sidebar]')) {
             continue;
         }
-        const r = e.getBoundingClientRect();
+        // Its own text too: a label may run out while the icon beside it fits.
+        const boxes = e.children.length ? [] : [e.getBoundingClientRect()];
+        for (const node of e.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE && node.data.trim()) {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                boxes.push(...range.getClientRects());
+            }
+        }
         if (
-            !e.children.length &&
-            (r.right > width + 1 || r.left < -1) &&
+            boxes.some(
+                (b) => b.width > 1 && (b.right > width + 1 || b.left < -1),
+            ) &&
+            !truncated(e) &&
             !reachable(e)
         ) {
             const named = e.closest('a, button, td, th') ?? e;
@@ -213,6 +249,7 @@ function look() {
     return {
         cut: [...cut],
         tables: [...tables],
+        page: document.documentElement.scrollWidth,
         height: document.documentElement.scrollHeight,
     };
 }
@@ -254,43 +291,49 @@ async function visit(chrome, base, names) {
         await send('Emulation.setTouchEmulationEnabled', { enabled: true });
         while (queue.length) {
             const [name, width] = queue.shift();
-            await send('Page.navigate', { url: 'about:blank' });
-            errors = [];
-            await send('Emulation.setDeviceMetricsOverride', {
-                width,
-                height: HEIGHT,
-                deviceScaleFactor: 1,
-                mobile: true,
-            });
-            await send('Page.navigate', { url: `${base}/page/${name}` });
-            let ready = false;
-            for (let i = 0; i < 150 && !ready; i++) {
-                await new Promise((r) => setTimeout(r, 100));
-                ready = await evaluate(
-                    "document.readyState === 'complete' && (document.querySelector('#app')?.innerText.length ?? 0) > 20",
-                );
-            }
-            await evaluate('document.fonts.ready.then(() => true)');
-            // Charts measure themselves after the first paint.
-            await new Promise((r) => setTimeout(r, 200));
-            const seen = await evaluate(`(${look.toString()})()`);
-            const shot = await send('Page.captureScreenshot', {
-                format: 'jpeg',
-                quality: 70,
-                captureBeyondViewport: true,
-                clip: {
-                    x: 0,
-                    y: 0,
+            try {
+                await send('Page.navigate', { url: 'about:blank' });
+                errors = [];
+                await send('Emulation.setDeviceMetricsOverride', {
                     width,
-                    height: Math.min(seen.height, 2000),
-                    scale: 1,
-                },
-            });
-            fs.writeFileSync(
-                path.join(OUT, 'shots', `${name}.${width}.jpg`),
-                Buffer.from(shot.data, 'base64'),
-            );
-            results.push({ name, width, ready, errors, ...seen });
+                    height: HEIGHT,
+                    deviceScaleFactor: 1,
+                    mobile: true,
+                });
+                await send('Page.navigate', { url: `${base}/page/${name}` });
+                let ready = false;
+                for (let i = 0; i < 150 && !ready; i++) {
+                    await new Promise((r) => setTimeout(r, 100));
+                    ready = await evaluate(
+                        "document.readyState === 'complete' && (document.querySelector('#app')?.innerText.length ?? 0) > 20",
+                    );
+                }
+                await evaluate('document.fonts.ready.then(() => true)');
+                // Charts measure themselves after the first paint.
+                await new Promise((r) => setTimeout(r, 200));
+                const seen = await evaluate(`(${look.toString()})(${width})`);
+                const shot = await send('Page.captureScreenshot', {
+                    format: 'jpeg',
+                    quality: 70,
+                    captureBeyondViewport: true,
+                    clip: {
+                        x: 0,
+                        y: 0,
+                        width,
+                        height: Math.min(seen.height, 2000),
+                        scale: 1,
+                    },
+                });
+                fs.writeFileSync(
+                    path.join(OUT, 'shots', `${name}.${width}.jpg`),
+                    Buffer.from(shot.data, 'base64'),
+                );
+                results.push({ name, width, ready, errors, ...seen });
+            } catch (e) {
+                throw new Error(`${name} at ${width} px: ${e.message}`, {
+                    cause: e,
+                });
+            }
         }
     };
     await Promise.all(Array.from({ length: 4 }, worker));
@@ -307,9 +350,14 @@ await run('npx', [
     path.join(OUT, 'build'),
     '--emptyOutDir',
 ]);
+const saved = () =>
+    fs
+        .readdirSync(OUT)
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => path.join(OUT, f));
+saved().forEach((f) => fs.rmSync(f));
 await Promise.all(
     EDITIONS.map((edition) => {
-        fs.rmSync(path.join(OUT, `${edition}.json`), { force: true });
         const test = edition[0].toUpperCase() + edition.slice(1);
         return run(
             'php',
@@ -323,9 +371,7 @@ await Promise.all(
 );
 const pages = Object.assign(
     {},
-    ...EDITIONS.map((e) =>
-        JSON.parse(fs.readFileSync(path.join(OUT, `${e}.json`), 'utf8')),
-    ),
+    ...saved().map((f) => JSON.parse(fs.readFileSync(f, 'utf8'))),
 );
 const names = Object.keys(pages).filter(
     (n) => words.length === 0 || words.some((w) => n.includes(w)),
@@ -357,6 +403,9 @@ for (const r of results) {
     r.errors.forEach((e) => problems.push(`${at}: ${e}`));
     if (r.cut.length) {
         problems.push(`${at}: cut off: ${r.cut.slice(0, 5).join(' | ')}`);
+    }
+    if (r.page > r.width) {
+        problems.push(`${at}: the whole page is ${r.page} px wide`);
     }
     if (r.tables.length && !WIDE.has(r.name)) {
         problems.push(`${at}: a table is ${Math.max(...r.tables)} px wide`);

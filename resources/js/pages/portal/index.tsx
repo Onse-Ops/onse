@@ -369,7 +369,7 @@ function ComingUpCard({ items }: { items: ComingUpItem[] }) {
 
     return (
         <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-4">
+            <CardHeader className="flex flex-row items-start justify-between gap-4 max-sm:flex-wrap">
                 <CardTitle>{t('Coming up')}</CardTitle>
                 <Link
                     href={calendar()}
