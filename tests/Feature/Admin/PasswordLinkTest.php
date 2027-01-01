@@ -75,4 +75,12 @@ class PasswordLinkTest extends TestCase
         Mail::extend('broken', fn () => throw new RuntimeException('no route to host'));
         $this->assertNotNull($this->link($this->owner(), User::factory()->create()));
     }
+
+    public function test_a_failover_never_ends_in_the_log(): void
+    {
+        $this->assertSame(['smtp'], config('mail.mailers.failover.mailers'));
+        Mail::extend('broken', fn () => throw new RuntimeException('no route to host'));
+        config(['mail.default' => 'failover', 'mail.mailers.smtp' => ['transport' => 'broken']]);
+        $this->assertNotNull($this->link($this->owner(), User::factory()->create()));
+    }
 }

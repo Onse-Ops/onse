@@ -3,10 +3,14 @@
 namespace App\Setup;
 
 use App\Enums\MoneyAccountType;
+use App\Ledger\Fx\EcbRates;
 use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\FetchExchangeRates;
+use App\Ledger\Fx\ManualRates;
 use App\Ledger\Fx\MissingRateException;
+use App\Ledger\Fx\NbuRates;
 use App\Ledger\LedgerException;
+use App\Ledger\Money;
 use App\Ledger\MoneyAccounts;
 use App\Models\Currency;
 use App\Models\Entity;
@@ -15,6 +19,8 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Modules\Edition;
 use App\Support\Settings;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -39,7 +45,7 @@ final class Setup
 
     public const PEOPLE = 'people';
 
-    public function __construct(private readonly MoneyAccounts $accounts, private readonly ExchangeRates $rates, private readonly FetchExchangeRates $feeds) {}
+    public function __construct(private readonly MoneyAccounts $accounts, private readonly ExchangeRates $rates, private readonly ManualRates $manual) {}
 
     /** Whether there is a setup this user should finish. */
     public static function waitsFor(?User $user): bool
@@ -92,7 +98,8 @@ final class Setup
      */
     public function openAccounts(Entity $books, array $rows, User $user): void
     {
-        $this->fetchMissingRates($books, array_column($rows, 'currency_code'));
+        // Only for amounts that need one: an empty balance or a typed rate doesn't.
+        $this->fetchMissingRates($books, array_column(array_filter($rows, fn (array $r) => filled($r['balance'] ?? null) && blank($r['rate'] ?? null)), 'currency_code'));
 
         DB::transaction(function () use ($books, $rows, $user) {
             Entity::query()->whereKey($books->id)->lockForUpdate()->firstOrFail();
@@ -115,6 +122,9 @@ final class Setup
                 } catch (LedgerException $e) {
                     $field = $e->field === 'opening_rate' ? 'rate' : 'balance';
                     throw ValidationException::withMessages(["accounts.{$i}.{$field}" => $e->getMessage()]);
+                }
+                if (filled($row['rate'] ?? null)) {
+                    $this->rememberRate($row['currency_code'], $books->functional_currency, (string) $row['rate'], $user);
                 }
             }
         });
@@ -142,6 +152,26 @@ final class Setup
             return;
         }
         Currency::query()->whereIn('code', $missing)->update(['is_active' => true]);
-        $this->feeds->handle($today);
+        // Someone is waiting: the two feeds of ordinary currencies, one short try.
+        (new FetchExchangeRates([new EcbRates(5, 1), new NbuRates(5, 1)]))->handle($today);
+    }
+
+    /** What the owner said one unit is worth, kept for today so that totals can use it too. */
+    private function rememberRate(string $currency, string $main, string $rate, User $user): void
+    {
+        $value = Money::of(str_replace([',', ' ', "\u{00A0}"], ['.', '', ''], $rate));
+        if ($currency === $main || ! $value->isPositive()) {
+            return;
+        }
+        // ManualRates takes how many units one `base` buys.
+        $item = $currency === 'EUR'
+            ? ['currency' => $main, 'base' => 'EUR', 'per_eur' => Money::str($value)]
+            : ['currency' => $currency, 'base' => $main, 'per_eur' => Money::str(BigDecimal::one()->dividedBy($value, Money::SCALE, RoundingMode::HalfUp))];
+        try {
+            $this->manual->save([...$item, 'date' => CarbonImmutable::today()->toDateString()], $user);
+        } catch (ValidationException) {
+            // The main currency has no rate to the euro either: the books are
+            // right, and totals say that a rate is missing.
+        }
     }
 }

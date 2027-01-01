@@ -14,6 +14,8 @@ use App\Modules\Module;
 use App\Modules\Modules;
 use App\Setup\Setup;
 use App\Support\Settings;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\Hash;
@@ -140,6 +142,10 @@ class SetupTest extends HouseholdTestCase
         $this->post(route('setup.accounts'), ['accounts' => [$this->row(), [...$usd, 'rate' => '0.9']]])->assertSessionHasNoErrors();
         $entry = JournalEntry::query()->with('lines')->latest('id')->firstOrFail();
         $this->assertEquals(90, (float) $entry->lines->sum(fn ($l) => (float) $l->debit));
+
+        // Kept, so the home screen counts the dollars too.
+        $have = $this->get(route('dashboard'))->inertiaProps('widgets')['have'];
+        $this->assertSame([false, '1590.5'], [$have['incomplete'], (string) BigDecimal::of($have['total'])->toScale(2, RoundingMode::HalfUp)->strippedOfTrailingZeros()]);
     }
 
     public function test_a_person_invited_by_email_gets_their_role_in_these_books_only(): void
@@ -192,5 +198,18 @@ class SetupTest extends HouseholdTestCase
             $this->get(route('dashboard'))->assertOk()->assertInertia(fn ($p) => $p->where('setup', false));
         }
         $this->assertSame(0, MoneyAccount::query()->count());
+    }
+
+    public function test_the_feeds_are_asked_only_when_a_rate_is_needed_and_never_for_long(): void
+    {
+        $this->start();
+        $usd = $this->row(['name' => 'Dollars', 'currency_code' => 'USD']);
+        $this->post(route('setup.accounts'), ['accounts' => [[...$usd, 'balance' => '']]])->assertSessionHasNoErrors();
+        $this->post(route('setup.accounts'), ['accounts' => [[...$usd, 'name' => 'More', 'rate' => '0.9']]])->assertSessionHasNoErrors();
+        Http::assertNothingSent();
+
+        $this->post(route('setup.accounts'), ['accounts' => [$this->row(['name' => 'Pounds', 'currency_code' => 'GBP'])]])->assertSessionHasErrors('accounts.0.rate');
+        Http::assertSentCount(2); // the euro and the hryvnia feed, one try each
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'coingecko'));
     }
 }

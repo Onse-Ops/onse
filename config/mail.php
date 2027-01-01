@@ -81,9 +81,9 @@ return [
 
         'failover' => [
             'transport' => 'failover',
+            // No 'log' here: a failed email must fail, not count as sent.
             'mailers' => [
                 'smtp',
-                'log',
             ],
             'retry_after' => 60,
         ],

@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Http;
  */
 final class EcbRates implements RateProvider
 {
+    /** Shorter where a person waits for the answer. */
+    public function __construct(private readonly int $timeout = 15, private readonly int $tries = 2) {}
+
     public function source(): string
     {
         return 'ecb';
@@ -23,7 +26,7 @@ final class EcbRates implements RateProvider
         $base = rtrim((string) config('services.fx.frankfurter_url', 'https://api.frankfurter.dev/v1'), '/');
         $path = $date->isToday() ? 'latest' : $date->toDateString();
 
-        $json = Http::timeout(15)->retry(2, 500)->acceptJson()
+        $json = Http::timeout($this->timeout)->retry($this->tries, 500)->acceptJson()
             ->get("$base/$path", ['base' => 'EUR'])
             ->throw()
             ->json();

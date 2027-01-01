@@ -20,7 +20,9 @@ final class PasswordLinks
     /** Without a mail server emails only end up in the log. */
     public static function mailWorks(): bool
     {
-        return ! in_array(config('mail.default'), [null, '', 'log'], true);
+        $mailer = config('mail.default');
+
+        return is_string($mailer) && $mailer !== '' && config("mail.mailers.{$mailer}.transport") !== 'log';
     }
 
     /** @return array{sent: bool, link: array{email: string, url: string, minutes: int}|null, error: string|null} */

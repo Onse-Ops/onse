@@ -295,6 +295,7 @@ function AccountsStep({ books, currencies, types, accounts, next }: Props) {
                                 </Label>
                                 <AmountInput
                                     id={`balance-${i}`}
+                                    negative
                                     currency={row.currency_code}
                                     value={row.balance}
                                     onChange={(v) => change(i, { balance: v })}

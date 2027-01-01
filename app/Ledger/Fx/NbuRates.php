@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Http;
  */
 final class NbuRates implements RateProvider
 {
+    /** Shorter where a person waits for the answer. */
+    public function __construct(private readonly int $timeout = 15, private readonly int $tries = 2) {}
+
     public function source(): string
     {
         return 'nbu';
@@ -26,7 +29,7 @@ final class NbuRates implements RateProvider
 
         $url = (string) config('services.fx.nbu_url', 'https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange');
 
-        $rows = Http::timeout(15)->retry(2, 500)->acceptJson()
+        $rows = Http::timeout($this->timeout)->retry($this->tries, 500)->acceptJson()
             ->get($url, ['valcode' => 'EUR', 'date' => $date->format('Ymd'), 'json' => ''])
             ->throw()
             ->json();

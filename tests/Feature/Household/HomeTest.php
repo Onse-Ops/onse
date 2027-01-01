@@ -7,10 +7,14 @@ use App\Enums\MoneyAccountType;
 use App\Enums\SystemRole;
 use App\Ledger\MoneyAccounts;
 use App\Models\BudgetVersion;
+use App\Models\Counterparty;
 use App\Models\Entity;
+use App\Models\ExchangeRate;
 use App\Models\GlAccount;
+use App\Models\Invoice;
 use App\Models\MoneyAccount;
 use App\Models\PnlLine;
+use App\Models\Role;
 use App\Models\User;
 use App\Modules\Module;
 use App\Modules\Modules;
@@ -80,7 +84,7 @@ class HomeTest extends HouseholdTestCase
     {
         $this->assertNull($this->widgets()['month']['usual']);
 
-        $this->record('income', '4010', '3000', '2026-04-25');
+        $this->record('income', '4010', '3000', '2026-04-05');
         $this->record('expense', '5110', '1000', '2026-04-26');
         $this->record('expense', '5110', '500', '2026-05-26');
         $this->record('expense', '5110', '80', '2026-06-05');
@@ -151,5 +155,106 @@ class HomeTest extends HouseholdTestCase
         $this->assertNull($widgets['budget']);
         $this->assertNull($widgets['due']);
         $this->assertNotNull($widgets['have']);
+    }
+
+    private function move(MoneyAccount $from, MoneyAccount $to, string $amount, string $date): void
+    {
+        $this->post(route('finance.transactions.store', 'transfer'), ['entity_id' => $this->ours->id, 'date' => $date, 'from_account_id' => $from->id, 'to_account_id' => $to->id,
+            'amount_from' => $amount, 'amount_to' => $amount, 'description' => 'x', 'post' => true])->assertSessionHasNoErrors();
+    }
+
+    public function test_moving_money_to_an_account_opened_this_month_is_no_gain(): void
+    {
+        $cash = $this->account($this->ours, '', '2026-06-10', 'Cash');
+        $savings = $this->account($this->ours, '5000', '2026-06-10', 'Savings');
+        $this->move($this->bank, $cash, '300', '2026-06-11');
+        $this->move($savings, $this->bank, '100', '2026-06-12');
+        $this->record('expense', '5110', '40', '2026-06-12');
+
+        $have = $this->widgets()['have'];
+        $this->assertSame(['5960', '-40'], [$have['total'], $have['change']]);
+    }
+
+    public function test_closing_an_account_is_no_gain(): void
+    {
+        $old = $this->account($this->ours, '5000', '2026-04-01', 'Old');
+        $this->move($old, $this->bank, '5000', '2026-06-11');
+        $old->forceFill(['archived_at' => now()])->save();
+
+        $have = $this->widgets()['have'];
+        $this->assertSame(['6000', '0', ['Bank']], [$have['total'], $have['change'], array_column($have['accounts'], 'name')]);
+    }
+
+    public function test_the_change_is_not_told_without_a_rate_at_the_end_of_last_month(): void
+    {
+        $usd = app(MoneyAccounts::class)->open($this->ours, MoneyAccountType::Bank, ['name' => 'Dollars', 'currency_code' => 'USD', 'opening_balance' => '100', 'opening_date' => '2026-05-01', 'opening_rate' => '0.9'], $this->theOwner())['account'];
+        $this->assertNotNull($usd->id);
+        ExchangeRate::query()->create(['currency_code' => 'USD', 'date' => '2026-06-15', 'eur_value' => '0.9', 'source' => 'manual']);
+
+        $have = $this->widgets()['have'];
+        $this->assertSame(['1090', null, false], [$have['total'], $have['change'], $have['incomplete']]);
+    }
+
+    public function test_a_value_update_or_a_few_last_days_are_no_usual_month(): void
+    {
+        $flat = GlAccount::query()->where('entity_id', $this->ours->id)->where('code', '1800')->value('id');
+        $this->post(route('finance.reports.net-worth.store'), ['entity_id' => $this->ours->id, 'kind_id' => $flat, 'name' => 'Flat', 'amount' => '100', 'date' => '2026-03-02'])->assertSessionHasNoErrors();
+        $this->post(route('finance.reports.net-worth.store'), ['entity_id' => $this->ours->id, 'account_id' => GlAccount::query()->where('name', 'Flat')->value('id'), 'amount' => '200', 'date' => '2026-04-02'])->assertSessionHasNoErrors();
+        $this->assertNull($this->widgets()['month']['usual'], 'only a value update');
+
+        $this->record('expense', '5110', '120', '2026-04-28');
+        $this->record('expense', '5110', '600', '2026-05-20');
+        $this->assertSame(['in' => '0', 'out' => '600', 'left' => '-600', 'months' => 1], $this->widgets()['month']['usual']);
+    }
+
+    private function commit(MoneyAccount $account, string $amount): void
+    {
+        $this->post(route('finance.commitments.store'), ['entity_id' => $this->ours->id, 'type' => 'expense', 'description' => 'Music', 'money_account_id' => $account->id,
+            'category_id' => $this->category('5010'), 'amount' => $amount, 'every_months' => 1, 'next_date' => '2026-06-20', 'payment_method' => 'direct_debit', 'responsible_ids' => [$this->theOwner()->id]])->assertSessionHasNoErrors();
+    }
+
+    public function test_a_card_that_runs_on_credit_is_never_short(): void
+    {
+        $card = app(MoneyAccounts::class)->open($this->ours, MoneyAccountType::Card, ['name' => 'Visa', 'currency_code' => 'EUR', 'opening_balance' => '-200', 'opening_date' => '2026-06-01'], $this->theOwner())['account'];
+        $this->commit($card, '10');
+        $due = $this->widgets()['due'];
+        // Not short, but nothing says it is covered either.
+        $this->assertSame([[], false], [$due['short'], $due['checked']]);
+
+        // A prepaid card with too little on it still is.
+        $prepaid = app(MoneyAccounts::class)->open($this->ours, MoneyAccountType::Card, ['name' => 'Prepaid', 'currency_code' => 'EUR', 'opening_balance' => '5', 'opening_date' => '2026-06-01'], $this->theOwner())['account'];
+        $this->commit($prepaid, '10');
+        $this->assertSame(['5'], array_column($this->widgets()['due']['short'], 'short'));
+    }
+
+    public function test_covered_is_said_only_when_every_payment_was_checked(): void
+    {
+        $this->commit($this->bank, '50');
+        $this->assertTrue($this->widgets()['due']['checked']);
+
+        Settings::set(Modules::KEY, [Module::Invoicing->value => true]);
+        $this->app->forgetScopedInstances();
+        $vendor = Counterparty::query()->create(['name' => 'Builder', 'type' => 'vendor']);
+        Invoice::query()->forceCreate(['entity_id' => $this->ours->id, 'kind' => 'purchase', 'status' => 'issued', 'number' => 'B-1', 'counterparty_id' => $vendor->id, 'currency_code' => 'EUR',
+            'issue_date' => '2026-06-10', 'due_date' => '2026-06-22', 'subtotal' => '3000', 'tax_total' => '0', 'total' => '3000', 'created_by' => $this->theOwner()->id]);
+        $due = $this->widgets()['due'];
+        $this->assertCount(2, $due['coming']);
+        $this->assertFalse($due['checked']);
+    }
+
+    public function test_books_whose_money_one_cannot_see_do_not_filter_what_is_due(): void
+    {
+        $mine = $this->books('MINE');
+        $this->commit($this->bank, '50');
+        $adult = $this->family(SystemRole::Adult, $this->ours);
+        $role = Role::query()->create(['name' => 'name-only', 'label' => 'Name only']);
+        $role->syncPermissions(['entities.view']);
+        $adult->assignRole('name-only', $mine);
+        $adult->flushAccess();
+        $this->actingAs($adult)->put(route('current-entity.update'), ['entity_id' => $mine->id])->assertSessionHasNoErrors();
+
+        $widgets = $this->widgets($adult);
+        $this->assertSame('1000', $widgets['have']['total']);
+        $this->assertSame(['Music'], array_column($widgets['due']['coming'], 'name'));
     }
 }

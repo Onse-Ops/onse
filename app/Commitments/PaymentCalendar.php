@@ -5,6 +5,7 @@ namespace App\Commitments;
 use App\Enums\InvoiceKind;
 use App\Enums\InvoiceStatus;
 use App\Enums\JournalStatus;
+use App\Enums\MoneyAccountType;
 use App\Enums\Permission;
 use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\MissingRateException;
@@ -97,6 +98,7 @@ final class PaymentCalendar
                 'method' => $c->payment_method?->label(),
                 'methodKey' => $c->payment_method?->value,
                 'entityId' => $c->entity_id,
+                'accountId' => $c->money_account_id,
                 'accountName' => $c->moneyAccount->name,
                 'mine' => $c->responsibles->contains('id', $user->id),
                 // Nobody active looks after it: finance has to.
@@ -242,6 +244,7 @@ final class PaymentCalendar
             'varies' => false,
             'methodKey' => null,
             'entityId' => $i->entity_id,
+            'accountId' => null,
             'accountName' => null,
             'mine' => false,
             'unattended' => false,
@@ -326,6 +329,10 @@ final class PaymentCalendar
                 $needed = $needed->plus($value ?? BigDecimal::zero());
             }
             $balance = BigDecimal::of($balances[$m->id]['native']);
+            // A card at or below zero runs on credit: what is left of it isn't known.
+            if ($m->type === MoneyAccountType::Card && ! $balance->isPositive()) {
+                continue;
+            }
             $out[] = [
                 'id' => $m->id,
                 'entityId' => $m->entity_id,
