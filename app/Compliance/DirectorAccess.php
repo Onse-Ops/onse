@@ -13,7 +13,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Active directors handle their company's compliance files (UserAccess),
  * so a director record with a login is a grant: only someone who already
- * holds compliance.manage in that company may create or widen one. Without
+ * holds compliance.manage in that company may create or widen one, or link
+ * a login to a director. Without
  * this, entities.manage could appoint themselves (or a colleague) and read
  * owners' source-of-funds papers.
  */
@@ -43,6 +44,28 @@ final class DirectorAccess
         // nothing yet, but it would once the module is turned on.
         if (! $actor->access()->granted(Permission::ComplianceManage, $entity)) {
             throw ValidationException::withMessages(['person_id' => __('This person has a login: as a director they would handle the company\'s compliance files. Only someone who handles them may appoint a director with a login.')]);
+        }
+    }
+
+    /**
+     * The same grant from the other side: linking a login to someone who is
+     * a director, now or from a later date. Unlinking takes access away and
+     * is always fine.
+     *
+     * @throws ValidationException
+     */
+    public static function checkLink(User $actor, Person $person, ?int $userId): void
+    {
+        if ($userId === null || $userId === $person->user_id || ! $person->exists || ! ComplianceSettings::directorsManage()) {
+            return;
+        }
+        $entities = EntityOfficer::query()->where('person_id', $person->id)->where('role', OfficerRole::Director)
+            ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', now()->toDateString()))
+            ->distinct()->pluck('entity_id');
+        foreach ($entities as $entityId) {
+            if (! $actor->access()->granted(Permission::ComplianceManage, (int) $entityId)) {
+                throw ValidationException::withMessages(['user_id' => __('This person is a director: with a login they would handle their company\'s compliance files. Only someone who handles them may link one.')]);
+            }
         }
     }
 

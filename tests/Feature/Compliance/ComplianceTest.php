@@ -505,6 +505,47 @@ class ComplianceTest extends TestCase
         $this->assertTrue($manager->fresh()->access()->can(Permission::ComplianceView, $this->opco));
     }
 
+    public function test_linking_a_login_to_a_director_is_the_same_grant(): void
+    {
+        $login = User::factory()->create();
+        $admin = $this->userWith(['users.manage', 'people.view', 'people.manage']);
+        $link = fn (User $by, Person $p, ?int $userId) => $this->actingAs($by->fresh())->put(route('persons.update', $p), ['legal_name' => $p->legal_name, 'user_id' => $userId]);
+        $record = EntityOfficer::query()->where('person_id', $this->carol->id)->sole();
+
+        $link($admin, $this->carol, $login->id)->assertSessionHasErrors('user_id');
+        // Also before they take office; not once they left it.
+        $record->forceFill(['effective_from' => now()->addMonth()->toDateString()])->save();
+        $link($admin, $this->carol, $login->id)->assertSessionHasErrors('user_id');
+        $this->assertNull($this->carol->refresh()->user_id);
+        $record->forceFill(['effective_from' => '2020-01-01', 'effective_to' => now()->subDay()->toDateString()])->save();
+        $link($admin, $this->carol, $login->id)->assertSessionHasNoErrors();
+        $this->assertSame($login->id, $this->carol->refresh()->user_id);
+
+        // Saving someone already linked, and unlinking, stay possible.
+        $record->forceFill(['effective_to' => null])->save();
+        $link($admin, $this->carol, $login->id)->assertSessionHasNoErrors();
+        $link($admin, $this->carol, null)->assertSessionHasNoErrors();
+        // People who are no directors are not concerned.
+        $link($admin, $this->bob, $login->id)->assertSessionHasNoErrors();
+        $link($admin, $this->bob, null)->assertSessionHasNoErrors();
+
+        // It takes compliance in every company they direct.
+        $this->officer($this->other, $this->carol);
+        $partly = $this->userWith(['users.manage', 'people.view', 'people.manage']);
+        $role = Role::create(['name' => 'kyc', 'label' => 'KYC']);
+        $role->syncPermissions(['compliance.manage']);
+        $partly->assignRole($role, $this->opco);
+        $link($partly, $this->carol, $login->id)->assertSessionHasErrors('user_id');
+        $partly->assignRole($role, $this->other);
+        $link($partly, $this->carol, $login->id)->assertSessionHasNoErrors();
+        $this->assertTrue($login->fresh()->access()->can(Permission::ComplianceView, $this->opco));
+
+        // Nothing is granted while directors get no access by being one.
+        $link($admin, $this->carol, null);
+        ComplianceSettings::save([...ComplianceSettings::all(), 'directors_manage' => false]);
+        $link($admin, $this->carol, $login->id)->assertSessionHasNoErrors();
+    }
+
     public function test_director_access_can_be_turned_off_and_needs_an_active_login(): void
     {
         $carol = $this->loginFor($this->carol);

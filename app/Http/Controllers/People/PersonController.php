@@ -4,6 +4,7 @@ namespace App\Http\Controllers\People;
 
 use App\Actions\SetArchived;
 use App\Compliance\ComplianceAccess;
+use App\Compliance\DirectorAccess;
 use App\Enums\EngagementType;
 use App\Enums\Permission;
 use App\Http\Controllers\ActivityController;
@@ -350,7 +351,9 @@ class PersonController extends Controller
             'user_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('kind', 'person'), Rule::unique('persons', 'user_id')->ignore($person->id)],
         ]);
 
-        $person->user_id = $data['user_id'] ?? null;
+        $userId = isset($data['user_id']) ? (int) $data['user_id'] : null;
+        DirectorAccess::checkLink($request->user(), $person, $userId);
+        $person->user_id = $userId;
     }
 
     /** @return array<string, mixed> */
