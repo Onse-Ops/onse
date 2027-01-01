@@ -4,6 +4,7 @@ namespace App\Ledger;
 
 use App\Models\Entity;
 use App\Models\GlAccount;
+use App\Modules\Edition;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -21,13 +22,16 @@ final class ChartOfAccounts
      */
     public static function ensureFor(Entity $entity, ?array $only = null): void
     {
+        $edition = Edition::current();
+        $accounts = $edition->pnlTemplate()['accounts'];
+
         // One audit entry for the installation, not one per account.
-        $created = activity()->withoutLogging(fn () => DB::transaction(function () use ($entity, $only) {
+        $created = activity()->withoutLogging(fn () => DB::transaction(function () use ($entity, $only, $edition, $accounts) {
             $count = 0;
             $existing = GlAccount::query()->where('entity_id', $entity->id)->pluck('id', 'code');
             $pnl = Schema::hasTable('pnl_lines') ? DB::table('pnl_lines')->pluck('id', 'code') : collect();
 
-            foreach (config('chart_of_accounts') as $row) {
+            foreach ($edition->chartTemplate() as $row) {
                 if ($existing->has($row['code']) || ($only !== null && ! in_array($row['code'], $only, true))) {
                     continue;
                 }
@@ -41,7 +45,7 @@ final class ChartOfAccounts
                     'system_key' => $row['key'] ?? null,
                     'is_intercompany' => $row['ic'] ?? false,
                     'is_postable' => $row['postable'] ?? true,
-                    'pnl_line_id' => $pnl[config('pnl.accounts')[$row['code']] ?? ''] ?? null,
+                    'pnl_line_id' => $pnl[$accounts[$row['code']] ?? ''] ?? null,
                 ]);
 
                 $existing[$row['code']] = $account->id;

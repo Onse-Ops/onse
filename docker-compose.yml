@@ -30,6 +30,8 @@ x-app: &app
         SESSION_DRIVER: redis
         MAIL_MAILER: log
         SEED_DEMO_DATA: 'true'
+        # What the instance is installed as; can't be changed afterwards.
+        ONSE_EDITION: '${ONSE_EDITION:-business}'
         ADMIN_EMAIL: '${ADMIN_EMAIL:-admin@example.com}'
         ADMIN_NAME: '${ADMIN_NAME:-Admin}'
         ADMIN_PASSWORD: '${ADMIN_PASSWORD:-password}'

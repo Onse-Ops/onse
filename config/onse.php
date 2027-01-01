@@ -21,6 +21,10 @@ return [
     // built from a checkout.
     'version' => env('APP_VERSION', 'dev'),
 
+    // What this instance is installed as (App\Modules\Edition): default modules,
+    // chart of accounts, P&L lines and roles. Can't be changed afterwards.
+    'edition' => env('ONSE_EDITION') ?: 'business',
+
     // qpdf stamps signatures into uploaded PDFs (signature boxes); without
     // it, uploads are signed on a certificate page only.
     'qpdf' => env('QPDF_BINARY', 'qpdf'),

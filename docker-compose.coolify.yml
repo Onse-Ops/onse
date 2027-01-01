@@ -68,6 +68,8 @@ x-app: &app
         ADMIN_NAME: '${ADMIN_NAME:-Admin}'
         ADMIN_PASSWORD: '${ADMIN_PASSWORD:-}'
         SEED_DEMO_DATA: 'false'
+        # What the instance is installed as; can't be changed afterwards.
+        ONSE_EDITION: '${ONSE_EDITION:-business}'
         # Payroll: an owner may approve their own payout details (audited). Without it
         # they can only when nobody else could. PAYOUT_SEAL_KEY defaults to one from APP_KEY.
         PAYOUT_SELF_APPROVAL: '${PAYOUT_SELF_APPROVAL:-false}'
