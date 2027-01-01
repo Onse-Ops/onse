@@ -97,7 +97,9 @@ The inbox today books one line at a time, suggests nothing, can't split a line, 
 
 Net worth needs the flat, the car and the mortgage, and those can't be entered without a manual journal. A simple form, **"Update value"**: choose the thing, type what it is worth or what is owed on a date. It books the difference against a "Change in value" category, or against the opening balance the first time. Mortgage payments already work: the principal part goes to the loan, interest to a category (with the split from §4.2).
 
-The **Net worth** report: owned, owed and the difference, by month, in one currency.
+The **Net worth** report: owned, owed and the difference, by month, in one currency. Money in other currencies counts at the rate of the day, as on the accounts page; the rest as it is in the books. The difference between the two is shown, so the total always ties to the trial balance.
+
+As built: a value is refused before a later one of the same thing (it would change that one too), a loss above the approval limit waits for a second person, and value updates are left out of Funding, because no money moved.
 
 ## 5. The edition
 
@@ -179,7 +181,7 @@ Each is a widget that checks permissions and modules itself. Today's dashboard b
 - The full suite runs for business, as now. CI also installs a household database from scratch and runs the household group: every page for every role, setup, wording, templates.
 - Rights: for each role, before and after the §4.1 migration, the same answers to every permission question.
 - Bank inbox: suggestions, rules, bulk, splits that don't add up, refunds, duplicates, closed months, and two people booking the same line at once.
-- Net worth equals assets minus liabilities of the trial balance, in every month and currency.
+- Net worth equals assets minus liabilities of the trial balance, in every month and currency, plus the exchange differences it names.
 - All of it on SQLite and Postgres.
 
 ## 8. Delivery

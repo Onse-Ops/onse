@@ -3,6 +3,7 @@
 namespace App\Ledger\Reports;
 
 use App\Enums\JournalStatus;
+use App\Enums\JournalType;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -63,12 +64,13 @@ final class LedgerTotals
 
     /**
      * Posted sums per entity, account and month within [from, to] (from null
-     * = since the beginning).
+     * = since the beginning). $moneyOnly leaves out value updates and their
+     * reversals: entries that say what something is worth, not what moved.
      *
      * @param  list<int>  $entityIds
      * @return Collection<int, MonthlySum>
      */
-    public function monthly(array $entityIds, ?CarbonImmutable $from, CarbonImmutable $to): Collection
+    public function monthly(array $entityIds, ?CarbonImmutable $from, CarbonImmutable $to, bool $moneyOnly = false): Collection
     {
         $month = ReportScope::monthSql();
 
@@ -76,6 +78,9 @@ final class LedgerTotals
             ->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')
             ->where('e.status', JournalStatus::Posted->value)
             ->whereIn('e.entity_id', $entityIds)
+            ->when($moneyOnly, fn ($q) => $q->leftJoin('journal_entries as o', 'o.id', '=', 'e.reversal_of_id')
+                ->where('e.type', '!=', JournalType::Value->value)
+                ->where(fn ($w) => $w->whereNull('o.id')->orWhere('o.type', '!=', JournalType::Value->value)))
             ->when($from, fn ($q) => $q->whereDate('e.date', '>=', $from->toDateString()))
             ->whereDate('e.date', '<=', $to->toDateString())
             ->groupBy('e.entity_id', 'l.gl_account_id', DB::raw($month))

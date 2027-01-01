@@ -202,7 +202,7 @@ class TransactionController extends Controller
             ],
             'can' => [
                 'makeRule' => $user->can(Permission::FinanceJournalManual->value, $entry->entity_id) && RuleStarters::canStartFrom($entry),
-                'edit' => ! $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! in_array($entry->meta['source'] ?? null, ['wallet', 'bank_import', 'invoice'], true),
+                'edit' => ! $entry->isPosted() && $canPost && ! in_array($entry->type, [JournalType::Reversal, JournalType::Value], true) && ! in_array($entry->meta['source'] ?? null, ['wallet', 'bank_import', 'invoice'], true),
                 'post' => ! $entry->isPosted() && $canPost && (! $needsApproval || $approvals->canApprove($held, $user)),
                 'delete' => ! $entry->isPosted() && $canPost && ! in_array($entry->meta['source'] ?? null, ['bank_import', 'invoice'], true),
                 'reverse' => $entry->isPosted() && $canPost && $entry->type !== JournalType::Reversal && ! $entry->reversedBy && ! in_array($entry->meta['source'] ?? null, ['payroll', 'invoice'], true),

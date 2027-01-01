@@ -109,7 +109,7 @@ class DraftController extends Controller
                 ] : null,
                 'can' => [
                     'post' => $canPost && (! $needsApproval || $approvals->canApprove($e, $user)),
-                    'edit' => $canPost && $e->type !== JournalType::Reversal && ! in_array($source, ['wallet', 'bank_import'], true),
+                    'edit' => $canPost && ! in_array($e->type, [JournalType::Reversal, JournalType::Value], true) && ! in_array($source, ['wallet', 'bank_import'], true),
                     'delete' => $canPost && ! in_array($source, ['wallet', 'bank_import'], true),
                 ],
             ];

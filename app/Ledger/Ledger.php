@@ -152,6 +152,9 @@ final class Ledger
 
             $this->assertPeriodOpen($entity, $entry->date);
             $this->assertBalanced($entry);
+            if ($entry->type === JournalType::Value) {
+                Things::assertStillTrue($entry);
+            }
             app(Approvals::class)->assertCanPost($entry, $user);
             // Accounts may have been deactivated or archived since the draft.
             foreach ($entry->lines()->with('account.moneyAccount')->get() as $line) {
@@ -197,7 +200,8 @@ final class Ledger
 
     /**
      * Post an exact mirror image of a posted entry, dated $date (default
-     * today). The original stays untouched; the pair nets to zero.
+     * today; a value update always on its own day). The original stays
+     * untouched; the pair nets to zero.
      */
     public function reverse(JournalEntry $entry, ?CarbonImmutable $date, ?User $user, ?string $reason = null, ?string $groupUuid = null): JournalEntry
     {
@@ -215,6 +219,12 @@ final class Ledger
                 throw new LedgerException(__('This entry has already been reversed.'));
             }
 
+            if ($entry->type === JournalType::Value) {
+                $date = Things::reversalDate($entry, $date);
+                if ($this->isPeriodLocked($entry->entity, $date)) {
+                    throw new LedgerException(__('The month of this update is closed, so it stays. Enter the right value on a later day instead.'), 'date');
+                }
+            }
             $date ??= CarbonImmutable::today();
             if ($date->lt($entry->date)) {
                 throw new LedgerException(__('A reversal cannot be dated before the entry it reverses.'), 'date');

@@ -277,6 +277,10 @@ export function buildNavigation(
                     title: t('Debts'),
                     href: reports.debts(),
                 },
+                !!can['finance.view'] && {
+                    title: t('Net worth'),
+                    href: reports.netWorth(),
+                },
                 !!can['finance.view'] &&
                     on('accounting') && {
                         title: t('Trial balance'),

@@ -73,7 +73,7 @@ final class RuleStarters
     {
         return $entry->group_uuid === null
             && ! in_array($entry->meta['source'] ?? null, ['payroll', 'invoice', 'rule'], true)
-            && ! in_array($entry->type, [JournalType::Reversal, JournalType::OpeningBalance], true)
+            && ! in_array($entry->type, [JournalType::Reversal, JournalType::OpeningBalance, JournalType::Value], true)
             && $entry->lines->every(fn (JournalLine $l) => $l->account->counterpart_entity_id === null && $l->person_id === null);
     }
 

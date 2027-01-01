@@ -74,6 +74,8 @@ return [
     ['code' => '7300', 'name' => 'Interest expense', 'type' => 'expense', 'parent' => '7000'],
     ['code' => '7400', 'name' => 'Crypto revaluation', 'type' => 'expense', 'parent' => '7000', 'key' => 'crypto_revaluation'],
     ['code' => '7500', 'name' => 'Depreciation and amortisation', 'type' => 'expense', 'parent' => '7000'],
+    // A gain is a credit, so it lowers this line.
+    ['code' => '7600', 'name' => 'Change in value', 'type' => 'expense', 'parent' => '7000', 'key' => 'value_change'],
 
     ['code' => '8000', 'name' => 'Income tax', 'type' => 'expense', 'postable' => false],
     ['code' => '8100', 'name' => 'Income tax expense', 'type' => 'expense', 'parent' => '8000'],

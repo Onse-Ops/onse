@@ -31,7 +31,7 @@ class ModuleRoutesTest extends TestCase
         // Books.
         'finance/transactions', 'finance/transactions/new/{type}', 'finance/transactions/{entry}', 'finance/transactions/{entry}/edit', 'finance/transactions/{entry}/post',
         'finance/transactions/{entry}/reverse', 'finance/transactions/{entry}/description', 'finance/transactions/{entry}/attachments*', 'finance/drafts*', 'finance/reversals', 'finance/bank-inbox*', 'finance/money-accounts*', 'finance/categories*',
-        'finance/counterparties*', 'finance/counterparty-documents*', 'finance/reports/statement', 'finance/reports/categories', 'finance/reports/funding', 'finance/reports/debts', 'finance/forecast', 'finance/exchange-rates*', 'finance/fx-rate', 'finance/settings',
+        'finance/counterparties*', 'finance/counterparty-documents*', 'finance/reports/statement', 'finance/reports/categories', 'finance/reports/funding', 'finance/reports/debts', 'finance/reports/net-worth', 'finance/forecast', 'finance/exchange-rates*', 'finance/fx-rate', 'finance/settings',
         'pnl', 'pnl/matrix', 'pnl/drill', 'pnl/export',
         // People directory and the portal.
         'persons', 'persons/create', 'persons/lookup', 'persons/{person}', 'persons/{person}/edit', 'persons/{person}/archive', 'persons/{person}/documents', 'person-documents/*',
