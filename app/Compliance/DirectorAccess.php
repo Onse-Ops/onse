@@ -39,7 +39,9 @@ final class DirectorAccess
         if ($old !== null && ! self::widens($old, $new)) {
             return;
         }
-        if (! $actor->access()->can(Permission::ComplianceManage, $entity)) {
+        // `granted`, not `can`: with the compliance module off the record gives
+        // nothing yet, but it would once the module is turned on.
+        if (! $actor->access()->granted(Permission::ComplianceManage, $entity)) {
             throw ValidationException::withMessages(['person_id' => __('This person has a login: as a director they would handle the company\'s compliance files. Only someone who handles them may appoint a director with a login.')]);
         }
     }

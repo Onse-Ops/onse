@@ -73,6 +73,8 @@ export function useActivityLabels() {
         payment_reopened: t('Payment reopened'),
         permissions_changed: t('Permissions changed'),
         owner_retained: t('Owner kept'),
+        module_turned_on: t('Module turned on'),
+        module_turned_off: t('Module turned off'),
         integration_created: t('Integration created'),
         integration_updated: t('Integration updated'),
         integration_token_rotated: t('Integration token renewed'),

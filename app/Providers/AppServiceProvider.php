@@ -12,6 +12,7 @@ use App\Ledger\Fx\ExchangeRates;
 use App\Ledger\Fx\FetchExchangeRates;
 use App\Ledger\Fx\NbuRates;
 use App\Listeners\RecordSecurityEvent;
+use App\Modules\Modules;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Console\AboutCommand;
@@ -38,6 +39,8 @@ class AppServiceProvider extends ServiceProvider
         // One rate cache per request / job.
         $this->app->scoped(ExchangeRates::class);
         $this->app->scoped(Parties::class);
+        // Which modules are on: read once per request / job.
+        $this->app->scoped(Modules::class);
 
         $this->app->bind(FetchExchangeRates::class, fn () => new FetchExchangeRates([
             new EcbRates,

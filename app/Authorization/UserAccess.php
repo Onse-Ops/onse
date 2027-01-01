@@ -9,6 +9,8 @@ use App\Enums\SystemRole;
 use App\Models\Entity;
 use App\Models\Integration;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -25,6 +27,9 @@ use Illuminate\Support\Facades\DB;
  * - A person who is an active director of a company handles its compliance
  *   files (and sees the company), unless Settings → Compliance turns it off:
  *   granted by the officer record, not by a role, and gone when it ends.
+ * - Permissions of a module that is off are held by nobody, owners included.
+ *   The grants stay stored and count again when it is turned on; only
+ *   `granted()` looks at them regardless.
  */
 final class UserAccess
 {
@@ -94,7 +99,7 @@ final class UserAccess
      */
     private static function directorships(User $user): array
     {
-        if (! ComplianceSettings::directorsManage()) {
+        if (! Modules::on(Module::Compliance) || ! ComplianceSettings::directorsManage()) {
             return [];
         }
         $today = now()->toDateString();
@@ -137,6 +142,16 @@ final class UserAccess
      */
     public function can(Permission $permission, Entity|int|null $entity = null): bool
     {
+        return Modules::allow($permission) && $this->granted($permission, $entity);
+    }
+
+    /**
+     * Whether the permission was given to the user, even if its module is off
+     * now. Only for deciding what they may hand out to others: such a grant
+     * takes effect when the module is turned on. Never for access.
+     */
+    public function granted(Permission $permission, Entity|int|null $entity = null): bool
+    {
         if ($this->isOwner || isset($this->global[$permission->value])) {
             return true;
         }
@@ -159,6 +174,9 @@ final class UserAccess
         if ($this->can($permission)) {
             return true;
         }
+        if (! Modules::allow($permission)) {
+            return false;
+        }
 
         foreach ($this->byEntity as $permissions) {
             if (isset($permissions[$permission->value])) {
@@ -178,6 +196,9 @@ final class UserAccess
     {
         if ($this->can($permission)) {
             return null;
+        }
+        if (! Modules::allow($permission)) {
+            return [];
         }
 
         $ids = [];

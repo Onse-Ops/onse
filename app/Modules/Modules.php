@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Modules;
+
+use App\Audit\Audit;
+use App\Enums\Permission;
+use App\Models\Setting;
+use App\Models\User;
+use App\Support\Settings;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * The single answer to "is this module on?", and the only writer of it.
+ * Bound as scoped, so the choices are read once per request or queued job.
+ *
+ * Only explicit choices are stored ({"payroll": false}); a module that isn't
+ * listed follows its default, so a new one can ship turned off.
+ */
+final class Modules
+{
+    public const KEY = 'modules';
+
+    /** @var array<string, bool>|null */
+    private ?array $choices = null;
+
+    /** On by choice or default, and so is everything it needs. */
+    public static function on(Module $module): bool
+    {
+        return self::isOn($module, app(self::class)->choices());
+    }
+
+    /** Whether the permission means anything now: it is core, or its module is on. */
+    public static function allow(Permission $permission): bool
+    {
+        $module = $permission->module();
+
+        return $module === null || self::on($module);
+    }
+
+    /** @return list<Module> */
+    public static function enabled(): array
+    {
+        return array_values(array_filter(Module::cases(), self::on(...)));
+    }
+
+    /** Turn a module on or off for everyone. Owners only; nothing is deleted. */
+    public function set(Module $module, bool $on, User $actor): void
+    {
+        if (! $actor->access()->isOwner) {
+            throw new AuthorizationException;
+        }
+
+        DB::transaction(function () use ($module, $on, $actor) {
+            // One row, locked: two switches at once can't leave a module on
+            // without what it needs.
+            DB::table('settings')->insertOrIgnore(['key' => self::KEY, 'value' => '{}', 'created_at' => now(), 'updated_at' => now()]);
+            $choices = self::clean(Setting::query()->whereKey(self::KEY)->lockForUpdate()->firstOrFail()->value);
+
+            // The stored choice too: one that is off only because something it
+            // needs is off must not come back with it.
+            if (self::isOn($module, $choices) === $on && ($choices[$module->value] ?? $module->onByDefault()) === $on) {
+                return;
+            }
+
+            $conflicts = array_filter(
+                $on ? $module->requires() : $module->requiredBy(),
+                fn (Module $other) => self::isOn($other, $choices) !== $on,
+            );
+            if ($conflicts !== []) {
+                $names = implode(', ', array_map(fn (Module $m) => $m->label(), $conflicts));
+                throw ValidationException::withMessages(['module' => $on
+                    ? __('Turn these on first: :modules.', ['modules' => $names])
+                    : __('Turn these off first: :modules.', ['modules' => $names])]);
+            }
+
+            Settings::set(self::KEY, [...$choices, $module->value => $on]);
+            Audit::log($on ? 'module_turned_on' : 'module_turned_off', null, ['module' => $module->value], $actor, 'admin');
+        });
+
+        $this->choices = null;
+    }
+
+    /** @return array<string, bool> */
+    private function choices(): array
+    {
+        return $this->choices ??= self::clean(Settings::get(self::KEY));
+    }
+
+    /** @param  array<string, bool>  $choices */
+    private static function isOn(Module $module, array $choices): bool
+    {
+        if (! ($choices[$module->value] ?? $module->onByDefault())) {
+            return false;
+        }
+
+        return array_all($module->requires(), fn (Module $needed) => self::isOn($needed, $choices));
+    }
+
+    /**
+     * Keys this version doesn't know are kept (they matter again after an
+     * upgrade), anything that isn't a yes or no is dropped.
+     *
+     * @return array<string, bool>
+     */
+    private static function clean(mixed $stored): array
+    {
+        return is_array($stored) ? array_filter($stored, is_bool(...)) : [];
+    }
+}

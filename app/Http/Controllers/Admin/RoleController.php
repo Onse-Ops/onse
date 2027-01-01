@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
+use App\Modules\Modules;
 use App\Support\AdminOptions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -121,11 +122,17 @@ class RoleController extends Controller
         ];
     }
 
-    /** @param list<string> $permissions */
+    /**
+     * The form doesn't show permissions of modules that are off: those the
+     * role has are kept, and none can be added.
+     *
+     * @param  list<string>  $permissions
+     */
     private function syncPermissions(Role $role, array $permissions): void
     {
         $before = $role->permissions();
-        $role->syncPermissions($permissions);
+        $shown = array_map(fn (Permission $p) => $p->value, array_filter(Permission::cases(), Modules::allow(...)));
+        $role->syncPermissions([...array_intersect($permissions, $shown), ...array_diff($before, $shown)]);
         $after = $role->permissions();
 
         if ($before !== $after) {
