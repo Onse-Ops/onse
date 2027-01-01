@@ -553,9 +553,14 @@ function DescriptionHistory({ entry }: { entry: Entry }) {
 }
 
 function ReverseDialog({ entry }: { entry: Entry }) {
-    const { t } = useTrans();
+    const { t, locale } = useTrans();
     const [open, setOpen] = useState(false);
-    const form = useForm({ date: todayLocal(), reason: '' });
+    // Undone on its own day, or both values would stand in between.
+    const ownDay = entry.type === 'value';
+    const form = useForm({
+        date: ownDay ? entry.date : todayLocal(),
+        reason: '',
+    });
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
@@ -578,13 +583,17 @@ function ReverseDialog({ entry }: { entry: Entry }) {
                         <DialogTitle>{t('Reverse this entry?')}</DialogTitle>
                     </DialogHeader>
                     <p className="text-sm text-muted-foreground">
-                        {entry.sibling
-                            ? t(
-                                  'A mirror entry is posted in both entities. The originals stay in the books.',
-                              )
-                            : t(
-                                  'A mirror entry is posted on the chosen date. The original stays in the books.',
-                              )}
+                        {ownDay
+                            ? t('It is undone on its own day, :date.', {
+                                  date: formatDate(entry.date, locale),
+                              })
+                            : entry.sibling
+                              ? t(
+                                    'A mirror entry is posted in both entities. The originals stay in the books.',
+                                )
+                              : t(
+                                    'A mirror entry is posted on the chosen date. The original stays in the books.',
+                                )}
                     </p>
                     <div className="grid gap-2">
                         <Label htmlFor="reverse-date">
@@ -595,6 +604,7 @@ function ReverseDialog({ entry }: { entry: Entry }) {
                             type="date"
                             value={form.data.date}
                             min={entry.date}
+                            disabled={ownDay}
                             onChange={(e) =>
                                 form.setData('date', e.target.value)
                             }

@@ -19,6 +19,8 @@ use Illuminate\Support\Facades\Notification;
  * functional currency) is posted only by a second person with
  * finance.approve, who neither created nor last edited it. What is measured:
  * - expenses and manual journals: debits on expense accounts;
+ * - value updates: how much less is owned or more is owed, whichever account
+ *   takes the other side, except the first value of something new;
  * - intercompany: money leaving the entity (credits on its money accounts),
  *   so only the sending side of a pair is held — and since the pair posts
  *   together, holding the sender keeps both entries as drafts.
@@ -29,7 +31,7 @@ use Illuminate\Support\Facades\Notification;
  */
 final class Approvals
 {
-    private const COVERED = [JournalType::Expense, JournalType::Manual, JournalType::Intercompany, JournalType::Rule];
+    private const COVERED = [JournalType::Expense, JournalType::Manual, JournalType::Intercompany, JournalType::Rule, JournalType::Value];
 
     public function needsApproval(JournalEntry $entry): bool
     {
@@ -68,6 +70,12 @@ final class Approvals
                 ->reduce(fn (BigDecimal $c, JournalLine $l) => $c->plus($l->credit), BigDecimal::zero());
         }
 
+        if ($entry->type === JournalType::Value) {
+            return ($entry->meta['first'] ?? false) ? BigDecimal::zero() : $lines
+                ->filter(fn (JournalLine $l) => $l->gl_account_id === (int) ($entry->meta['account_id'] ?? 0))
+                ->reduce(fn (BigDecimal $c, JournalLine $l) => $c->plus($l->credit), BigDecimal::zero());
+        }
+
         return $lines
             ->filter(fn (JournalLine $l) => $l->account->type === AccountType::Expense)
             ->reduce(fn (BigDecimal $c, JournalLine $l) => $c->plus($l->debit), BigDecimal::zero());
@@ -87,7 +95,7 @@ final class Approvals
         if ($this->needsApproval($entry) && ! $this->canApprove($entry, $user)) {
             throw new LedgerException(match ($entry->type) {
                 JournalType::Intercompany => __('This transfer is above the approval limit: someone else with approval rights must post it.'),
-                JournalType::Rule => __('This entry is above the approval limit: someone else with approval rights must post it.'),
+                JournalType::Rule, JournalType::Value => __('This entry is above the approval limit: someone else with approval rights must post it.'),
                 default => __('This expense is above the approval limit: someone else with approval rights must post it.'),
             }, 'post');
         }

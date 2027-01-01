@@ -54,7 +54,7 @@ class ManageTransactionsTool extends BatchTool
         return [
             'entry' => $schema->integer()->description('Entry id (list-transactions).')->required(),
             'action' => $schema->string()->enum(self::ACTIONS)->required(),
-            'date' => $schema->string()->description('Reversal date YYYY-MM-DD (reverse only; default today, not before the entry).'),
+            'date' => $schema->string()->description('Reversal date YYYY-MM-DD (reverse only; default today, not before the entry; leave it out for a value update, which is reversed on its own day).'),
             'reason' => $schema->string()->description('Why it is reversed: always give one, it is shown on the Reversals page.'),
             'description' => $schema->string()->description('The corrected description (describe only, posted entries; drafts are edited in their form).'),
         ];

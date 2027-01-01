@@ -35,7 +35,7 @@ use Spatie\Activitylog\Support\LogOptions;
 class GlAccount extends Model
 {
     /** System accounts only the engine posts to (never offered as a category). */
-    public const ENGINE_ONLY_KEYS = ['fx_gain_loss', 'crypto_revaluation', 'opening_balance', 'suspense', 'retained_earnings'];
+    public const ENGINE_ONLY_KEYS = ['fx_gain_loss', 'crypto_revaluation', 'value_change', 'opening_balance', 'suspense', 'retained_earnings'];
 
     use LogsActivity;
 

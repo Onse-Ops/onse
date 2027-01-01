@@ -25,6 +25,7 @@ use App\Http\Controllers\Finance\ExchangeRateController;
 use App\Http\Controllers\Finance\FinanceSettingsController;
 use App\Http\Controllers\Finance\InvoiceController;
 use App\Http\Controllers\Finance\MoneyAccountController;
+use App\Http\Controllers\Finance\NetWorthController;
 use App\Http\Controllers\Finance\OperationController;
 use App\Http\Controllers\Finance\OverviewController;
 use App\Http\Controllers\Finance\PaymentCalendarController;
@@ -248,6 +249,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('reports/categories', [OverviewController::class, 'categories'])->name('reports.categories');
         Route::get('reports/funding', [OverviewController::class, 'funding'])->name('reports.funding');
         Route::get('reports/debts', [OverviewController::class, 'debts'])->name('reports.debts');
+        Route::get('reports/net-worth', [NetWorthController::class, 'index'])->name('reports.net-worth');
+        Route::post('reports/net-worth', [NetWorthController::class, 'store'])->name('reports.net-worth.store');
         Route::get('forecast', [OverviewController::class, 'forecast'])->name('forecast');
 
         Route::middleware('module:accounting')->group(function () {

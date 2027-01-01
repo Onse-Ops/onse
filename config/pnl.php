@@ -41,7 +41,7 @@ return [
         '6700' => 'travel',
         '6800' => 'network_fees', '6810' => 'network_fees',
         '6850' => 'other_opex', '6900' => 'other_opex',
-        '7100' => 'finance', '7200' => 'finance', '7300' => 'finance', '7400' => 'finance',
+        '7100' => 'finance', '7200' => 'finance', '7300' => 'finance', '7400' => 'finance', '7600' => 'finance',
         '7500' => 'da',
         '8100' => 'tax',
     ],

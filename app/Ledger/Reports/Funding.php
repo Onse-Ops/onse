@@ -21,14 +21,15 @@ use Illuminate\Support\Facades\DB;
  *
  * Flows are converted at each month's average rate; cash at the rate of its
  * day, so the two sides need not tie exactly. Intercompany flows cancel out
- * across entities and are left out.
+ * across entities and are left out, and so are value updates (RecordValue):
+ * stating what a house is worth brings no money in.
  */
 final class Funding
 {
     /** Liability accounts that are borrowed money (with their subaccounts). */
     private const LOAN_CODES = ['2500', '2550'];
 
-    private const FX_KEYS = ['fx_gain_loss', 'crypto_revaluation'];
+    private const FX_KEYS = ['fx_gain_loss', 'crypto_revaluation', 'value_change'];
 
     public function __construct(
         private readonly LedgerTotals $totals,
@@ -156,7 +157,7 @@ final class Funding
         $groups = ['owners' => [], 'loans' => [], 'people' => [], 'opening' => [], 'revenue' => [], 'costs' => [], 'fx' => []];
         $series = [];
 
-        foreach ($this->totals->monthly($scope->ids(), $from, $to) as $sum) {
+        foreach ($this->totals->monthly($scope->ids(), $from, $to, moneyOnly: true) as $sum) {
             $account = $accounts->get($sum->account_id);
             if ($account === null || ($scope->consolidated && $account->ic)) {
                 continue;
@@ -298,7 +299,7 @@ final class Funding
         $currencies = $scope->entities->pluck('functional_currency', 'id');
 
         $sum = BigDecimal::zero();
-        foreach ($this->totals->monthly($scope->ids(), $start, $end) as $row) {
+        foreach ($this->totals->monthly($scope->ids(), $start, $end, moneyOnly: true) as $row) {
             $account = $accounts->get($row->account_id);
             if ($account === null || $account->type !== 'expense' || $account->moneyType !== null || ($scope->consolidated && $account->ic)
                 || in_array($account->systemKey, self::FX_KEYS, true)) {
