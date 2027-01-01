@@ -113,7 +113,7 @@ final class BankInbox
      * Book as an expense (money out) or income (money in), or as a transfer
      * to/from another money account of the same entity.
      *
-     * @param  array<string, mixed>  $input  kind? (cashflow|transfer), category_id, counterparty_id?, description?, rate?,
+     * @param  array<string, mixed>  $input  kind? (cashflow|transfer), category_id or splits (category_id + amount each), counterparty_id?, description?, rate?,
      *                                       other_account_id?, amount_other?, rate_other?, confirm_duplicate?
      */
     public function book(BankImportRow $row, array $input, User $user, bool $post): JournalEntry
@@ -163,6 +163,7 @@ final class BankInbox
                     'date' => $row->date->toDateString(),
                     'money_account_id' => $account->id,
                     'category_id' => $input['category_id'] ?? null,
+                    'splits' => $input['splits'] ?? null,
                     'amount' => (string) $amount->abs()->strippedOfTrailingZeros(),
                     'rate' => $input['rate'] ?? null,
                     'counterparty_id' => $input['counterparty_id'] ?? null,

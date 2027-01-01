@@ -6,10 +6,14 @@ use App\Enums\AccountType;
 use App\Enums\JournalType;
 use App\Ledger\Approvals;
 use App\Ledger\Ledger;
+use App\Ledger\LedgerException;
 use App\Ledger\LineInput;
+use App\Ledger\Money;
 use App\Models\Entity;
+use App\Models\GlAccount;
 use App\Models\JournalEntry;
 use App\Models\User;
+use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -23,13 +27,15 @@ use Illuminate\Support\Facades\DB;
  * Income may name a spending category too: a refund, which lowers that cost.
  *
  * Both lines carry the same amount and rate, so the entry always balances.
+ * Split into parts, each part has its own category line; the parts add up to
+ * the amount exactly.
  */
 final class RecordCashflow
 {
     public function __construct(private readonly Ledger $ledger, private readonly OperationSupport $support) {}
 
     /**
-     * @param  array<string, mixed>  $input  entity_id, date, money_account_id, category_id, amount, rate?, counterparty_id?, description
+     * @param  array<string, mixed>  $input  entity_id, date, money_account_id, category_id, amount, splits? (list of category_id + amount, instead of category_id), rate?, counterparty_id?, description
      */
     public function handle(JournalType $type, array $input, User $user, bool $post, ?JournalEntry $draft = null): JournalEntry
     {
@@ -38,21 +44,30 @@ final class RecordCashflow
         $isExpense = $type === JournalType::Expense;
 
         $money = $this->support->moneyAccount($input['money_account_id'], $entity, 'money_account_id');
-        $category = $this->support->category($input['category_id'], $entity, $isExpense ? AccountType::Expense : AccountType::Revenue, refunds: ! $isExpense);
         $currency = $money->currency_code;
         $amount = $this->support->positiveAmount($input['amount'], 'amount', $currency);
         $rate = $this->support->rate($currency, $entity, $date, $input['rate'] ?? null);
         $counterparty = isset($input['counterparty_id']) ? (int) $input['counterparty_id'] : null;
         $description = (string) $input['description'];
 
+        $splits = is_array($input['splits'] ?? null) ? array_values($input['splits']) : [];
+        $category = null;
+        if ($splits === []) {
+            $category = $this->category($input['category_id'] ?? 0, $entity, $isExpense);
+            $parts = [new LineInput($category, $isExpense, $currency, $amount, $rate, $counterparty, $description)];
+        } else {
+            $parts = $this->parts($splits, $entity, $isExpense, $currency, $amount, $rate, $counterparty, $description);
+        }
+
         $lines = [
-            new LineInput($category, $isExpense, $currency, $amount, $rate, $counterparty, $description),
+            ...$parts,
             new LineInput($money->glAccount, ! $isExpense, $currency, $amount, $rate, $counterparty, $description),
         ];
 
         $meta = [
             'money_account_id' => $money->id,
-            'category_id' => $category->id,
+            'category_id' => $category?->id,
+            ...($splits === [] ? [] : ['splits' => array_map(fn (LineInput $l) => ['category_id' => $l->account->id, 'amount' => (string) $l->amount], $parts)]),
             'amount' => (string) $amount,
             'rate' => filled($input['rate'] ?? null) ? (string) $input['rate'] : null,
             'counterparty_id' => $counterparty,
@@ -68,5 +83,47 @@ final class RecordCashflow
             // Above the approval limit it stays a draft for a second approver.
             return $post ? app(Approvals::class)->postOrHold($this->ledger, $entry, $user) : $entry;
         });
+    }
+
+    private function category(mixed $id, Entity $entity, bool $isExpense, string $field = 'category_id'): GlAccount
+    {
+        return $this->support->category($id, $entity, $isExpense ? AccountType::Expense : AccountType::Revenue, $field, refunds: ! $isExpense);
+    }
+
+    /**
+     * @param  list<mixed>  $splits
+     * @return list<LineInput>
+     */
+    private function parts(array $splits, Entity $entity, bool $isExpense, string $currency, BigDecimal $amount, BigDecimal $rate, ?int $counterparty, string $description): array
+    {
+        if (count($splits) < 2) {
+            throw new LedgerException(__('Split into at least two parts.'), 'splits');
+        }
+        $parts = [];
+        $left = $amount;
+        // In the books' currency each part is rounded on its own: the largest takes the difference.
+        $difference = $this->support->functional($amount, $rate, $entity);
+        $largest = 0;
+        foreach ($splits as $i => $split) {
+            $split = is_array($split) ? $split : [];
+            $part = $this->support->positiveAmount($split['amount'] ?? '', "splits.$i.amount", $currency);
+            $functional = $this->support->functional($part, $rate, $entity);
+            $parts[] = [$this->category($split['category_id'] ?? 0, $entity, $isExpense, "splits.$i.category_id"), $part, $functional];
+            $left = $left->minus($part);
+            $difference = $difference->minus($functional);
+            $largest = $part->isGreaterThan($parts[$largest][1]) ? $i : $largest;
+        }
+        if (! $left->isZero()) {
+            throw new LedgerException(__('The parts must add up to :total :currency: the difference is :left.', [
+                'total' => Money::str($amount), 'currency' => $currency, 'left' => Money::str($left),
+            ]), 'splits');
+        }
+
+        $lines = [];
+        foreach ($parts as $i => [$category, $part, $functional]) {
+            $lines[] = new LineInput($category, $isExpense, $currency, $part, $rate, $counterparty, $description, $i === $largest ? $functional->plus($difference) : $functional);
+        }
+
+        return $lines;
     }
 }

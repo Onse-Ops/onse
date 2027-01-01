@@ -124,7 +124,10 @@ class BankImportController extends Controller
         Gate::authorize(Permission::FinancePost->value, $row->moneyAccount->entity_id);
         $data = $request->validate([
             'kind' => ['sometimes', Rule::in(['cashflow', 'transfer'])],
-            'category_id' => ['exclude_if:kind,transfer', 'required', 'integer'],
+            'category_id' => ['exclude_if:kind,transfer', 'required_without:splits', 'nullable', 'integer'],
+            'splits' => ['exclude_if:kind,transfer', 'nullable', 'array', 'min:2', 'max:20'],
+            'splits.*.category_id' => ['required', 'integer'],
+            'splits.*.amount' => ['required', 'string', 'max:60'],
             'counterparty_id' => ['exclude_if:kind,transfer', 'nullable', 'integer', 'exists:counterparties,id'],
             'other_account_id' => ['exclude_unless:kind,transfer', 'required', 'integer'],
             'amount_other' => ['exclude_unless:kind,transfer', 'nullable', 'string', 'max:60'],

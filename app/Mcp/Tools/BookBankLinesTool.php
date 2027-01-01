@@ -39,6 +39,9 @@ class BookBankLinesTool extends BatchTool
             'entry' => ['nullable', 'integer'],
             'confirm_duplicate' => ['nullable', 'boolean'],
             'refund' => ['nullable', 'boolean'],
+            'splits' => ['nullable', 'array', 'min:2', 'max:20'],
+            'splits.*.category' => ['required', 'string', 'max:255'],
+            'splits.*.amount' => ['required', 'string', 'max:60'],
         ]);
         // Unknown rows and rows of other entities get the same answer.
         $row = BankImportRow::query()->with('moneyAccount.entity')->whereKey((int) $data['row'])->first();
@@ -71,8 +74,11 @@ class BookBankLinesTool extends BatchTool
                     if ($refund && $out) {
                         throw new LedgerException(__('A refund is money in: this line is money out.'), 'refund');
                     }
+                    $type = $out || $refund ? AccountType::Expense : AccountType::Revenue;
+                    $splits = array_values($data['splits'] ?? []);
                     $input += [
-                        'category_id' => Resolve::category($entity, $data['category'] ?? '', $out || $refund ? AccountType::Expense : AccountType::Revenue)->id,
+                        'category_id' => $splits === [] ? Resolve::category($entity, $data['category'] ?? '', $type)->id : null,
+                        'splits' => array_map(fn (array $s) => ['category_id' => Resolve::category($entity, $s['category'], $type)->id, 'amount' => (string) $s['amount']], $splits),
                         'counterparty_id' => Resolve::counterparty($user, $data['counterparty'] ?? null, (bool) $request->get('create_missing_counterparties', false))?->id,
                     ];
                 }
@@ -108,6 +114,10 @@ class BookBankLinesTool extends BatchTool
             'action' => $schema->string()->enum(self::ACTIONS)->required(),
             'kind' => $schema->string()->enum(['cashflow', 'transfer'])->description('book: cashflow (default; expense or income by the sign) or transfer.'),
             'category' => $schema->string()->description('book cashflow: chart code (e.g. 6400), name or id; an expense category for money out, income for money in.'),
+            'splits' => $schema->array()->items($schema->object([
+                'category' => $schema->string()->required(),
+                'amount' => $schema->string()->description('Positive, account currency')->required(),
+            ]))->description('book cashflow: several categories instead of category; the amounts add up to the line exactly.'),
             'refund' => $schema->boolean()->description('book cashflow: money in that returns an earlier cost; category is then the expense category, which it lowers.'),
             'counterparty' => $schema->string()->description('book cashflow: name or id.'),
             'other_account' => $schema->string()->description('book transfer: the other money account of the entity (name, IBAN or id).'),
