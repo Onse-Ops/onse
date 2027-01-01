@@ -175,6 +175,10 @@ final class Budgets
                     }
                 }
                 foreach ($sum as $code => $amount) {
+                    if (! isset($lines[$code]) && ! $amount->isZero()) {
+                        // Other spending shares its line: filling it would wipe that plan.
+                        throw new LedgerException(__('The report has no line of its own for pay, so it can\'t be filled in. Type the amounts yourself.'));
+                    }
                     if (isset($lines[$code])) {
                         $this->put($version, $entity, (int) $lines[$code], $m->format('Y-m'), $amount->isZero() ? null : $amount);
                     }

@@ -88,7 +88,8 @@ enum SystemRole: string
             // People, modules, settings and the activity of others stay with the owner.
             self::Adult => [
                 Permission::EntitiesView, Permission::EntitiesManage,
-                Permission::FinanceView, Permission::FinancePost, Permission::FinanceCategories,
+                // Approves what the other one recorded above the limit; nobody approves their own.
+                Permission::FinanceView, Permission::FinancePost, Permission::FinanceApprove, Permission::FinanceCategories,
                 Permission::WalletsView, Permission::WalletsManage,
                 Permission::BudgetView, Permission::BudgetEdit,
                 Permission::ReportsConsolidated,

@@ -61,6 +61,9 @@ class EditionTest extends TestCase
         $this->assertSame([], array_values(array_diff(self::neededKeys(), $keys->all())));
         $this->assertSame($keys->count(), $keys->unique()->count(), 'one account per key');
 
+        // Invoices between our own books need one of each (Invoices::intercompanyAccount).
+        $this->assertEqualsCanonicalizing(['revenue', 'expense'], $chart->where('ic', true)->pluck('type')->all());
+
         // A parent comes before its children, or they would be created without it.
         $seen = [];
         foreach ($chart as $row) {

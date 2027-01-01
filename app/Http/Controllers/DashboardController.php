@@ -146,7 +146,10 @@ class DashboardController extends Controller
         $summary = function (CarbonImmutable $from) use ($entities, $today, $currency, $consolidate, $budget, &$incomplete) {
             $statement = $this->pnl->statement($entities, $from, $today, $currency, $consolidate, $budget);
             $incomplete = $incomplete || $statement['missingRates'] !== [];
-            $lines = collect($statement['rows'])->where('kind', 'line');
+            // Up to the result: a line below it (a change in value) is not in the net.
+            $rows = collect($statement['rows'])->values();
+            $result = $rows->where('kind', 'subtotal')->keys()->last();
+            $lines = ($result === null ? $rows : $rows->take($result))->where('kind', 'line');
             $sum = fn (string $type) => $lines->where('type', $type)->where('code', '!=', PnlReport::UNMAPPED)
                 ->reduce(fn (BigDecimal $c, array $r) => $c->plus((string) $r['actual']), BigDecimal::zero());
             $revenue = $sum('revenue');
@@ -158,7 +161,7 @@ class DashboardController extends Controller
             } else {
                 $costs = $costs->minus($unmapped);
             }
-            $net = collect($statement['rows'])->where('kind', 'subtotal')->last();
+            $net = $result === null ? null : $rows[$result];
 
             return [
                 'from' => $from->toDateString(),

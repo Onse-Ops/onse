@@ -52,6 +52,7 @@ return [
         ['code' => '4300', 'name' => 'Interest and dividends', 'type' => 'revenue', 'parent' => '4000'],
         ['code' => '4400', 'name' => 'Gifts received', 'type' => 'revenue', 'parent' => '4000'],
         ['code' => '4900', 'name' => 'Other income', 'type' => 'revenue', 'parent' => '4000', 'key' => 'other_income'],
+        ['code' => '4950', 'name' => 'From our other books', 'type' => 'revenue', 'parent' => '4000', 'ic' => true],
 
         ['code' => '5000', 'name' => 'Housing', 'type' => 'expense', 'postable' => false],
         ['code' => '5010', 'name' => 'Rent', 'type' => 'expense', 'parent' => '5000'],
@@ -110,6 +111,7 @@ return [
 
         ['code' => '6900', 'name' => 'Other', 'type' => 'expense', 'postable' => false],
         ['code' => '6910', 'name' => 'Everything else', 'type' => 'expense', 'parent' => '6900'],
+        ['code' => '6950', 'name' => 'To our other books', 'type' => 'expense', 'parent' => '6900', 'ic' => true],
         ['code' => '7300', 'name' => 'Loan interest', 'type' => 'expense', 'parent' => '6900'],
 
         ['code' => '7000', 'name' => 'Change in value', 'type' => 'expense', 'postable' => false],
@@ -138,7 +140,7 @@ return [
         ],
 
         'accounts' => [
-            '4010' => 'income', '4100' => 'income', '4200' => 'income', '4300' => 'income', '4400' => 'income', '4900' => 'income',
+            '4010' => 'income', '4100' => 'income', '4200' => 'income', '4300' => 'income', '4400' => 'income', '4900' => 'income', '4950' => 'income',
             '5010' => 'housing', '5020' => 'housing', '5030' => 'housing', '5040' => 'housing', '5050' => 'housing', '5060' => 'housing',
             '5110' => 'food', '5120' => 'food',
             '5210' => 'transport', '5220' => 'transport', '5230' => 'transport', '5240' => 'transport',
@@ -150,7 +152,7 @@ return [
             '5810' => 'giving', '5820' => 'giving',
             '6010' => 'insurance_tax', '6020' => 'insurance_tax', '6030' => 'insurance_tax',
             '6800' => 'fees', '6810' => 'fees', '7100' => 'fees',
-            '6910' => 'other', '7300' => 'other',
+            '6910' => 'other', '6950' => 'other', '7300' => 'other',
             '7400' => 'value_change', '7600' => 'value_change',
         ],
     ],
@@ -169,7 +171,8 @@ return [
         'home.loan' => ['counterparties', 'companies'],
         'tax' => ['companies'],
         'bank' => ['companies'],
-        'contract' => ['counterparties', 'companies'],
-        'other' => ['counterparties', 'companies'],
+        // Also for agreements with people (a nanny), should the module be turned on.
+        'contract' => ['people', 'counterparties', 'companies'],
+        'other' => ['people', 'counterparties', 'companies'],
     ],
 ];

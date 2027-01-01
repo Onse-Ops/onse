@@ -9,11 +9,14 @@ use App\Enums\SystemRole;
 use App\Ledger\ChartOfAccounts;
 use App\Ledger\Rules\RuleStarters;
 use App\Ledger\Things;
+use App\Models\BudgetVersion;
 use App\Models\DocumentType;
+use App\Models\Engagement;
 use App\Models\Entity;
 use App\Models\GlAccount;
 use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
+use App\Models\Person;
 use App\Models\Role;
 use App\Models\User;
 use App\Modules\Edition;
@@ -129,7 +132,8 @@ class HouseholdEditionTest extends HouseholdTestCase
         $this->assertContains('Warranty or receipt', $offered);
         $this->assertSame('Other document', end($offered));
         $this->assertNotContains('NDA', $offered);
-        $this->assertSame([], DocumentTypes::keys(DocumentTypes::PEOPLE));
+        // Enough to write one with a nanny when agreements are turned on.
+        $this->assertEqualsCanonicalizing(['contract', 'other'], DocumentTypes::keys(DocumentTypes::PEOPLE));
         $this->assertContains('home.lease', DocumentTypes::keys(DocumentTypes::COUNTERPARTIES));
         foreach (array_keys(config('household.document_types')) as $key) {
             $this->assertNotNull(DocumentTypes::defaultLabel($key), $key);
@@ -208,5 +212,66 @@ class HouseholdEditionTest extends HouseholdTestCase
         foreach (array_unique($codes[1]) as $code) {
             $this->assertTrue($this->account($books, $code)->is_postable, $code);
         }
+    }
+
+    private function spend(Entity $books, MoneyAccount $bank, string $amount, string $code = '5110', string $type = 'expense'): JournalEntry
+    {
+        $this->post(route('finance.transactions.store', $type), ['entity_id' => $books->id, 'date' => now()->toDateString(), 'money_account_id' => $bank->id,
+            'category_id' => $this->account($books, $code)->id, 'amount' => $amount, 'description' => 'x', 'post' => true])->assertSessionHasNoErrors();
+
+        return JournalEntry::query()->latest('id')->firstOrFail();
+    }
+
+    public function test_an_adult_approves_what_the_owner_recorded_above_the_limit(): void
+    {
+        $books = $this->books();
+        $books->update(['expense_approval_threshold' => '500']);
+        $bank = $this->bank($books);
+        $adult = $this->family(SystemRole::Adult, $books);
+
+        $this->actingAs($this->theOwner());
+        $entry = $this->spend($books, $bank, '900');
+        $this->assertFalse($entry->isPosted());
+        $this->actingAs($this->family(SystemRole::Viewer, $books))->post(route('finance.transactions.post', $entry))->assertForbidden();
+        $this->actingAs($adult)->post(route('finance.transactions.post', $entry))->assertSessionHasNoErrors();
+        $this->assertTrue($entry->refresh()->isPosted());
+
+        // Never their own.
+        $own = $this->spend($books, $bank, '900');
+        $this->post(route('finance.transactions.post', $own));
+        $this->assertFalse($own->refresh()->isPosted());
+    }
+
+    public function test_a_change_in_value_is_not_income_or_spending_on_the_dashboard(): void
+    {
+        $this->travelTo('2026-06-15 09:00');
+        $books = $this->books();
+        $bank = $this->bank($books);
+        $this->actingAs($this->theOwner());
+        $this->spend($books, $bank, '3000', '4010', 'income');
+        $this->spend($books, $bank, '1000');
+        $value = fn (array $thing, string $date, string $amount) => $this->post(route('finance.reports.net-worth.store'), ['entity_id' => $books->id, 'date' => $date, 'amount' => $amount, ...$thing])->assertSessionHasNoErrors();
+        $value(['kind_id' => $this->account($books, '1700')->id, 'name' => 'Flat'], '2026-06-02', '300000');
+        $value(['account_id' => GlAccount::query()->where('name', 'Flat')->value('id')], '2026-06-10', '310000');
+
+        $month = $this->get(route('dashboard'))->assertOk()->inertiaProps('pnl')['mtd'];
+        $this->assertSame(['3000', '1000', '2000'], [$month['revenue'], $month['costs'], $month['net']]);
+    }
+
+    public function test_filling_a_budget_from_pay_says_when_the_report_has_no_line_for_it(): void
+    {
+        $this->travelTo('2026-06-15 09:00');
+        Settings::set(Modules::KEY, [Module::Employment->value => true]);
+        $this->app->forgetScopedInstances();
+        $books = $this->books();
+        $this->actingAs($this->theOwner())->post(route('budgets.store'), ['year' => 2026, 'name' => 'Plan'])->assertSessionHasNoErrors();
+        $version = BudgetVersion::query()->sole();
+        $fill = fn () => $this->post(route('budgets.apply', $version), ['entity_id' => $books->id, 'action' => 'from_compensation']);
+
+        $fill()->assertSessionHasNoErrors(); // nobody is paid: nothing to miss
+        $nanny = Engagement::query()->create(['person_id' => Person::factory()->create()->id, 'entity_id' => $books->id, 'type' => 'employment', 'title' => 'Nanny', 'start_date' => '2026-01-01']);
+        $nanny->compensations()->create(['amount' => '800', 'currency_code' => 'EUR', 'effective_from' => '2026-01-01']);
+        $fill()->assertSessionHasErrors();
+        $this->assertSame(0, $version->amounts()->count());
     }
 }
