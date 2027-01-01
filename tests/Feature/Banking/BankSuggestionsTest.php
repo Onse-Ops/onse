@@ -18,7 +18,9 @@ use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\MoneyAccount;
 use Brick\Math\BigDecimal;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Feature\Finance\LedgerTestCase;
 
 class BankSuggestionsTest extends LedgerTestCase
@@ -73,6 +75,10 @@ class BankSuggestionsTest extends LedgerTestCase
 
         $this->assertNull($this->suggestion($this->line('-15', 'CARD 1 LIDL')));
         $this->assertNull($this->suggestion($this->line('-15', '12345 / 99')), 'nothing names the payee');
+        foreach (['Card payment 4421-991', 'COMPRA CARTÃO 12', 'Оплата карткою 77'] as $generic) {
+            $this->book($this->line('-5', $generic), '6400');
+            $this->assertNull($this->suggestion($this->line('-5', $generic)), "$generic says nothing about whom");
+        }
         // The bank's own payee field comes before the text.
         $this->book($this->line('-9', 'some text', 'Lidl Lisboa 0042'), '6500');
         $this->assertSame($this->account($this->a, '6500')->id, $this->suggestion($this->line('-7', 'other words', 'LIDL LISBOA 0077'))['categoryId']);
@@ -131,7 +137,7 @@ class BankSuggestionsTest extends LedgerTestCase
         $lines = JournalLine::query()->where('gl_account_id', $this->account($this->a, '6400')->id)->get();
         $net = $lines->reduce(fn (BigDecimal $c, JournalLine $l) => $c->plus($l->debit)->minus($l->credit), BigDecimal::zero());
         $this->assertTrue($net->isEqualTo(70));
-        $this->assertFalse($this->suggestion($this->line('5', 'Zara'))['refund'], 'now there is money in to go by');
+        $this->assertTrue($this->suggestion($this->line('5', 'Zara'))['refund'], 'still a cost, now known from money in');
 
         // The income form takes one too; a cost can't go to an income category.
         $form = fn (string $type, string $code) => $this->post(route('finance.transactions.store', $type), ['entity_id' => $this->a->id, 'date' => '2026-11-20', 'money_account_id' => $this->bank->id, 'category_id' => $this->account($this->a, $code)->id, 'amount' => '5', 'description' => 'x', 'post' => true]);
@@ -172,13 +178,60 @@ class BankSuggestionsTest extends LedgerTestCase
         $duplicate = app(BankInbox::class)->importLines($this->bank, $csv, 'b', [], auth()->user())->rows()->sole();
         $paid = $this->line('-50', 'Rent');
         $entry = $this->book($this->line('-50', 'Recorded'), '6500');
-        $commitment = Commitment::query()->create(['entity_id' => $this->a->id, 'type' => 'expense', 'money_account_id' => $this->bank->id, 'category_id' => $this->account($this->a, '6500')->id, 'amount' => '50', 'currency_code' => 'EUR', 'description' => 'Rent', 'every_months' => 1, 'next_date' => '2026-12-15', 'anchor_date' => '2026-11-15']);
-        $payment = new ExpectedPayment;
-        $payment->forceFill(['commitment_id' => $commitment->id, 'due_on' => '2026-11-15', 'amount' => '50', 'currency_code' => 'EUR', 'status' => 'paid', 'bank_import_row_id' => $paid->id, 'journal_entry_id' => $entry->id])->save();
+        $this->expect($paid, $entry);
 
         $this->post(route('finance.bank-inbox.book-many'), ['post' => true, 'rows' => array_map(fn (int $id) => ['id' => $id, 'category_id' => $this->account($this->a, '6500')->id], [$duplicate->id, $paid->id])])
             ->assertInertiaFlash("notBooked.{$duplicate->id}")->assertInertiaFlash("notBooked.{$paid->id}");
         $this->assertSame(['duplicate', 'pending'], [$duplicate->refresh()->status, $paid->refresh()->status]);
+    }
+
+    public function test_a_line_found_to_pay_something_while_booking_the_others_is_left(): void
+    {
+        $first = $this->line('-10', 'one');
+        $second = $this->line('-50', 'two');
+        $entry = $this->book($this->line('-50', 'Recorded'), '6500');
+        // Booking the first line is what connects the second to its payment.
+        BankImportRow::updated(function (BankImportRow $r) use ($first, $second, $entry) {
+            if ($r->id === $first->id) {
+                $this->expect($second, $entry);
+            }
+        });
+
+        $this->post(route('finance.bank-inbox.book-many'), ['post' => true, 'rows' => array_map(fn (int $id) => ['id' => $id, 'category_id' => $this->account($this->a, '6500')->id], [$first->id, $second->id])])
+            ->assertInertiaFlash("notBooked.{$second->id}");
+        $this->assertSame(['booked', 'pending'], [$first->refresh()->status, $second->refresh()->status]);
+    }
+
+    public function test_an_unexpected_error_on_one_line_does_not_stop_the_others(): void
+    {
+        $lines = [$this->line('-10', 'one'), $this->line('-20', 'two'), $this->line('-30', 'three')];
+        JournalEntry::creating(function (JournalEntry $e) {
+            if ($e->description === 'two') {
+                throw new RuntimeException('mail server down');
+            }
+        });
+
+        $this->post(route('finance.bank-inbox.book-many'), ['post' => true, 'rows' => array_map(fn (BankImportRow $r) => ['id' => $r->id, 'category_id' => $this->account($this->a, '6500')->id], $lines)])
+            ->assertInertiaFlash("notBooked.{$lines[1]->id}")->assertInertiaFlash('toast.type', 'warning');
+        $this->assertSame(['booked', 'pending', 'booked'], array_map(fn (BankImportRow $r) => $r->refresh()->status, $lines));
+    }
+
+    public function test_a_line_saved_before_the_error_counts_as_booked(): void
+    {
+        $line = $this->line('-1500', 'big');
+        $user = auth()->user();
+        // The approvers' mail goes out after the line is saved.
+        JournalEntry::created(fn () => DB::afterCommit(fn () => throw new RuntimeException('mail server down')));
+
+        $result = app(BankInbox::class)->bookMany([$line->id => ['category_id' => $this->account($this->a, '6500')->id, 'counterparty_id' => null]], $user, true);
+        $this->assertSame(['booked' => 1, 'failed' => []], $result);
+        $this->assertSame('booked', $line->refresh()->status);
+    }
+
+    private function expect(BankImportRow $line, JournalEntry $entry): void
+    {
+        $commitment = Commitment::query()->create(['entity_id' => $this->a->id, 'type' => 'expense', 'money_account_id' => $this->bank->id, 'category_id' => $this->account($this->a, '6500')->id, 'amount' => '50', 'currency_code' => 'EUR', 'description' => 'Rent', 'every_months' => 1, 'next_date' => '2026-12-15', 'anchor_date' => '2026-11-15']);
+        (new ExpectedPayment)->forceFill(['commitment_id' => $commitment->id, 'due_on' => '2026-11-15', 'amount' => '50', 'currency_code' => 'EUR', 'status' => 'paid', 'bank_import_row_id' => $line->id, 'journal_entry_id' => $entry->id])->save();
     }
 
     public function test_many_needs_the_right_in_every_company(): void

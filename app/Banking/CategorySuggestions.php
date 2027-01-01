@@ -38,10 +38,10 @@ final class CategorySuggestions
             foreach ($ours as $row) {
                 $payee = (string) self::payee($row);
                 $out = self::isOut($row);
-                $suggestion = self::most($history[$payee][$out ? 'out' : 'in'] ?? [], false);
+                $suggestion = self::most($history[$payee][$out ? 'out' : 'in'] ?? []);
                 // Money back from someone we only ever paid is a refund.
                 if ($suggestion === null && ! $out && ! isset($history[$payee]['in'])) {
-                    $suggestion = self::most($history[$payee]['out'] ?? [], true);
+                    $suggestion = self::most($history[$payee]['out'] ?? []);
                 }
                 if ($suggestion !== null) {
                     $found[$row->id] = [...$suggestion, 'entityId' => (int) $entityId, 'out' => $out];
@@ -52,15 +52,23 @@ final class CategorySuggestions
         return $this->usable($found);
     }
 
+    /** What banks write on anyone's line: says how it was paid, not whom. */
+    private const GENERIC = [
+        'card', 'cards', 'payment', 'payments', 'pay', 'paid', 'purchase', 'transfer', 'transaction', 'transfers', 'sepa', 'swift', 'instant', 'ref', 'reference', 'pos', 'visa', 'mastercard', 'maestro', 'contactless', 'debit', 'credit', 'direct', 'order', 'standing', 'incoming', 'outgoing', 'online', 'bank', 'account', 'iban', 'bic', 'date', 'invoice', 'inv', 'from', 'to', 'for', 'by', 'at', 'the', 'of', 'eur', 'usd', 'gbp', 'uah',
+        'compra', 'compras', 'cartao', 'cartão', 'pagamento', 'pag', 'transferencia', 'transferência', 'transf', 'trf', 'debito', 'débito', 'credito', 'crédito', 'directo', 'direto', 'fatura', 'conta', 'de', 'para', 'em', 'do', 'da', 'no', 'na',
+        'оплата', 'платіж', 'переказ', 'картка', 'картки', 'карткою', 'карта', 'карты', 'картой', 'купівля', 'покупка', 'списання', 'зарахування', 'рахунок', 'рахунку', 'платеж', 'платёж', 'перевод', 'списание', 'зачисление', 'счет', 'счёт', 'счета', 'від', 'от', 'для', 'на', 'по', 'за', 'грн', 'uah',
+    ];
+
     /**
      * The payee as the bank writes them, without what changes from line to
-     * line (dates, card and reference numbers). Null when nothing is left.
+     * line (dates, card and reference numbers) and words that name nobody.
+     * Null when nothing is left.
      */
     public static function payee(BankImportRow $row): ?string
     {
         foreach ([$row->counterparty_name, $row->description] as $text) {
             $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower((string) $text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-            $name = implode(' ', array_filter($words, fn (string $w) => ! preg_match('/\p{N}/u', $w)));
+            $name = implode(' ', array_filter($words, fn (string $w) => ! preg_match('/\p{N}/u', $w) && ! in_array($w, self::GENERIC, true)));
             if (mb_strlen($name) >= 3) {
                 return $name;
             }
@@ -112,9 +120,9 @@ final class CategorySuggestions
      * of those name.
      *
      * @param  list<array{category: int|null, counterparty: int|null}>  $lines
-     * @return array{categoryId: int, counterpartyId: int|null, count: int, of: int, refund: bool}|null
+     * @return array{categoryId: int, counterpartyId: int|null, count: int, of: int}|null
      */
-    private static function most(array $lines, bool $refund): ?array
+    private static function most(array $lines): ?array
     {
         $category = self::majority(array_column($lines, 'category'));
         if ($category === null) {
@@ -127,7 +135,6 @@ final class CategorySuggestions
             'counterpartyId' => self::majority(array_column($same, 'counterparty')),
             'count' => count($same),
             'of' => count($lines),
-            'refund' => $refund,
         ];
     }
 
@@ -145,7 +152,7 @@ final class CategorySuggestions
      * Only what the booking form would accept today (a category may have been
      * turned off, a counterparty archived), with names.
      *
-     * @param  array<int, array{categoryId: int, counterpartyId: int|null, count: int, of: int, refund: bool, entityId: int, out: bool}>  $found
+     * @param  array<int, array{categoryId: int, counterpartyId: int|null, count: int, of: int, entityId: int, out: bool}>  $found
      * @return array<int, array{categoryId: int, category: string, counterpartyId: int|null, counterparty: string|null, count: int, of: int, refund: bool}>
      */
     private function usable(array $found): array
@@ -172,7 +179,8 @@ final class CategorySuggestions
                 'counterparty' => $name,
                 'count' => $s['count'],
                 'of' => $s['of'],
-                'refund' => $s['refund'],
+                // Money in on a cost: the booking must know it is meant.
+                'refund' => ! $s['out'] && $category->type === AccountType::Expense,
             ];
         }
 

@@ -375,10 +375,7 @@ export default function BankInbox({
                                                             />
                                                         )}
                                                     <BookDialog
-                                                        key={
-                                                            r.suggestion
-                                                                ?.categoryId
-                                                        }
+                                                        key={`${r.suggestion?.categoryId}-${r.suggestion?.counterpartyId}`}
                                                         row={r}
                                                         categories={categoriesFor(
                                                             isOut(r),
@@ -482,14 +479,13 @@ function SuggestionNote({ suggestion: s }: { suggestion: Suggestion }) {
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
             <Lightbulb className="size-3 shrink-0" />
             <span>
-                <span className="text-foreground">{s.category}</span>
+                <span className="text-foreground">
+                    {[s.category, s.counterparty].filter(Boolean).join(' · ')}
+                </span>
                 {' · '}
                 {s.refund
-                    ? t(
-                          'a refund? Earlier payments booked so: :n of :of',
-                          numbers,
-                      )
-                    : t('earlier lines booked so: :n of :of', numbers)}
+                    ? t('a refund? Like :n of :of earlier payments', numbers)
+                    : t('like :n of :of earlier lines', numbers)}
             </span>
         </div>
     );
@@ -511,13 +507,16 @@ function BookMany({
     const [busy, setBusy] = useState(false);
     const known = rows.filter((r) => knownChoice(r) !== null);
     const oneCompany = rows.every((r) => r.entityId === rows[0].entityId);
-    // Costs take money in as well (a refund), so they fit a mixed selection.
     const categories = oneCompany
         ? categoriesFor(rows.some(isOut), rows[0].entityId)
         : [];
-    const chosen = categories.some((c) => String(c.id) === category)
-        ? Number(category)
-        : null;
+    const chosen = categories.find((c) => String(c.id) === category) ?? null;
+    // Money in goes to a cost only when nothing else is selected, where the
+    // list says it is a refund: a receipt caught in "select all" stays out.
+    const fitting =
+        chosen?.type === 'expense' && rows.some(isOut)
+            ? rows.filter(isOut)
+            : rows;
 
     const send = (
         lines: {
@@ -576,9 +575,9 @@ function BookMany({
                         onClick={() =>
                             chosen !== null &&
                             send(
-                                rows.map((r) => ({
+                                fitting.map((r) => ({
                                     id: r.id,
-                                    category_id: chosen,
+                                    category_id: chosen.id,
                                     // The payee is known whatever the category.
                                     counterparty_id:
                                         knownChoice(r)?.counterparty_id ?? null,
@@ -586,7 +585,9 @@ function BookMany({
                             )
                         }
                     >
-                        {t('Book all to this category')}
+                        {t('Book to this category (:n)', {
+                            n: fitting.length,
+                        })}
                     </Button>
                 </div>
             ) : (
@@ -647,6 +648,12 @@ function BookDialog({
         (a) => String(a.id) === form.data.other_account_id,
     );
     const otherCurrency = other && other.currency !== row.currency;
+    const refund =
+        !out &&
+        categories.some(
+            (c) =>
+                c.type === 'expense' && String(c.id) === form.data.category_id,
+        );
 
     const send = (confirmDuplicate: boolean) => {
         form.transform((d) => ({
@@ -698,7 +705,9 @@ function BookDialog({
                                     : t('Book as transfer in')
                                 : out
                                   ? t('Book as expense')
-                                  : t('Book as income')}
+                                  : refund
+                                    ? t('Book as refund')
+                                    : t('Book as income')}
                         </DialogTitle>
                         {duplicate && (
                             <DialogDescription className="flex items-start gap-2 text-warning">

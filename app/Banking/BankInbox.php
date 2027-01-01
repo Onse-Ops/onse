@@ -19,6 +19,7 @@ use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 /**
  * Bank statement lines → books (PRD §5.4 CSV import). Duplicates (same
@@ -188,7 +189,6 @@ final class BankInbox
         // One order for everyone, so two people booking the same lines don't block each other.
         ksort($choices);
         $rows = BankImportRow::query()->whereKey(array_keys($choices))->get()->keyBy('id');
-        $payments = InboxPayment::forLines('bank_import_row_id', array_keys($choices));
         $booked = 0;
         $failed = [];
         foreach ($choices as $id => $choice) {
@@ -197,13 +197,23 @@ final class BankInbox
                 continue;
             }
             try {
-                if (isset($payments[$id]) && ($payments[$id]['invoice'] !== null || $payments[$id]['entryId'] !== null)) {
+                // Asked line by line: booking the one before may have shown what this one pays.
+                $payment = InboxPayment::forLines('bank_import_row_id', [$id])[$id] ?? null;
+                if ($payment !== null && ($payment['invoice'] !== null || $payment['entryId'] !== null)) {
                     throw new LedgerException(__('What it pays is in the books already: booking it as new would count it twice.'), 'row');
                 }
                 $this->book($row, $choice, $user, $post);
                 $booked++;
             } catch (LedgerException $e) {
                 $failed[$id] = $e->getMessage();
+            } catch (Throwable $e) {
+                // E.g. the mail to approvers, sent once the line is saved.
+                report($e);
+                if ($row->fresh()?->status === 'booked') {
+                    $booked++;
+                } else {
+                    $failed[$id] = __('Something went wrong with this line. Try it again on its own.');
+                }
             }
         }
 
