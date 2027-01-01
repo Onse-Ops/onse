@@ -1,0 +1,84 @@
+# Onse on a phone
+
+Status: proposed 2027-01-01. For both editions: nothing here may depend on the edition.
+
+## 1. Today
+
+Measured on every page of both editions with sample data, in Russian (long words), at 390 × 844:
+
+| Of 134 pages                              |     |
+| ----------------------------------------- | --- |
+| Something is cut off and can't be reached | 10  |
+| A table is wider than the screen          | 48  |
+| Buttons and links lower than 36 px        | 43% |
+| Can be installed as an app                | no  |
+
+What that means in use:
+
+- **Lists hide what matters.** Transactions show the date and the entry number; the amount is off screen.
+- **Everything starts too low.** Title, tabs, a description, buttons and five filters come before the first row.
+- **The menu is one button in the top corner**, the hardest place to reach with a thumb.
+- **Recording an expense**, the thing done most on a phone, asks for books and a date before the amount.
+
+## 2. Goals
+
+1. Installed on the home screen it looks and behaves like an app, in both editions, under the instance's own name.
+2. Everyday work is comfortable with one hand: see balances, record an expense, sort the inbox, answer a payment, approve.
+3. Every page works on a phone. Heavy tables (budget grid, payroll, consolidated P&L) can be read there; editing them stays better on a computer.
+4. The desktop looks and works as it does now.
+
+Not goals: an app in the stores, and working without a connection (§6).
+
+## 3. The frame
+
+Below 768 px:
+
+- **Bottom bar**: four places and a **+** in the middle. It is built from `buildNavigation`, so permissions and modules already decide what is there: Home, Transactions, **+**, Inbox (with its count), Menu. Menu opens the whole navigation, with the books switcher, language and account.
+- **+** opens what the person may record: expense, income, transfer.
+- **Header**: the page title and a back arrow, no breadcrumbs. Tabs scroll sideways and bring the active one into view.
+- **Filters** fold into one button that says how many are set.
+- **Sheets from the bottom** instead of centred dialogs and small menus.
+- Room for the notch and the home indicator (`env(safe-area-inset-*)`).
+- Touch targets at least 44 px on a touch screen (`pointer: coarse`), so a laptop keeps its density.
+
+## 4. Lists and tables
+
+One shared way, so that 50 files don't each invent one:
+
+- **Records** (transactions, payments, accounts, invoices, people, files…): each row becomes a line with what it is, a second line of details and the amount on the right; the whole line opens it. Each column says its role once (`title`, `detail`, `amount`, `status`, `hidden`), next to the table it belongs to.
+- **Reports** (P&L, net worth, funding): the first column stays in place; the phone shows the figure and one comparison, chosen with a switch.
+- **Grids** (budget, forecast, payroll): scroll sideways with the first column in place, and say so at the edge.
+
+## 5. Recording
+
+The amount comes first, with a number pad. Books, account and date are filled in from last time and today, and can be changed. The category offers the ones used most. A receipt can be photographed and goes to the entry as an attachment. The form is the same one as on the desktop, in another order, with the same checks.
+
+## 6. Installing it (PWA)
+
+- **Manifest** served by the app, not a static file: name and language of the instance, start at the dashboard, shortcuts to record an expense and to open the inbox. Icons, with a maskable one; colours for light and dark.
+- **Service worker**, as small as possible: keeps the program files of the current version, and shows a page of ours when there is no connection. **It never stores a page, a figure or a document**: a phone that is lost, or lent to a child, must not hold the books after signing out. A test checks this.
+- **A new version** is taken over on the next opening, without an old page calling a server that has moved on.
+- **Settings → Install the app**: how to do it on iPhone and Android.
+- Browsers allow this only over **https** (or on localhost). Onse Home on a home network over plain http can be added to an iPhone's home screen, but Android installs only a shortcut. The guide gets a step for free https inside Tailscale.
+
+## 7. Notifications (last, separate)
+
+Push messages for what is already emailed: a payment that may be blocked, something to approve, the daily digest. Each person turns them on per device. The text shown on a locked screen has no amounts. Needs https. The message passes through Apple's or Google's push service, encrypted.
+
+## 8. Staying that way
+
+`npm run check:mobile` opens every page of both editions at 360 and 390 px and fails when something is cut off, when a page outside a short list of grids scrolls sideways, or when the script of a page breaks. It took 15 seconds for 134 pages in a trial. It runs in CI.
+
+## 9. Delivery
+
+Each part is usable by itself, with a code review before merging.
+
+| #   | What                                                                     |
+| --- | ------------------------------------------------------------------------ |
+| 1   | The phone check (§8), and the ten pages with something cut off           |
+| 2   | The frame (§3): bottom bar, header, filters, sheets, touch targets       |
+| 3   | Installing it (§6), with an access review of what stays on the phone     |
+| 4   | Lists (§4) for everyday pages: transactions, payments, accounts, inboxes |
+| 5   | Recording (§5)                                                           |
+| 6   | The remaining lists, reports and grids                                   |
+| 7   | Notifications (§7)                                                       |
