@@ -2,6 +2,7 @@
 
 namespace App\Actions\Rbac;
 
+use App\Compliance\ComplianceAccess;
 use App\Compliance\DirectorAccess;
 use App\Enums\Permission;
 use App\Enums\RoleSource;
@@ -77,7 +78,7 @@ final class ComplianceGuard
 
     /**
      * Whether $actor holds all the compliance access this account has or
-     * would have once active. Who can't hand it out can't point the login at
+     * would have once active, its own person's papers included. Who can't hand it out can't point the login at
      * another address or switch it on again either.
      */
     public static function covers(User $actor, User $user): bool
@@ -91,7 +92,7 @@ final class ComplianceGuard
         }
         $person = $user->person()->first();
 
-        return $person === null || DirectorAccess::mayGrant($actor, $person);
+        return $person === null || (DirectorAccess::mayGrant($actor, $person, always: true) && ComplianceAccess::mayOpenTo($actor, $person));
     }
 
     /** @return list<Permission> */

@@ -118,7 +118,7 @@ class UserController extends Controller
             ...$this->formOptions(),
             'canSendPasswordLink' => AuthSettings::localAllowedFor($user->email),
             // Owner accounts can only be changed by an owner.
-            'canEdit' => ! $user->access()->isOwner || request()->user()->access()->isOwner,
+            'canEdit' => ! $user->holdsOwnerRole() || request()->user()->access()->isOwner,
         ]);
     }
 
@@ -133,7 +133,7 @@ class UserController extends Controller
 
         $actor = $request->user();
 
-        if ($user->access()->isOwner && ! $actor->access()->isOwner) {
+        if ($user->holdsOwnerRole() && ! $actor->access()->isOwner) {
             abort(403, __('Only an owner can change an owner account.'));
         }
 
@@ -172,7 +172,7 @@ class UserController extends Controller
     {
         abort_if($user->isIntegration(), 404);
         abort_unless(AuthSettings::localAllowedFor($user->email), 404);
-        abort_if($user->access()->isOwner && ! $request->user()->access()->isOwner, 403);
+        abort_if($user->holdsOwnerRole() && ! $request->user()->access()->isOwner, 403);
 
         $status = Password::sendResetLink(['email' => $user->email]);
         Audit::log('password_link_sent', $user, ['sent' => $status === Password::RESET_LINK_SENT]);

@@ -501,7 +501,7 @@ class ComplianceTest extends TestCase
         $edit($manager, $carolRecord->fresh(), ['effective_to' => null])->assertSessionHasErrors('person_id');
 
         // Someone who handles compliance there may.
-        $officer = $this->userWith(['entities.view', 'entities.manage', 'people.view', 'compliance.manage'], $this->opco);
+        $officer = $this->userWith(['entities.view', 'entities.manage', 'people.view', 'compliance.view', 'compliance.manage'], $this->opco);
         $appoint($officer, $self)->assertSessionHasNoErrors();
         $this->assertTrue($manager->fresh()->access()->can(Permission::ComplianceView, $this->opco));
     }
@@ -534,7 +534,7 @@ class ComplianceTest extends TestCase
         $this->officer($this->other, $this->carol);
         $partly = $this->userWith(['users.manage', 'people.view', 'people.manage']);
         $role = Role::create(['name' => 'kyc', 'label' => 'KYC']);
-        $role->syncPermissions(['compliance.manage']);
+        $role->syncPermissions(['compliance.view', 'compliance.manage']);
         $partly->assignRole($role, $this->opco);
         $link($partly, $this->carol, $login->id)->assertSessionHasErrors('user_id');
         $partly->assignRole($role, $this->other);
@@ -564,7 +564,7 @@ class ComplianceTest extends TestCase
 
         // Who handles the files already gets nothing new; neither does a former director.
         $role = Role::create(['name' => 'kyc', 'label' => 'KYC']);
-        $role->syncPermissions(['compliance.manage']);
+        $role->syncPermissions(['compliance.view', 'compliance.manage']);
         $assignment = User::query()->firstWhere('email', 'carol@example.com')->assignRole($role, $this->opco);
         $this->assertNotNull($signIn($this->carol));
         $assignment->delete();
@@ -583,7 +583,7 @@ class ComplianceTest extends TestCase
         $this->assertFalse($carol->fresh()->access()->can(Permission::ComplianceView, $this->opco));
         $toggle($hr, $this->carol->refresh())->assertSessionHasErrors('person');
         $this->assertNotNull($this->carol->refresh()->archived_at);
-        $toggle($this->userWith(['people.view', 'people.manage', 'compliance.manage']), $this->carol)->assertSessionHasNoErrors();
+        $toggle($this->userWith(['people.view', 'people.manage', 'compliance.view', 'compliance.manage']), $this->carol)->assertSessionHasNoErrors();
         $this->assertTrue($carol->fresh()->access()->can(Permission::ComplianceView, $this->opco));
 
         // Without a login nothing is given back.

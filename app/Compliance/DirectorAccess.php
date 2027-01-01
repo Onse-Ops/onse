@@ -44,7 +44,7 @@ final class DirectorAccess
         }
         // `granted`, not `can`: with the compliance module off the record gives
         // nothing yet, but it would once the module is turned on.
-        if (! $actor->access()->granted(Permission::ComplianceManage, $entity)) {
+        if (! self::holds($actor, $entity->id)) {
             throw ValidationException::withMessages(['person_id' => __('This person has a login: as a director they would handle the company\'s compliance files. Only someone who handles them may appoint a director with a login.')]);
         }
     }
@@ -64,6 +64,9 @@ final class DirectorAccess
         if (! self::mayGrant($actor, $person)) {
             throw ValidationException::withMessages(['user_id' => __('This person is a director: with a login they would handle their company\'s compliance files. Only someone who handles them may link one.')]);
         }
+        if (! ComplianceAccess::mayOpenTo($actor, $person)) {
+            throw ValidationException::withMessages(['user_id' => __('This person has compliance files, such as source of funds, and a login would open them. Only someone who can see these files may link one.')]);
+        }
     }
 
     /**
@@ -78,17 +81,28 @@ final class DirectorAccess
         }
     }
 
-    /** Whether $actor holds the compliance right in every company the person directs, now or from a later date. */
-    public static function mayGrant(User $actor, Person $person): bool
+    /**
+     * Whether $actor holds the compliance rights in every company the person
+     * directs, now or from a later date. $always: also while directors get no
+     * access, for changes nobody looks at again when that is turned on.
+     */
+    public static function mayGrant(User $actor, Person $person, bool $always = false): bool
     {
-        if (! ComplianceSettings::directorsManage()) {
+        if (! $always && ! ComplianceSettings::directorsManage()) {
             return true;
         }
 
         return EntityOfficer::query()->where('person_id', $person->id)->where('role', OfficerRole::Director)
             ->where(fn ($q) => $q->whereNull('effective_to')->orWhereDate('effective_to', '>=', now()->toDateString()))
             ->distinct()->pluck('entity_id')
-            ->every(fn ($entityId) => $actor->access()->granted(Permission::ComplianceManage, (int) $entityId));
+            ->every(fn ($entityId) => self::holds($actor, (int) $entityId));
+    }
+
+    /** Both rights a director gets: a role may contain one without the other. */
+    private static function holds(User $actor, int $entityId): bool
+    {
+        return $actor->access()->granted(Permission::ComplianceView, $entityId)
+            && $actor->access()->granted(Permission::ComplianceManage, $entityId);
     }
 
     /**

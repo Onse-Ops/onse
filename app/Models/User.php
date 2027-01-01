@@ -163,6 +163,15 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
+     * Has the owner role, even while deactivated: access() says nobody
+     * inactive is an owner, which must not open the account to others.
+     */
+    public function holdsOwnerRole(): bool
+    {
+        return User::query()->owners()->whereKey($this->id)->exists();
+    }
+
+    /**
      * Grant a role (idempotent).
      */
     public function assignRole(Role|SystemRole|string $role, Entity|int|null $entity = null, RoleSource $source = RoleSource::Manual): RoleAssignment

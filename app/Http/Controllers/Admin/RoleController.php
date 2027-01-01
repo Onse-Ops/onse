@@ -133,6 +133,8 @@ class RoleController extends Controller
      */
     private function syncPermissions(User $actor, Role $role, array $permissions): void
     {
+        // Nobody else changes them between reading and saving.
+        Role::query()->whereKey($role->id)->lockForUpdate()->first();
         $before = $role->permissions();
         $shown = array_map(fn (Permission $p) => $p->value, array_filter(Permission::cases(), Modules::allow(...)));
         $wanted = [...array_intersect($permissions, $shown), ...array_diff($before, $shown)];

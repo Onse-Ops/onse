@@ -2742,6 +2742,7 @@
     "This person already has a line in :currency.": "Esta pessoa já tem uma linha em :currency.",
     "This person cannot sign for the company.": "Esta pessoa não pode assinar em nome da empresa.",
     "This person has a login: as a director they would handle the company's compliance files. Only someone who handles them may appoint a director with a login.": "Esta pessoa tem acesso à aplicação: como administrador trataria dos ficheiros de conformidade da empresa. Só quem trata desses ficheiros pode nomear um administrador com acesso.",
+    "This person has compliance files, such as source of funds, and a login would open them. Only someone who can see these files may link one.": "Esta pessoa tem ficheiros de conformidade, como a origem dos fundos, e um acesso à aplicação abri-los-ia. Só quem pode ver esses ficheiros pode associar um.",
     "This person has no active login. Upload their documents for them.": "Esta pessoa não tem acesso ativo. Carregue os documentos por ela.",
     "This person holds or held roles or shares. Archive them instead.": "Esta pessoa tem ou teve funções ou participações. Arquive-a em vez disso.",
     "This person is a director with a login: restored, they would handle their company's compliance files again. Only someone who handles them may restore this person.": "Esta pessoa é administrador com acesso à aplicação: se for restaurada, voltará a tratar dos ficheiros de conformidade da empresa. Só quem trata desses ficheiros a pode restaurar.",

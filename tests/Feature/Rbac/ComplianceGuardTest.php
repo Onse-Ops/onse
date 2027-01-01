@@ -2,17 +2,20 @@
 
 namespace Tests\Feature\Rbac;
 
+use App\Compliance\ComplianceSettings;
 use App\Enums\Permission;
 use App\Enums\RoleSource;
 use App\Enums\SystemRole;
 use App\Models\Entity;
 use App\Models\Person;
+use App\Models\PersonDocument;
 use App\Models\Role;
 use App\Models\SsoGroupMapping;
 use App\Models\User;
 use App\Modules\Module;
 use App\Modules\Modules;
 use App\Support\Settings;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -189,5 +192,75 @@ class ComplianceGuardTest extends TestCase
         $this->save($this->admin, $user, [['role_id' => $this->id(SystemRole::Compliance), 'entity_id' => null]])->assertSessionHasErrors('assignments');
         $this->admin->assignRole(SystemRole::Compliance);
         $this->save($this->admin, $user, [['role_id' => $this->id(SystemRole::Compliance), 'entity_id' => null]])->assertSessionHasNoErrors();
+    }
+
+    public function test_a_deactivated_owner_is_still_changed_only_by_owners(): void
+    {
+        $former = $this->owner();
+        $keep = [['role_id' => $this->id(SystemRole::Owner), 'entity_id' => null]];
+        $owner = $this->owner();
+        $this->save($owner, $former, $keep, ['is_active' => false])->assertSessionHasNoErrors();
+
+        $this->save($this->admin, $former, $keep, ['email' => 'mine@example.com', 'is_active' => true])->assertForbidden();
+        $this->actingAs($this->admin->fresh())->post(route('admin.users.password-link', $former))->assertForbidden();
+        $this->get(route('admin.users.edit', $former))->assertInertia(fn ($page) => $page->where('canEdit', false));
+        $this->assertFalse($former->fresh()->is_active);
+        $this->save($owner, $former, $keep, ['is_active' => true])->assertSessionHasNoErrors();
+    }
+
+    public function test_a_login_that_opens_someones_compliance_files_is_protected_too(): void
+    {
+        $owner = Person::factory()->create(['email' => 'holder@example.com']);
+        $login = User::factory()->create(['email' => 'holder@example.com']);
+        $link = fn (User $by, ?int $userId) => $this->actingAs($by->fresh())->put(route('persons.update', $owner), ['legal_name' => $owner->legal_name, 'email' => $owner->email, 'user_id' => $userId]);
+        $hr = User::factory()->withRole($this->newRole('hr-admin', ['users.manage', 'people.view', 'people.manage']))->create();
+
+        // An identity paper is no compliance-only file: nothing changes.
+        $paper = $this->paper($owner, 'passport', null);
+        $link($hr, $login->id)->assertSessionHasNoErrors();
+        $this->save($this->admin, $login, [], ['email' => 'moved@example.com'])->assertSessionHasNoErrors();
+        $link($hr, null)->assertSessionHasNoErrors();
+        $this->save($this->admin, $login, [], ['email' => 'holder@example.com'])->assertSessionHasNoErrors();
+
+        foreach ([['source_of_funds', null], ['passport', $this->a->id]] as [$type, $entityId]) {
+            $paper->delete();
+            $paper = $this->paper($owner, $type, $entityId);
+
+            $link($hr, $login->id)->assertSessionHasErrors('user_id');
+            event(new Login('web', $login->fresh(), false));
+            $this->assertNull($owner->refresh()->user_id, 'nor by signing in with the same email');
+
+            $link($this->owner(), $login->id)->assertSessionHasNoErrors();
+            $this->save($this->admin, $login, [], ['email' => 'mine@example.com'])->assertSessionHasErrors('email');
+            // Editing the person with the same login, and unlinking, go on.
+            $link($hr, $login->id)->assertSessionHasNoErrors();
+            $link($hr, null)->assertSessionHasNoErrors();
+        }
+
+        // Kept for company A: compliance there is enough, elsewhere it is not.
+        $elsewhere = User::factory()->withRole(Role::findByName('hr-admin'))->withRole(SystemRole::Compliance, $this->b)->create();
+        $link($elsewhere, $login->id)->assertSessionHasErrors('user_id');
+        $here = User::factory()->withRole(Role::findByName('hr-admin'))->withRole(SystemRole::Compliance, $this->a)->create();
+        $link($here, $login->id)->assertSessionHasNoErrors();
+    }
+
+    public function test_a_directors_login_is_protected_while_directors_get_no_access_and_needs_both_rights(): void
+    {
+        $login = User::factory()->create();
+        $person = Person::factory()->create(['user_id' => $login->id]);
+        $this->a->officers()->create(['person_id' => $person->id, 'role' => 'director', 'can_sign' => true, 'effective_from' => '2020-01-01']);
+        $half = User::factory()->withRole($this->newRole('half', ['users.manage', 'compliance.manage']))->create();
+        $this->save($half, $login, [], ['email' => 'mine@example.com'])->assertSessionHasErrors('email');
+
+        ComplianceSettings::save([...ComplianceSettings::all(), 'directors_manage' => false]);
+        $this->save($this->admin, $login, [], ['email' => 'mine@example.com'])->assertSessionHasErrors('email');
+    }
+
+    private function paper(Person $person, string $type, ?int $entityId): PersonDocument
+    {
+        $paper = new PersonDocument;
+        $paper->forceFill(['person_id' => $person->id, 'entity_id' => $entityId, 'type' => $type, 'path' => 'x/'.uniqid(), 'original_name' => 'x.pdf', 'mime' => 'application/pdf', 'size' => 1])->save();
+
+        return $paper;
     }
 }

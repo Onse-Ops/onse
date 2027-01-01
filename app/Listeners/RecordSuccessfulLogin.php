@@ -2,6 +2,7 @@
 
 namespace App\Listeners;
 
+use App\Compliance\ComplianceAccess;
 use App\Compliance\DirectorAccess;
 use App\Models\Person;
 use App\Models\User;
@@ -41,9 +42,10 @@ class RecordSuccessfulLogin
         $matches = Person::query()->whereNull('user_id')->whereNull('archived_at')
             ->whereRaw('lower(email) = ?', [mb_strtolower($user->email)])->lockForUpdate()->limit(2)->get();
         $person = $matches->count() === 1 ? $matches->first() : null;
-        // Not a director: that login would handle the company's compliance
-        // files, so someone who handles them links it (DirectorAccess).
-        if ($person !== null && DirectorAccess::mayGrant($user, $person)) {
+        // Not a director, whose login would handle the company's compliance
+        // files, nor someone with such files of their own: whoever edits the
+        // email would open them. Someone with that access links these.
+        if ($person !== null && DirectorAccess::mayGrant($user, $person) && ComplianceAccess::mayOpenTo($user, $person)) {
             $person->forceFill(['user_id' => $user->id])->saveQuietly();
             activity('people')->causedBy($user)->performedOn($person)->event('login_linked')
                 ->withProperties(['user_id' => $user->id, 'email' => $user->email])->log('login_linked');
