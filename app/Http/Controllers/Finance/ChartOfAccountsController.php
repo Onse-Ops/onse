@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Finance;
 use App\Enums\AccountType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Ledger\Categories;
 use App\Models\Currency;
 use App\Models\GlAccount;
 use App\Models\User;
@@ -96,6 +97,10 @@ class ChartOfAccountsController extends Controller
         // Accounts the engine relies on must stay usable.
         if (! $structural) {
             unset($data['is_active'], $data['is_intercompany']);
+        }
+
+        if (isset($data['is_active']) && ! $data['is_active']) {
+            Categories::assertUnused($account);
         }
 
         $account->update($data);

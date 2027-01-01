@@ -11,6 +11,8 @@ use App\Models\JournalEntry;
 use App\Models\JournalEntryDescriptionChange;
 use App\Models\JournalLine;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -104,10 +106,7 @@ final class Ledger
             // entity row lock serialises with month close, as in post().
             $entity = Entity::query()->whereKey($entry->entity_id)->lockForUpdate()->firstOrFail();
             if ($this->isPeriodLocked($entity, $entry->date)) {
-                throw new LedgerException(__(':month is closed for :entity. Reopen it to change the description.', [
-                    'month' => $entry->date->format('Y-m'),
-                    'entity' => $entity->code,
-                ]), 'description');
+                throw $this->closed($entity, $entry->date, __(':month is closed for :entity. Reopen it to change the description.', ['month' => $entry->date->format('Y-m'), 'entity' => $entity->code]), 'description');
             }
             $old = $entry->description;
             if ($old === $description) {
@@ -272,11 +271,16 @@ final class Ledger
     public function assertPeriodOpen(Entity $entity, CarbonImmutable $date): void
     {
         if ($this->isPeriodLocked($entity, $date)) {
-            throw new LedgerException(__(':month is closed for :entity. Reopen it or use a date in an open month.', [
-                'month' => $date->format('Y-m'),
-                'entity' => $entity->code,
-            ]), 'date');
+            throw $this->closed($entity, $date, __(':month is closed for :entity. Reopen it or use a date in an open month.', ['month' => $date->format('Y-m'), 'entity' => $entity->code]), 'date');
         }
+    }
+
+    /** Without the accounting module there is no screen to reopen a month: say what comes first. */
+    private function closed(Entity $entity, CarbonImmutable $date, string $message, string $field): LedgerException
+    {
+        return new LedgerException(Modules::on(Module::Accounting) ? $message : __(':month is closed for :entity. To reopen it, an owner first turns on “:module” in Settings → Modules.', [
+            'month' => $date->format('Y-m'), 'entity' => $entity->code, 'module' => Module::Accounting->label(),
+        ]), $field);
     }
 
     /**

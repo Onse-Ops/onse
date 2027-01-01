@@ -413,6 +413,7 @@ function EditForm({
                             'Turned off, it stays in reports but is no longer offered.',
                         )}
                     </p>
+                    <InputError message={form.errors.active} />
                 </div>
             ) : (
                 <p className="text-xs text-muted-foreground">

@@ -112,16 +112,18 @@ final class ChartOfAccounts
             GlAccount::query()->whereKey($parent->id)->lockForUpdate()->first();
 
             $codes = GlAccount::query()->where('entity_id', $parent->entity_id)->pluck('code')->flip();
-            $base = (int) $parent->code;
-            $next = $base + 1;
-            while ($codes->has((string) $next)) {
+            // A header added by hand may be called "OPEX" or "0100": OPEX-1, 0100-1 …
+            $numeric = (string) (int) $parent->code === $parent->code;
+            $code = fn (int $i): string => $numeric ? (string) ((int) $parent->code + $i) : substr($parent->code, 0, 26).'-'.$i;
+            $next = 1;
+            while ($codes->has($code($next))) {
                 $next++;
             }
 
             return GlAccount::query()->create([
                 'entity_id' => $parent->entity_id,
                 'parent_id' => $parent->id,
-                'code' => (string) $next,
+                'code' => $code($next),
                 'name' => $name,
                 'type' => $parent->type->value,
                 'is_postable' => true,

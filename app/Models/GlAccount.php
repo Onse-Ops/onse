@@ -128,8 +128,8 @@ class GlAccount extends Model
     /**
      * Leaves out accounts that mean nothing to people who don't see the chart:
      * with accounting off, the ones only a module that is off would fill,
-     * unless something was booked there. For lists to pick from, never for
-     * checking what was picked.
+     * unless something was booked there or a commitment or wallet rule is set
+     * to. For lists to pick from, never for checking what was picked.
      *
      * @param  Builder<GlAccount>  $query
      */
@@ -139,7 +139,9 @@ class GlAccount extends Model
             return;
         }
         $keys = array_merge(...array_map(fn (Module $m) => Modules::on($m) ? [] : $m->systemAccounts(), Module::cases()));
-        $query->where(fn (Builder $q) => $q->whereNull('system_key')->orWhereNotIn('system_key', $keys)->orWhereHas('lines'));
+        $query->where(fn (Builder $q) => $q->whereNull('system_key')->orWhereNotIn('system_key', $keys)->orWhereHas('lines')
+            ->orWhereIn('id', Commitment::query()->whereNotNull('category_id')->select('category_id'))
+            ->orWhereIn('id', WalletRule::query()->whereNotNull('category_id')->select('category_id')));
     }
 
     /**

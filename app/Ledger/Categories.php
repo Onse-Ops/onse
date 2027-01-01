@@ -3,10 +3,15 @@
 namespace App\Ledger;
 
 use App\Enums\AccountType;
+use App\Models\Commitment;
 use App\Models\Entity;
 use App\Models\GlAccount;
+use App\Models\WalletRule;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Income and spending categories for people who don't read a chart of
@@ -42,12 +47,34 @@ final class Categories
     public static function update(GlAccount $category, string $name, int $lineId, bool $active): void
     {
         DB::transaction(function () use ($category, $name, $lineId, $active) {
-            $category->update(['name' => $name, 'is_active' => $active || ! self::canTurnOff($category)]);
+            $active = $active || ! self::canTurnOff($category);
+            if (! $active) {
+                self::assertUnused($category);
+            }
+            $category->update(['name' => $name, 'is_active' => $active]);
             // One that counts with its parent keeps following it until another line is chosen.
             if (($category->pnl_line_id ?? $category->parent?->pnl_line_id) !== $lineId) {
                 self::mapTo($category, $lineId);
             }
         });
+    }
+
+    /**
+     * Refuses turning off an account that commitments or wallet rules book to:
+     * they would stop without anyone noticing. Says how many, not which: who
+     * edits categories may not see them. Those of a module that is off don't
+     * run, and nobody could change them.
+     */
+    public static function assertUnused(GlAccount $account): void
+    {
+        if (! $account->is_active) {
+            return;
+        }
+        $commitments = Modules::on(Module::Commitments) ? Commitment::query()->where('category_id', $account->id)->where('is_active', true)->count() : 0;
+        $rules = Modules::on(Module::Crypto) ? WalletRule::query()->where('category_id', $account->id)->where('is_active', true)->count() : 0;
+        if ($commitments + $rules > 0) {
+            throw ValidationException::withMessages(['active' => __('It is still in use (commitments: :commitments, wallet rules: :rules). Give them another category first.', ['commitments' => $commitments, 'rules' => $rules])]);
+        }
     }
 
     /** Put an account on a P&L line (null = none), with the sub-accounts that follow it. */

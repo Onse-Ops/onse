@@ -3,11 +3,13 @@
 namespace Tests\Feature\Finance;
 
 use App\Enums\SystemRole;
+use App\Models\Commitment;
 use App\Models\Entity;
 use App\Models\GlAccount;
 use App\Models\PnlLine;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\WalletRule;
 use App\Support\FinanceContext;
 use Illuminate\Support\Facades\DB;
 
@@ -94,6 +96,42 @@ class CategoriesTest extends LedgerTestCase
         $salaries = $this->account($this->home, '6100');
         $update($salaries, ['name' => 'Wages', 'active' => false])->assertSessionHasNoErrors();
         $this->assertSame(['Wages', true], [$salaries->refresh()->name, $salaries->is_active]);
+    }
+
+    public function test_one_that_something_books_to_cannot_be_turned_off(): void
+    {
+        $rent = $this->account($this->home, '6500');
+        $commitment = Commitment::query()->create(['entity_id' => $this->home->id, 'type' => 'expense', 'description' => 'Flat', 'money_account_id' => $this->moneyAccount($this->home)->id, 'category_id' => $rent->id, 'amount' => '5', 'currency_code' => 'EUR', 'every_months' => 1, 'anchor_date' => '2026-01-01', 'next_date' => '2026-01-01', 'is_active' => true]);
+        $rule = WalletRule::query()->create(['entity_id' => $this->home->id, 'name' => 'R', 'action' => 'expense', 'category_id' => $rent->id, 'is_active' => true]);
+        $off = fn () => $this->actingAs($this->editor)->put(route('finance.categories.update', $rent), ['name' => 'Rent', 'pnl_line_id' => $rent->pnl_line_id, 'active' => false]);
+        $message = fn (int $c, int $r) => ['active' => "It is still in use (commitments: {$c}, wallet rules: {$r}). Give them another category first."];
+
+        $off()->assertSessionHasErrors($message(1, 1));
+        $this->assertSame(['Office and rent', true], [$rent->refresh()->name, $rent->is_active], 'nothing is half saved');
+        // Nor in the chart; everything else about it can change.
+        $this->actingAs($this->owner())->put(route('finance.chart.update', $rent), ['name' => 'Rent', 'is_active' => false])->assertSessionHasErrors($message(1, 1));
+        $this->put(route('finance.chart.update', $rent), ['name' => 'Rent', 'is_active' => true])->assertSessionHasNoErrors();
+
+        $commitment->forceFill(['is_active' => false])->save();
+        $off()->assertSessionHasErrors($message(0, 1));
+        $rule->delete();
+        $off()->assertSessionHasNoErrors();
+        $this->assertFalse($rent->refresh()->is_active);
+        // Already off: it can still be renamed when something old points to it.
+        $commitment->forceFill(['is_active' => true])->save();
+        $off()->assertSessionHasNoErrors();
+    }
+
+    public function test_codes_under_a_group_someone_named_themselves(): void
+    {
+        $group = fn (string $code) => GlAccount::query()->create(['entity_id' => $this->home->id, 'code' => $code, 'name' => "G {$code}", 'type' => 'expense', 'is_postable' => false]);
+        foreach (['OPEX' => ['OPEX-1', 'OPEX-2'], '0100' => ['0100-1', '0100-2'], '9000' => ['9001', '9002'], str_repeat('9', 32) => [str_repeat('9', 26).'-1', str_repeat('9', 26).'-2']] as $code => $expected) {
+            $g = $group((string) $code);
+            foreach ($expected as $i => $want) {
+                $this->actingAs($this->editor)->post(route('finance.categories.store'), $this->input(['name' => "{$code}/{$i}", 'group_id' => $g->id]))->assertSessionHasNoErrors();
+                $this->assertSame($want, GlAccount::query()->where('name', "{$code}/{$i}")->sole()->code);
+            }
+        }
     }
 
     public function test_one_that_counts_with_its_parent_keeps_following_it(): void

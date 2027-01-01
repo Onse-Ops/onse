@@ -11,6 +11,7 @@ use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
 use App\Models\PostingRule;
 use App\Models\User;
+use App\Models\WalletRule;
 use App\Modules\Module;
 use App\Modules\Modules;
 use App\Support\FinanceContext;
@@ -124,7 +125,7 @@ class AccountingModuleTest extends LedgerTestCase
         $this->assertTrue(app(Ledger::class)->isPeriodLocked($this->home, CarbonImmutable::parse('2026-05-10')));
         $this->off(Module::Accounting);
 
-        $this->expense('2026-05-10')->assertSessionHasErrors('date');
+        $this->expense('2026-05-10')->assertSessionHasErrors(['date' => '2026-05 is closed for HOME. To reopen it, an owner first turns on “Accounting tools” in Settings → Modules.']);
         $this->post(route('finance.periods.unlock', $this->home), ['month' => '2026-05'])->assertNotFound();
         $this->assertTrue(app(Ledger::class)->isPeriodLocked($this->home, CarbonImmutable::parse('2026-05-10')));
         $this->assertSame(0, JournalEntry::query()->count());
@@ -185,8 +186,17 @@ class AccountingModuleTest extends LedgerTestCase
         $this->assertContains($this->account($this->home, '6100')->id, $ids, 'salaries can be paid without payroll');
         $this->assertContains($this->account($this->home, '2550')->id, $ids);
 
+        // What a commitment or a wallet rule is set to stays, or its form would look empty.
+        $this->actingAs($this->owner)->post(route('finance.commitments.store'), [
+            'entity_id' => $this->home->id, 'type' => 'expense', 'description' => 'Plan', 'money_account_id' => $this->bank->id, 'category_id' => $this->account($this->home, '2100')->id,
+            'amount' => '5', 'every_months' => 1, 'next_date' => '2026-06-12', 'payment_method' => 'transfer', 'responsible_ids' => [$this->owner->id],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(['2100'], $offered());
+        WalletRule::query()->create(['entity_id' => $this->home->id, 'name' => 'R', 'action' => 'expense', 'category_id' => $this->account($this->home, '2200')->id]);
+        $this->assertSame(['2100', '2200'], $offered());
+
         // One in use stays, and picking a hidden one is still valid: the list is shorter, the rules are the same.
         $this->actingAs($this->owner)->post(route('finance.transactions.store', 'expense'), ['entity_id' => $this->home->id, 'date' => '2026-06-02', 'money_account_id' => $this->bank->id, 'category_id' => $this->account($this->home, '2310')->id, 'amount' => '5', 'description' => 'VAT', 'post' => true])->assertSessionHasNoErrors();
-        $this->assertSame(['2310'], $offered());
+        $this->assertSame(['2100', '2200', '2310'], $offered());
     }
 }
