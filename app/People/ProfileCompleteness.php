@@ -4,6 +4,8 @@ namespace App\People;
 
 use App\Models\Person;
 use App\Models\PersonDocument;
+use App\Modules\Module;
+use App\Modules\Modules;
 
 /**
  * What the profile wizard still needs from a person. Each item names the
@@ -29,7 +31,8 @@ final class ProfileCompleteness
             ['key' => 'tax_id', 'label' => __('Tax ID'), 'step' => 'tax', 'done' => filled($person->tax_id)],
             ['key' => 'address', 'label' => __('Address'), 'step' => 'tax', 'done' => filled($person->address)],
             ['key' => 'identity_document', 'label' => __('Passport or ID card'), 'step' => 'documents', 'done' => $hasIdentity],
-            ['key' => 'payout', 'label' => __('Payout details'), 'step' => 'payout', 'done' => $hasPayout],
+            // Only asked of people we may pay.
+            ...(Modules::on(Module::Employment) ? [['key' => 'payout', 'label' => __('Payout details'), 'step' => 'payout', 'done' => $hasPayout]] : []),
         ];
         $done = count(array_filter($items, fn (array $i) => $i['done']));
 

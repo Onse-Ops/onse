@@ -7,6 +7,7 @@ use App\Enums\Permission;
 use App\Models\MoneyAccount;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Modules\Module;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -18,6 +19,11 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Book a wallet inbox transfer: expense, income, fee, transfer (own account), intercompany, link (to an entry) or ignore. Creates a draft unless post is true.')]
 class CategoriseWalletTxTool extends OnseTool
 {
+    public function modules(): array
+    {
+        return [Module::Crypto];
+    }
+
     protected function run(Request $request, User $user): Response
     {
         $data = $request->validate([

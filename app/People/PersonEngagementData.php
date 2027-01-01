@@ -16,12 +16,15 @@ use App\Models\Engagement;
 use App\Models\Entity;
 use App\Models\Person;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\People\TimeOff\PeopleCalendar;
 use Brick\Math\BigDecimal;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Engagements, pay and agreements of a person, filtered by what the viewer
- * may see per entity. Salary amounts need compensation.view in the
+ * may see per entity; null for the parts whose module is off. Salary amounts need compensation.view in the
  * engagement's entity (or being that person).
  */
 final class PersonEngagementData
@@ -36,11 +39,12 @@ final class PersonEngagementData
         $hideHr = fn (int $entityId): bool => $self && ! $user->can(Permission::PeopleManage->value, $entityId);
         $visibleEntities = $self ? null : $user->access()->entityIdsWith(Permission::PeopleView);
 
-        $engagements = $person->engagements()->with(['entity:id,code,name,annual_leave_days,notice_period_days', 'manager:id,legal_name,preferred_name', 'compensations'])
+        $employment = Modules::on(Module::Employment);
+        $engagements = ! $employment ? new Collection : $person->engagements()->with(['entity:id,code,name,annual_leave_days,notice_period_days', 'manager:id,legal_name,preferred_name', 'compensations'])
             ->when($visibleEntities !== null, fn ($q) => $q->whereIn('entity_id', $visibleEntities))
             ->get();
 
-        $agreements = Agreement::query()->where('person_id', $person->id)->with('entity:id,code')
+        $agreements = ! Modules::on(Module::Agreements) ? null : Agreement::query()->where('person_id', $person->id)->with('entity:id,code')
             ->orderByDesc('created_at')->get()
             ->filter(fn (Agreement $a) => $a->status === AgreementStatus::Draft && $hideHr($a->entity_id)
                 ? false
@@ -89,7 +93,7 @@ final class PersonEngagementData
                     ])->values()->all()
                     : null,
             ])->values(),
-            'agreements' => $agreements->map(fn (Agreement $a) => [
+            'agreements' => $agreements?->map(fn (Agreement $a) => [
                 'id' => $a->id,
                 'title' => $a->title,
                 'type' => DocumentTypes::label($a->type),
@@ -101,7 +105,7 @@ final class PersonEngagementData
             ])->values(),
             'timeOff' => PeopleCalendar::forPerson($user, $person),
             'timeOffTypes' => TimeOffType::options(),
-            'payout' => $canManagePayout || $self ? [
+            'payout' => $employment && ($canManagePayout || $self) ? [
                 'current' => $person->payout_details,
                 'pending' => $person->payout_pending,
                 'pendingAt' => $person->payout_pending_at?->toIso8601String(),
@@ -112,7 +116,7 @@ final class PersonEngagementData
                 'canApprove' => $canDecide = PeopleAccess::canDecidePayout($user, $person),
                 'selfApproval' => $canDecide && $self,
             ] : null,
-            'engagementOptions' => [
+            'engagementOptions' => ! $employment ? null : [
                 'entities' => Entity::query()->accessibleBy($user, Permission::PeopleManage)->selectable($engagements->pluck('entity_id'))->orderBy('code')->get(['id', 'code', 'name']),
                 'types' => EngagementType::options(),
                 'statuses' => EngagementStatus::options(),

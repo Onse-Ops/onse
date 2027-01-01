@@ -6,8 +6,8 @@ use App\Compliance\Parties;
 use App\Enums\Permission;
 use App\Models\PersonDocument;
 use App\Models\User;
+use App\Modules\Module;
 use App\Notifications\PersonDocumentExpiring;
-use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Notification;
 
 /**
@@ -16,13 +16,18 @@ use Illuminate\Support\Facades\Notification;
  * companies where the person is an officer or beneficial owner (for a file
  * kept for one company: that company only). A new expiry date re-arms it.
  */
-class ComplianceRemindersCommand extends Command
+class ComplianceRemindersCommand extends ModuleCommand
 {
     public const DAYS_AHEAD = 30;
 
     protected $signature = 'compliance:reminders';
 
     protected $description = 'Warn people and compliance managers about ID and compliance documents that expire soon';
+
+    public function module(): Module
+    {
+        return Module::Compliance;
+    }
 
     public function handle(Parties $parties): int
     {

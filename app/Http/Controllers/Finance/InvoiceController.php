@@ -26,6 +26,8 @@ use App\Models\MoneyAccount;
 use App\Models\TaxRate;
 use App\Models\User;
 use App\Models\Wallet;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Notifications\InvoiceSent;
 use App\Support\CurrentEntity;
 use App\Support\Like;
@@ -575,7 +577,7 @@ class InvoiceController extends Controller
             'moneyAccounts' => MoneyAccount::query()->active()->whereIn('entity_id', $ids)->orderBy('currency_code')->orderBy('name')
                 ->get(['id', 'entity_id', 'name', 'currency_code', 'type', 'identifier', 'pays_payroll'])
                 ->map(fn (MoneyAccount $m) => ['id' => $m->id, 'entityId' => $m->entity_id, 'name' => $m->name, 'currency' => $m->currency_code, 'type' => $m->type->value, 'identifier' => $m->identifier])->values(),
-            'wallets' => Wallet::query()->where('is_active', true)->whereIn('entity_id', $ids)->with('tokens:id,wallet_id,token,currency_code')->orderBy('chain')->get()
+            'wallets' => ! Modules::on(Module::Crypto) ? [] : Wallet::query()->where('is_active', true)->whereIn('entity_id', $ids)->with('tokens:id,wallet_id,token,currency_code')->orderBy('chain')->get()
                 ->map(fn (Wallet $w) => [
                     'id' => $w->id, 'entityId' => $w->entity_id, 'label' => $w->label, 'address' => $w->address,
                     'network' => (string) config("crypto.chains.{$w->chain}.name", $w->chain),

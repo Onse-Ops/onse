@@ -13,6 +13,8 @@ use App\Models\EntityOfficer;
 use App\Models\EntityOwnership;
 use App\Models\Person;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\People\Onboarding;
 use App\People\PeopleAccess;
 use App\People\PersonEngagementData;
@@ -69,9 +71,10 @@ class PersonController extends Controller
             ->orderBy('legal_name');
 
         // Onboarding status is HR's view: only for people the viewer manages.
-        $row = function (Person $p) use ($user, $canManageAny) {
+        $employment = Modules::on(Module::Employment);
+        $row = function (Person $p) use ($user, $canManageAny, $employment) {
             $onboarding = $canManageAny && PeopleAccess::can($user, $p, Permission::PeopleManage)
-                ? Onboarding::for($p, $p->active_engagements_count > 0)
+                ? Onboarding::for($p, $employment && $p->active_engagements_count > 0)
                 : null;
 
             return [
@@ -103,7 +106,8 @@ class PersonController extends Controller
             'persons' => $persons,
             'filters' => ['search' => $search, 'archived' => $archived, 'pending' => $pending],
             'currentEntity' => $current ? ['id' => $current->id, 'code' => $current->code] : null,
-            'canManage' => $user->access()->canAnywhere(Permission::PeopleManage),
+            'canManage' => $canManageAny,
+            'canAdd' => self::canAdd($user),
         ]);
     }
 
@@ -115,6 +119,7 @@ class PersonController extends Controller
         $canManage = PeopleAccess::can($user, $person, Permission::PeopleManage);
         $visible = Entity::query()->accessibleBy($user, Permission::EntitiesView)->pluck('id')->all();
         $today = CarbonImmutable::today();
+        $structure = Modules::on(Module::Structure);
 
         return Inertia::render('people/persons/show', [
             'person' => [
@@ -125,7 +130,7 @@ class PersonController extends Controller
                 'archived' => $person->archived_at !== null,
                 'user' => $person->user ? ['id' => $person->user->id, 'name' => $person->user->name, 'email' => $person->user->email] : null,
             ],
-            'roles' => $person->officerRoles()->with('entity:id,code,name')->whereIn('entity_id', $visible)
+            'roles' => ! $structure ? null : $person->officerRoles()->with('entity:id,code,name')->whereIn('entity_id', $visible)
                 ->orderByRaw('effective_to is not null')->orderByDesc('effective_from')->get()
                 ->map(fn (EntityOfficer $o) => [
                     'id' => $o->id,
@@ -137,7 +142,7 @@ class PersonController extends Controller
                     'effectiveTo' => $o->effective_to?->toDateString(),
                     'isActive' => $o->isActiveOn($today),
                 ]),
-            'shareholdings' => $person->shareholdings()->with('entity:id,code,name')->whereIn('entity_id', $visible)
+            'shareholdings' => ! $structure ? null : $person->shareholdings()->with('entity:id,code,name')->whereIn('entity_id', $visible)
                 ->orderByRaw('effective_to is not null')->orderByDesc('effective_from')->get()
                 ->map(fn (EntityOwnership $o) => [
                     'id' => $o->id,
@@ -159,11 +164,21 @@ class PersonController extends Controller
         ]);
     }
 
+    /**
+     * Without a global grant a new person starts with an engagement in one of
+     * the user's companies, so that needs employment to be on.
+     */
+    private static function canAdd(User $user): bool
+    {
+        return $user->can(Permission::PeopleManage->value)
+            || (Modules::on(Module::Employment) && $user->access()->canAnywhere(Permission::PeopleManage));
+    }
+
     public function create(Request $request): Response
     {
         /** @var User $user */
         $user = $request->user();
-        abort_unless($user->access()->canAnywhere(Permission::PeopleManage), 403);
+        abort_unless(self::canAdd($user), 403);
 
         return Inertia::render('people/persons/form', [
             'person' => null,
@@ -180,13 +195,13 @@ class PersonController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        abort_unless($user->access()->canAnywhere(Permission::PeopleManage), 403);
+        abort_unless(self::canAdd($user), 403);
         $global = $user->can(Permission::PeopleManage->value);
 
         $engagement = null;
         // Global people managers may add someone without an engagement; an
         // engagement they did not fill in (no title) is ignored, not an error.
-        if (! $global || $request->filled('engagement.title')) {
+        if (! $global || (Modules::on(Module::Employment) && $request->filled('engagement.title'))) {
             $engagement = $request->validate([
                 'engagement.entity_id' => ['required', 'integer', 'exists:entities,id'],
                 'engagement.type' => ['required', Rule::enum(EngagementType::class)],

@@ -21,6 +21,8 @@ use App\Models\Person;
 use App\Models\PersonDocument;
 use App\Models\RecurringTemplate;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Support\Like;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -157,6 +159,17 @@ class ActivityController extends Controller
     private static function url(?Model $s): ?string
     {
         $col = fn (string $k) => $s?->getAttribute($k);
+        // The page is gone while its module is off.
+        $module = match (true) {
+            $s instanceof PayrollRun, $s instanceof PayrollLine, $s instanceof PayrollPayment => Module::Payroll,
+            $s instanceof Agreement => Module::Agreements,
+            $s instanceof EquityGrant => Module::Equity,
+            $s instanceof BudgetVersion => Module::Budgets,
+            default => null,
+        };
+        if ($module !== null && ! Modules::on($module)) {
+            return null;
+        }
 
         return match (true) {
             $s instanceof Person => route('persons.show', $s->getKey()),

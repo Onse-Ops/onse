@@ -17,6 +17,8 @@ use App\Models\Currency;
 use App\Models\DocumentType;
 use App\Models\PnlLine;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\People\AgreementRenderer;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -30,11 +32,23 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[Description('Allowed values for the write tools: currencies, P&L line codes, budget versions, and the choice lists (account types, engagement types, pay periods, officer roles, agreement types, counterparty kinds) and the agreement templates with the {{fill.*}} blanks each asks for. Call once before importing.')]
 class ReferenceDataTool extends OnseTool
 {
+    /** List => the module whose tools use it. */
+    private const MODULES = [
+        'budget_versions' => Module::Budgets,
+        'engagement_types' => Module::Employment,
+        'engagement_statuses' => Module::Employment,
+        'pay_periods' => Module::Employment,
+        'officer_roles' => Module::Structure,
+        'agreement_types' => Module::Agreements,
+        'agreement_templates' => Module::Agreements,
+        'equity_grant_types' => Module::Equity,
+    ];
+
     protected function run(Request $request, User $user): Response
     {
         $values = fn (array $cases) => array_map(fn ($c) => $c->value, $cases);
 
-        return $this->json([
+        $lists = [
             'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->get(['code', 'name', 'kind'])->toArray(),
             'pnl_lines' => PnlLine::query()->ordered()->get()->map(fn (PnlLine $l) => ['code' => $l->code, 'name' => $l->name, 'kind' => $l->kind, 'type' => $l->type])->values(),
             'budget_versions' => ! $user->access()->canAnywhere(Permission::BudgetView) ? [] : BudgetVersion::query()->orderByDesc('year')->get()->map(fn (BudgetVersion $v) => ['id' => $v->id, 'year' => $v->year, 'name' => $v->name, 'status' => $v->status->value])->values(),
@@ -53,7 +67,12 @@ class ReferenceDataTool extends OnseTool
             'counterparty_kinds' => $values(CounterpartyKind::cases()),
             'transaction_types' => ['expense', 'income', 'transfer'],
             'equity_grant_types' => ['options', 'rsu', 'shares', 'phantom'],
-        ]);
+        ];
+
+        // Lists for tools that are not there while their module is off.
+        $off = array_keys(array_filter(self::MODULES, fn (Module $m) => ! Modules::on($m)));
+
+        return $this->json(array_diff_key($lists, array_flip($off)));
     }
 
     /** @return array<string, mixed> */

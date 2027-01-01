@@ -10,8 +10,8 @@ use App\Ledger\LedgerException;
 use App\Ledger\Money;
 use App\Ledger\Operations\RecordCashflow;
 use App\Models\Commitment;
+use App\Modules\Module;
 use Carbon\CarbonImmutable;
-use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  * for those set to (PRD §5.4). Drafts are reviewed and posted by people; a
  * missed run catches up (max 12 drafts at once).
  */
-class CommitmentsRunCommand extends Command
+class CommitmentsRunCommand extends ModuleCommand
 {
     protected $signature = 'commitments:run';
 
@@ -27,6 +27,11 @@ class CommitmentsRunCommand extends Command
     protected $aliases = ['recurring:run'];
 
     protected $description = 'Lay out expected payments, move due commitments on and create their drafts';
+
+    public function module(): Module
+    {
+        return Module::Commitments;
+    }
 
     public function handle(RecordCashflow $cashflow, ExpectedPayments $expected, PaymentMatcher $matcher): int
     {

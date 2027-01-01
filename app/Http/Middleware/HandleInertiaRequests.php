@@ -60,7 +60,7 @@ class HandleInertiaRequests extends Middleware
             // Per Inbox tab, so each tab shows what waits there.
             'inboxCounts' => fn () => $user instanceof User ? $this->inboxCounts($user) : [],
             // Sidebar badge on the people calendar: time off waiting for this user's decision.
-            'timeOffCount' => fn () => $user instanceof User && Modules::on(Module::Employment) ? count(app(PeopleCalendar::class)->toDecide($user)) : 0,
+            'timeOffCount' => fn () => $user instanceof User ? count(app(PeopleCalendar::class)->toDecide($user)) : 0,
             'auth' => [
                 'user' => $user,
                 'ssoLinked' => $user instanceof User && $user->isSsoLinked(),
@@ -75,7 +75,7 @@ class HandleInertiaRequests extends Middleware
                     'agreements.manage:global' => $user->access()->can(Permission::AgreementsManage),
                     'compliance.manage:global' => $user->access()->can(Permission::ComplianceManage),
                     // The people calendar: anyone with a person record, or who reads people.
-                    'calendar' => Modules::on(Module::Employment) && PeopleCalendar::canOpen($user),
+                    'calendar' => PeopleCalendar::canOpen($user),
                     // The payments calendar: finance, or whoever looks after a commitment.
                     'payments' => Modules::on(Module::Commitments) && PaymentCalendar::canOpen($user),
                 ] : [],

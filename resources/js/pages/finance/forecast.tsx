@@ -16,6 +16,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useModules } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import { formatDate, formatMonth } from '@/lib/intl';
 import { forecast } from '@/routes/finance';
@@ -77,6 +78,7 @@ export default function Forecast({
     currency,
 }: Props) {
     const { t, locale } = useTrans();
+    const on = useModules();
     const c = report.currency;
     const consolidated = filters.entity === 'all';
     const months = report.months;
@@ -180,12 +182,14 @@ export default function Forecast({
                         {t(
                             'Nothing planned yet. Add recurring payments or pay records to see the coming months.',
                         )}{' '}
-                        <Link
-                            href={commitments.index()}
-                            className="underline underline-offset-4"
-                        >
-                            {t('Add a commitment')}
-                        </Link>
+                        {on('commitments') && (
+                            <Link
+                                href={commitments.index()}
+                                className="underline underline-offset-4"
+                            >
+                                {t('Add a commitment')}
+                            </Link>
+                        )}
                     </p>
                 ) : (
                     <div className="surface overflow-x-auto">
@@ -310,19 +314,23 @@ export default function Forecast({
                     {t(
                         'Built from active recurring payments (each on its date) and pay records (prorated like the payroll draft), at today’s rates. Employer taxes, one-off costs, drafts and unpaid bills are not included. Months whose payroll is already paid are skipped.',
                     )}{' '}
-                    <Link
-                        href={commitments.index()}
-                        className="underline underline-offset-4"
-                    >
-                        {t('Recurring payments')}
-                    </Link>
-                    {' · '}
-                    <Link
-                        href={payroll.index()}
-                        className="underline underline-offset-4"
-                    >
-                        {t('Payroll')}
-                    </Link>
+                    {on('commitments') && (
+                        <Link
+                            href={commitments.index()}
+                            className="underline underline-offset-4"
+                        >
+                            {t('Recurring payments')}
+                        </Link>
+                    )}
+                    {on('commitments') && on('payroll') && ' · '}
+                    {on('payroll') && (
+                        <Link
+                            href={payroll.index()}
+                            className="underline underline-offset-4"
+                        >
+                            {t('Payroll')}
+                        </Link>
+                    )}
                 </p>
                 <MissingRates rates={report.missingRates} />
             </div>

@@ -19,6 +19,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useModules } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import { monthName } from '@/lib/intl';
 import { formatNumber, sumDecimals } from '@/lib/money';
@@ -56,6 +57,7 @@ export default function BudgetShow({
     can,
 }: Props) {
     const { t, locale } = useTrans();
+    const on = useModules();
     const errors = usePage().props.errors as Record<string, string>;
     const [edits, setEdits] = useState<Record<string, Record<string, string>>>(
         {},
@@ -243,9 +245,11 @@ export default function BudgetShow({
                                 <option value="from_actuals">
                                     {t('Copy last year’s actuals')}
                                 </option>
-                                <option value="from_compensation">
-                                    {t('Payroll from current pay')}
-                                </option>
+                                {on('employment') && (
+                                    <option value="from_compensation">
+                                        {t('Payroll from current pay')}
+                                    </option>
+                                )}
                             </NativeSelect>
                             {(helper.action === 'spread' ||
                                 helper.action === 'adjust') && (

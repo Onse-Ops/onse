@@ -9,13 +9,13 @@ use App\Models\BudgetVersion;
 use App\Models\Entity;
 use App\Models\PnlLine;
 use App\Models\User;
+use App\Modules\Module;
 use App\Notifications\BudgetOverrun;
 use App\Pnl\PnlReport;
 use App\Support\Settings;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
-use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -24,11 +24,16 @@ use Illuminate\Support\Facades\Notification;
  * Daily: cost lines over an approved budget by more than the threshold in
  * this or last month notify the owner and finance (once per line and month).
  */
-class PnlAlertsCommand extends Command
+class PnlAlertsCommand extends ModuleCommand
 {
     protected $signature = 'pnl:alerts';
 
     protected $description = 'Notify about P&L cost lines over budget';
+
+    public function module(): Module
+    {
+        return Module::Budgets;
+    }
 
     public function handle(PnlReport $report): int
     {

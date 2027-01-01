@@ -5,6 +5,8 @@ namespace App\Commitments;
 use App\Enums\InvoiceStatus;
 use App\Models\ExpectedPayment;
 use App\Models\InvoicePayment;
+use App\Modules\Module;
+use App\Modules\Modules;
 
 /** What the bank and wallet inboxes say about a line that pays an expected payment. */
 final class InboxPayment
@@ -16,6 +18,10 @@ final class InboxPayment
      */
     public static function forLines(string $column, array $ids): array
     {
+        if (! Modules::on(Module::Commitments)) {
+            return [];
+        }
+
         return ExpectedPayment::query()->with(['commitment.lastEntry.reversedBy', 'journalEntry.reversedBy', 'invoice.payments'])->whereIn($column, $ids)->get()
             ->mapWithKeys(function (ExpectedPayment $p) use ($column) {
                 $entryId = $p->invoice !== null ? self::invoiceEntryId($p) : $p->ownEntry()?->id;
@@ -26,7 +32,8 @@ final class InboxPayment
                     'categoryId' => $p->commitment->category_id,
                     'counterpartyId' => $p->commitment->counterparty_id,
                     // It pays this document: booking it as an expense too would count it twice.
-                    'invoice' => $p->invoice !== null && $entryId === null ? ['number' => $p->invoice->number, 'url' => route('finance.invoices.show', $p->invoice)] : null,
+                    // So it is named even while its page is gone (no url).
+                    'invoice' => $p->invoice !== null && $entryId === null ? ['number' => $p->invoice->number, 'url' => Modules::on(Module::Invoicing) ? route('finance.invoices.show', $p->invoice) : null] : null,
                     // In the books already (recorded by hand, a draft, the invoice's payment): link the line to that entry.
                     'entryId' => $entryId,
                 ]];

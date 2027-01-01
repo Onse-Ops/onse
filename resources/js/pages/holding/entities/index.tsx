@@ -16,6 +16,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useModules } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import { countryName } from '@/lib/intl';
 import { cn } from '@/lib/utils';
@@ -57,6 +58,7 @@ export default function EntitiesIndex({
     currentEntityId,
 }: Props) {
     const { t, locale } = useTrans();
+    const structure = useModules()('structure');
     const [search, setSearch] = useState(filters.search);
 
     const apply = (next: Partial<Filters>) =>
@@ -137,7 +139,9 @@ export default function EntitiesIndex({
                                 <TableHead>{t('Name')}</TableHead>
                                 <TableHead>{t('Country')}</TableHead>
                                 <TableHead>{t('Currency')}</TableHead>
-                                <TableHead>{t('Groups')}</TableHead>
+                                {structure && (
+                                    <TableHead>{t('Groups')}</TableHead>
+                                )}
                                 <TableHead>{t('Status')}</TableHead>
                             </TableRow>
                         </TableHeader>
@@ -145,7 +149,7 @@ export default function EntitiesIndex({
                             {rows.length === 0 && (
                                 <TableRow>
                                     <TableCell
-                                        colSpan={6}
+                                        colSpan={structure ? 6 : 5}
                                         className="py-8 text-center text-muted-foreground"
                                     >
                                         {t('No entities yet.')}
@@ -182,13 +186,18 @@ export default function EntitiesIndex({
                                     <TableCell className="font-mono">
                                         {e.currency}
                                     </TableCell>
-                                    <TableCell>
-                                        <div className="flex flex-wrap gap-1">
-                                            {e.groups.map((g) => (
-                                                <GroupBadge key={g.id} {...g} />
-                                            ))}
-                                        </div>
-                                    </TableCell>
+                                    {structure && (
+                                        <TableCell>
+                                            <div className="flex flex-wrap gap-1">
+                                                {e.groups.map((g) => (
+                                                    <GroupBadge
+                                                        key={g.id}
+                                                        {...g}
+                                                    />
+                                                ))}
+                                            </div>
+                                        </TableCell>
+                                    )}
                                     <TableCell>
                                         <Badge
                                             variant={

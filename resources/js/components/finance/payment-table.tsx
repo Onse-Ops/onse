@@ -76,7 +76,8 @@ export type Payment = {
     canResolve: boolean;
     /** Found in the bank or wallet data, not only said by a person. */
     seen: boolean;
-    invoice: { number: string | null; url: string } | null;
+    /** No url while invoicing is off. */
+    invoice: { number: string | null; url: string | null } | null;
     entryUrl: string | null;
     /** Lines that could be it (for those who may book them). */
     suggestions: Suggestion[];
@@ -183,7 +184,14 @@ export function PaymentTable({
                             <TableCell>
                                 <div className="font-medium">
                                     {p.name}
-                                    {(p.invoice || p.entryUrl) && (
+                                    {p.invoice && !p.invoice.url && (
+                                        <span className="ms-2 text-xs font-normal text-muted-foreground">
+                                            {p.invoice.number ?? t('Draft')}
+                                        </span>
+                                    )}
+                                    {(p.invoice
+                                        ? p.invoice.url
+                                        : p.entryUrl) && (
                                         <Link
                                             href={p.invoice?.url ?? p.entryUrl!}
                                             className="ms-2 text-xs font-normal text-muted-foreground hover:underline"

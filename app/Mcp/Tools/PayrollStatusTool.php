@@ -8,6 +8,7 @@ use App\Models\Entity;
 use App\Models\PayrollLine;
 use App\Models\PayrollRun;
 use App\Models\User;
+use App\Modules\Module;
 use Brick\Math\BigDecimal;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -21,6 +22,11 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[Description('Recent payroll runs: month, entity, status, net pay and what is still to pay per currency, and how many people are fully paid.')]
 class PayrollStatusTool extends OnseTool
 {
+    public function modules(): array
+    {
+        return [Module::Payroll];
+    }
+
     protected function run(Request $request, User $user): Response
     {
         $runs = PayrollRun::query()->with(['entity:id,code', 'lines.paymentItems.payment'])

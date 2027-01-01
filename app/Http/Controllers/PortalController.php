@@ -13,6 +13,8 @@ use App\Models\EquityGrant;
 use App\Models\PayrollLine;
 use App\Models\Person;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Notifications\PayoutDetailsChanged;
 use App\Payroll\PaymentMethods;
 use App\People\PayoutNetworks;
@@ -51,16 +53,16 @@ class PortalController extends Controller
             ] : null,
             ...($person ? app(PersonEngagementData::class)->forShow($user, $person) : []),
             'recordings' => app(RuleSubmissions::class)->for($user),
-            'payslips' => $person ? $this->payslips($person) : [],
-            'grants' => $person ? EquityGrant::query()->with(['plan.entity:id,code', 'events'])->where('person_id', $person->id)->get()
+            'payslips' => $person && Modules::on(Module::Payroll) ? $this->payslips($person) : null,
+            'grants' => $person && Modules::on(Module::Equity) ? EquityGrant::query()->with(['plan.entity:id,code', 'events'])->where('person_id', $person->id)->get()
                 ->map(fn (EquityGrant $g) => [
                     'id' => $g->id, 'entity' => $g->plan->entity->code, 'plan' => $g->plan->name, 'type' => $g->type, 'quantity' => $g->quantity,
                     ...app(Vesting::class)->summary($g, CarbonImmutable::today()),
                 ])->values() : [],
             'profile' => $person ? ProfileCompleteness::for($person) : null,
             'activity' => ActivityController::recent($user, limit: 8, mine: true),
-            'toSign' => $this->toSign($user),
-            'payoutOptions' => $person ? app(PaymentMethods::class)->forPerson($person) : null,
+            'toSign' => Modules::on(Module::Agreements) ? $this->toSign($user) : [],
+            'payoutOptions' => $person && Modules::on(Module::Employment) ? app(PaymentMethods::class)->forPerson($person) : null,
             // The next two weeks on the people calendar.
             'comingUp' => PeopleCalendar::canOpen($user) ? app(PeopleCalendar::class)->items($user, CarbonImmutable::today(), CarbonImmutable::today()->addDays(13)) : [],
             'toDecide' => app(PeopleCalendar::class)->toDecide($user),
@@ -145,6 +147,8 @@ class PortalController extends Controller
             return to_route('portal');
         }
 
+        $steps = ['personal', 'tax', 'documents', ...(Modules::on(Module::Employment) ? ['payout'] : []), 'review'];
+
         return Inertia::render('portal/profile', [
             'person' => [
                 'id' => $person->id,
@@ -171,7 +175,8 @@ class PortalController extends Controller
             'requested' => app(ComplianceRequests::class)->openFor($person),
             'countries' => IsoCodes::countries(),
             'profile' => ProfileCompleteness::for($person),
-            'step' => in_array($request->query('step'), ['personal', 'tax', 'documents', 'payout', 'review'], true) ? $request->query('step') : 'personal',
+            'steps' => $steps,
+            'step' => in_array($request->query('step'), $steps, true) ? $request->query('step') : 'personal',
         ]);
     }
 

@@ -7,20 +7,25 @@ use App\Enums\Permission;
 use App\Models\Agreement;
 use App\Models\AgreementSigner;
 use App\Models\User;
+use App\Modules\Module;
 use App\Notifications\AgreementUpdated;
 use App\People\Signing;
-use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Notification;
 
 /**
  * Daily: remind pending signers (every 3 days) and warn agreement managers
  * about agreements expiring in the next 30 days (once).
  */
-class AgreementRemindersCommand extends Command
+class AgreementRemindersCommand extends ModuleCommand
 {
     protected $signature = 'agreements:reminders';
 
     protected $description = 'Remind pending signers and warn about expiring agreements';
+
+    public function module(): Module
+    {
+        return Module::Agreements;
+    }
 
     public function handle(Signing $signing): int
     {

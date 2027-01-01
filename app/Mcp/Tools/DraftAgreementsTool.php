@@ -11,6 +11,7 @@ use App\Models\AgreementTemplate;
 use App\Models\Compensation;
 use App\Models\Engagement;
 use App\Models\User;
+use App\Modules\Module;
 use App\People\AgreementRenderer;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Gate;
@@ -22,6 +23,11 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Create agreement drafts (contracts, NDAs, policies): either from an agreement template (by name or id; the person, entity, engagement and pay fill its merge fields, and `fields` fills its {{fill.name}} blanks) or with your own text, e.g. from an existing contract. Drafts only: people review, add company signers and send them for signature in the app. reference-data lists the templates and the blanks each asks for.')]
 class DraftAgreementsTool extends BatchTool
 {
+    public function modules(): array
+    {
+        return [Module::Agreements];
+    }
+
     protected function item(array $item, User $user, Request $request): array
     {
         $entity = Resolve::entity($user, $item['entity'] ?? null, Permission::AgreementsManage);

@@ -4,6 +4,8 @@ namespace App\Actions\Holding;
 
 use App\Ledger\LedgerException;
 use App\Models\Entity;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Support\Holding\HoldingLock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -70,6 +72,21 @@ final class DeleteEntity
         ['time_off_requests', 'entity_id'],
     ];
 
+    /** Blocking tables whose screens are gone while their module is off. */
+    private const MODULES = [
+        'commitments' => Module::Commitments,
+        'budget_amounts' => Module::Budgets,
+        'entity_ownerships' => Module::Structure,
+        'entity_officers' => Module::Structure,
+        'engagements' => Module::Employment,
+        'time_off_requests' => Module::Employment,
+        'agreements' => Module::Agreements,
+        'payroll_runs' => Module::Payroll,
+        'equity_plans' => Module::Equity,
+        'compliance_requests' => Module::Compliance,
+        'invoices' => Module::Invoicing,
+    ];
+
     /** Tables whose rows would keep one of the entity's money accounts in use. */
     private const ACCOUNT_USERS = ['bank_imports', 'bank_import_rows', 'commitments', 'payroll_payments', 'payroll_refunds'];
 
@@ -78,6 +95,11 @@ final class DeleteEntity
     {
         foreach (self::BLOCKING as [$table, $column]) {
             if (DB::table($table)->where($column, $entity->id)->exists()) {
+                $module = self::MODULES[$table] ?? null;
+                if ($module !== null && ! Modules::on($module)) {
+                    return __('This entity has records in a part that is turned off (:module), so it can only be archived: set its status to Dormant or Liquidated.', ['module' => $module->label()]);
+                }
+
                 return __('This entity already has records (entries or drafts, people, shareholdings, officers, budgets, payroll or agreements), so it can only be archived: set its status to Dormant or Liquidated.');
             }
         }

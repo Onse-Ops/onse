@@ -8,6 +8,7 @@ use App\Models\Agreement;
 use App\Models\AgreementSigner;
 use App\Models\Entity;
 use App\Models\User;
+use App\Modules\Module;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -20,6 +21,11 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[Description('Agreements sent for signature and not yet signed by everyone, with who still has to sign.')]
 class PendingSignaturesTool extends OnseTool
 {
+    public function modules(): array
+    {
+        return [Module::Agreements];
+    }
+
     protected function run(Request $request, User $user): Response
     {
         $agreements = Agreement::query()->with(['entity:id,code', 'person:id,legal_name,preferred_name', 'counterparty:id,name', 'signers'])

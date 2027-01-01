@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Enums\Permission;
 use App\Models\Engagement;
 use App\Models\User;
+use App\Modules\Module;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -17,6 +18,11 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[Description('People engaged by the entities you can see: name, title, type, dates and status. No personal identifiers or pay.')]
 class ListEmployeesTool extends OnseTool
 {
+    public function modules(): array
+    {
+        return [Module::Employment];
+    }
+
     protected function run(Request $request, User $user): Response
     {
         $ids = $request->get('entity') !== null

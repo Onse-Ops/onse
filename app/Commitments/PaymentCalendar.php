@@ -15,6 +15,8 @@ use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\MoneyAccount;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Support\Settings;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
@@ -110,7 +112,7 @@ final class PaymentCalendar
                 // Found in the bank or wallet data, not only said by a person.
                 'seen' => PaymentLine::keyOf($p) !== null,
                 'invoice' => $p->invoice !== null && $user->can(Permission::FinanceView->value, $c->entity_id)
-                    ? ['number' => $p->invoice->number, 'url' => route('finance.invoices.show', $p->invoice)] : null,
+                    ? ['number' => $p->invoice->number, 'url' => Modules::on(Module::Invoicing) ? route('finance.invoices.show', $p->invoice) : null] : null,
                 'entryUrl' => $p->journal_entry_id !== null && $user->can(Permission::FinanceView->value, $c->entity_id) ? route('finance.transactions.show', $p->journal_entry_id) : null,
                 'suggestions' => array_map(fn (PaymentLine $l) => [
                     'kind' => $l->kind, 'id' => $l->id, 'date' => $l->date->toDateString(), 'amount' => Money::str($l->amount), 'currency' => $l->currency, 'text' => $l->text,
@@ -196,7 +198,7 @@ final class PaymentCalendar
      */
     private function invoices(User $user, ?int $entityId, CarbonImmutable $until): Collection
     {
-        if (! $user->access()->canAnywhere(Permission::FinanceView)) {
+        if (! Modules::on(Module::Invoicing) || ! $user->access()->canAnywhere(Permission::FinanceView)) {
             return collect();
         }
         $entityIds = $user->access()->entityIdsWith(Permission::FinanceView);

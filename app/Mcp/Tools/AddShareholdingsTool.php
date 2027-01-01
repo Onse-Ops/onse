@@ -7,6 +7,7 @@ use App\Enums\Permission;
 use App\Ledger\LedgerException;
 use App\Mcp\Support\Resolve;
 use App\Models\User;
+use App\Modules\Module;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Gate;
 use Laravel\Mcp\Request;
@@ -17,6 +18,11 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Record who owns an entity (a person or another entity), e.g. from a shareholder register: percentage, shares, class, dates. The same checks as the app apply: no circular ownership, at most 100% on any day.')]
 class AddShareholdingsTool extends BatchTool
 {
+    public function modules(): array
+    {
+        return [Module::Structure];
+    }
+
     protected function item(array $item, User $user, Request $request): array
     {
         $entity = Resolve::entity($user, $item['entity'] ?? null, Permission::EntitiesManage);

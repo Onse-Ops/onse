@@ -10,6 +10,7 @@ use App\Mcp\Support\Resolve;
 use App\Models\EquityGrant;
 use App\Models\EquityPlan;
 use App\Models\User;
+use App\Modules\Module;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Gate;
@@ -23,6 +24,11 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Record option/RSU/share grants from a grant register: person, plan (created with pool_size when missing), quantity, strike, dates and vesting terms. The pool cannot be oversubscribed.')]
 class AddEquityGrantsTool extends BatchTool
 {
+    public function modules(): array
+    {
+        return [Module::Equity];
+    }
+
     protected function item(array $item, User $user, Request $request): array
     {
         $entity = Resolve::entity($user, $item['entity'] ?? null, Permission::EquityManage);

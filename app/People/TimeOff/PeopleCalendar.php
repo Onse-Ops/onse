@@ -12,6 +12,8 @@ use App\Models\Holiday;
 use App\Models\Person;
 use App\Models\TimeOffRequest;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\People\PeopleAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -42,7 +44,7 @@ final class PeopleCalendar
 
     public static function canOpen(User $user): bool
     {
-        return $user->person !== null || $user->access()->canAnywhere(Permission::PeopleView);
+        return Modules::on(Module::Employment) && ($user->person !== null || $user->access()->canAnywhere(Permission::PeopleView));
     }
 
     /**
@@ -233,6 +235,10 @@ final class PeopleCalendar
      */
     public function toDecide(User $user): array
     {
+        if (! Modules::on(Module::Employment)) {
+            return [];
+        }
+
         return array_values(TimeOffRequest::query()->with('person:id,legal_name,preferred_name,user_id')->where('status', TimeOffStatus::Requested->value)
             ->orderBy('start_date')->get()
             ->filter(fn (TimeOffRequest $r) => TimeOffAccess::canDecide($user, $r))
@@ -248,6 +254,10 @@ final class PeopleCalendar
      */
     public static function forPerson(User $user, Person $person): ?array
     {
+        if (! Modules::on(Module::Employment)) {
+            return null;
+        }
+
         $self = PeopleAccess::isSelf($user, $person);
         $engagements = Engagement::query()->with('entity:id,code,name,annual_leave_days,leave_carry_over_days')->where('person_id', $person->id)
             ->where('status', '!=', EngagementStatus::Ended->value)->get();

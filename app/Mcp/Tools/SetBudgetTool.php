@@ -8,6 +8,7 @@ use App\Mcp\Support\Resolve;
 use App\Models\BudgetVersion;
 use App\Models\PnlLine;
 use App\Models\User;
+use App\Modules\Module;
 use App\Pnl\Budgets;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Gate;
@@ -22,6 +23,11 @@ class SetBudgetTool extends BatchTool
     protected const MAX_ITEMS = 2000;
 
     private ?BudgetVersion $version = null;
+
+    public function modules(): array
+    {
+        return [Module::Budgets];
+    }
 
     protected function item(array $item, User $user, Request $request): array
     {

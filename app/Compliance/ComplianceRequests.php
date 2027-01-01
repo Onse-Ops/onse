@@ -8,6 +8,8 @@ use App\Models\Entity;
 use App\Models\Person;
 use App\Models\PersonDocument;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Notifications\ComplianceDocumentsRequested;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -83,6 +85,10 @@ final class ComplianceRequests
      */
     public function openFor(Person $person): array
     {
+        if (! Modules::on(Module::Compliance)) {
+            return [];
+        }
+
         $latest = ComplianceRequest::query()->with('entity:id,name')->where('person_id', $person->id)
             ->where('created_at', '>=', now()->subDays(90))->latest('id')->get()->unique('entity_id');
 

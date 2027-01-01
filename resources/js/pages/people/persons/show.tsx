@@ -66,33 +66,38 @@ type Props = {
         archived: boolean;
         user: { id: number; name: string; email: string } | null;
     };
-    roles: {
-        id: number;
-        entity: EntityRef;
-        roleLabel: string;
-        title: string | null;
-        canSign: boolean;
-        effectiveFrom: string;
-        effectiveTo: string | null;
-        isActive: boolean;
-    }[];
-    shareholdings: {
-        id: number;
-        entity: EntityRef;
-        percentage: string;
-        shareClass: string | null;
-        effectiveFrom: string;
-        effectiveTo: string | null;
-        isActive: boolean;
-    }[];
+    /** Null while its module is off, like the other parts below. */
+    roles:
+        | {
+              id: number;
+              entity: EntityRef;
+              roleLabel: string;
+              title: string | null;
+              canSign: boolean;
+              effectiveFrom: string;
+              effectiveTo: string | null;
+              isActive: boolean;
+          }[]
+        | null;
+    shareholdings:
+        | {
+              id: number;
+              entity: EntityRef;
+              percentage: string;
+              shareClass: string | null;
+              effectiveFrom: string;
+              effectiveTo: string | null;
+              isActive: boolean;
+          }[]
+        | null;
     canManage: boolean;
     canDelete: boolean;
     engagements: Engagement[];
-    agreements: AgreementRow[];
+    agreements: AgreementRow[] | null;
     payout: Payout;
     timeOff: PersonTimeOff | null;
     timeOffTypes: Option[];
-    engagementOptions: EngagementOptions;
+    engagementOptions: EngagementOptions | null;
     canCreateAgreement: boolean;
     documents: PersonDocumentRow[] | null;
     documentTypes: DocumentType[];
@@ -287,17 +292,23 @@ export default function PersonShow({
                     />
                 )}
 
-                <EngagementsSection
-                    personId={person.id}
-                    engagements={engagements}
-                    options={engagementOptions}
-                    canAdd={canManage || engagementOptions.entities.length > 0}
-                />
-                <AgreementsList
-                    personId={person.id}
-                    agreements={agreements}
-                    canCreate={canCreateAgreement}
-                />
+                {engagementOptions && (
+                    <EngagementsSection
+                        personId={person.id}
+                        engagements={engagements}
+                        options={engagementOptions}
+                        canAdd={
+                            canManage || engagementOptions.entities.length > 0
+                        }
+                    />
+                )}
+                {agreements && (
+                    <AgreementsList
+                        personId={person.id}
+                        agreements={agreements}
+                        canCreate={canCreateAgreement}
+                    />
+                )}
                 {timeOff && (
                     <TimeOffCard
                         data={timeOff}
@@ -307,149 +318,155 @@ export default function PersonShow({
                 )}
                 <PayoutSection personId={person.id} payout={payout} />
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{t('Roles in entities')}</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>{t('Entity')}</TableHead>
-                                    <TableHead>{t('Role')}</TableHead>
-                                    <TableHead>{t('Signing')}</TableHead>
-                                    <TableHead>{t('Period')}</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {roles.length === 0 && (
+                {roles && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t('Roles in entities')}</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            <Table>
+                                <TableHeader>
                                     <TableRow>
-                                        <TableCell
-                                            colSpan={4}
-                                            className="py-6 text-center text-muted-foreground"
-                                        >
-                                            {t('No roles.')}
-                                        </TableCell>
+                                        <TableHead>{t('Entity')}</TableHead>
+                                        <TableHead>{t('Role')}</TableHead>
+                                        <TableHead>{t('Signing')}</TableHead>
+                                        <TableHead>{t('Period')}</TableHead>
                                     </TableRow>
-                                )}
-                                {roles.map((r) => (
-                                    <TableRow
-                                        key={r.id}
-                                        className={cn(
-                                            !r.isActive &&
-                                                'text-muted-foreground',
-                                        )}
-                                    >
-                                        <TableCell>
-                                            <Link
-                                                href={entities.show(
-                                                    r.entity.id,
-                                                )}
-                                                className="hover:underline"
+                                </TableHeader>
+                                <TableBody>
+                                    {roles.length === 0 && (
+                                        <TableRow>
+                                            <TableCell
+                                                colSpan={4}
+                                                className="py-6 text-center text-muted-foreground"
                                             >
-                                                <span className="font-mono">
-                                                    {r.entity.code}
-                                                </span>{' '}
-                                                — {r.entity.name}
-                                            </Link>
-                                        </TableCell>
-                                        <TableCell>
-                                            {r.roleLabel}
-                                            {r.title && (
-                                                <div className="text-xs text-muted-foreground">
-                                                    {r.title}
-                                                </div>
+                                                {t('No roles.')}
+                                            </TableCell>
+                                        </TableRow>
+                                    )}
+                                    {roles.map((r) => (
+                                        <TableRow
+                                            key={r.id}
+                                            className={cn(
+                                                !r.isActive &&
+                                                    'text-muted-foreground',
                                             )}
-                                        </TableCell>
-                                        <TableCell>
-                                            {r.canSign ? (
-                                                <Badge variant="secondary">
-                                                    {t('Can sign')}
-                                                </Badge>
-                                            ) : (
-                                                '—'
-                                            )}
-                                        </TableCell>
-                                        <TableCell className="whitespace-nowrap">
-                                            {period(
-                                                r.effectiveFrom,
-                                                r.effectiveTo,
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
+                                        >
+                                            <TableCell>
+                                                <Link
+                                                    href={entities.show(
+                                                        r.entity.id,
+                                                    )}
+                                                    className="hover:underline"
+                                                >
+                                                    <span className="font-mono">
+                                                        {r.entity.code}
+                                                    </span>{' '}
+                                                    — {r.entity.name}
+                                                </Link>
+                                            </TableCell>
+                                            <TableCell>
+                                                {r.roleLabel}
+                                                {r.title && (
+                                                    <div className="text-xs text-muted-foreground">
+                                                        {r.title}
+                                                    </div>
+                                                )}
+                                            </TableCell>
+                                            <TableCell>
+                                                {r.canSign ? (
+                                                    <Badge variant="secondary">
+                                                        {t('Can sign')}
+                                                    </Badge>
+                                                ) : (
+                                                    '—'
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap">
+                                                {period(
+                                                    r.effectiveFrom,
+                                                    r.effectiveTo,
+                                                )}
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </CardContent>
+                    </Card>
+                )}
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle>{t('Shareholdings')}</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>{t('Entity')}</TableHead>
-                                    <TableHead>{t('Share')}</TableHead>
-                                    <TableHead>{t('Share class')}</TableHead>
-                                    <TableHead>{t('Period')}</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {shareholdings.length === 0 && (
+                {shareholdings && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t('Shareholdings')}</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            <Table>
+                                <TableHeader>
                                     <TableRow>
-                                        <TableCell
-                                            colSpan={4}
-                                            className="py-6 text-center text-muted-foreground"
-                                        >
-                                            {t('No shareholdings.')}
-                                        </TableCell>
+                                        <TableHead>{t('Entity')}</TableHead>
+                                        <TableHead>{t('Share')}</TableHead>
+                                        <TableHead>
+                                            {t('Share class')}
+                                        </TableHead>
+                                        <TableHead>{t('Period')}</TableHead>
                                     </TableRow>
-                                )}
-                                {shareholdings.map((s) => (
-                                    <TableRow
-                                        key={s.id}
-                                        className={cn(
-                                            !s.isActive &&
-                                                'text-muted-foreground',
-                                        )}
-                                    >
-                                        <TableCell>
-                                            <Link
-                                                href={entities.show(
-                                                    s.entity.id,
-                                                )}
-                                                className="hover:underline"
+                                </TableHeader>
+                                <TableBody>
+                                    {shareholdings.length === 0 && (
+                                        <TableRow>
+                                            <TableCell
+                                                colSpan={4}
+                                                className="py-6 text-center text-muted-foreground"
                                             >
-                                                <span className="font-mono">
-                                                    {s.entity.code}
-                                                </span>{' '}
-                                                — {s.entity.name}
-                                            </Link>
-                                        </TableCell>
-                                        <TableCell className="tabular-nums">
-                                            {formatPercent(
-                                                s.percentage,
-                                                locale,
+                                                {t('No shareholdings.')}
+                                            </TableCell>
+                                        </TableRow>
+                                    )}
+                                    {shareholdings.map((s) => (
+                                        <TableRow
+                                            key={s.id}
+                                            className={cn(
+                                                !s.isActive &&
+                                                    'text-muted-foreground',
                                             )}
-                                        </TableCell>
-                                        <TableCell>
-                                            {s.shareClass ?? '—'}
-                                        </TableCell>
-                                        <TableCell className="whitespace-nowrap">
-                                            {period(
-                                                s.effectiveFrom,
-                                                s.effectiveTo,
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </CardContent>
-                </Card>
+                                        >
+                                            <TableCell>
+                                                <Link
+                                                    href={entities.show(
+                                                        s.entity.id,
+                                                    )}
+                                                    className="hover:underline"
+                                                >
+                                                    <span className="font-mono">
+                                                        {s.entity.code}
+                                                    </span>{' '}
+                                                    — {s.entity.name}
+                                                </Link>
+                                            </TableCell>
+                                            <TableCell className="tabular-nums">
+                                                {formatPercent(
+                                                    s.percentage,
+                                                    locale,
+                                                )}
+                                            </TableCell>
+                                            <TableCell>
+                                                {s.shareClass ?? '—'}
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap">
+                                                {period(
+                                                    s.effectiveFrom,
+                                                    s.effectiveTo,
+                                                )}
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </CardContent>
+                    </Card>
+                )}
                 <ActivityCard rows={activity} query={{ person: person.id }} />
             </div>
         </>

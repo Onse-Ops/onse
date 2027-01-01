@@ -6,6 +6,8 @@ use App\Enums\AgreementStatus;
 use App\Models\AgreementSigner;
 use App\Models\Person;
 use App\Models\PersonDocument;
+use App\Modules\Module;
+use App\Modules\Modules;
 
 /**
  * Where a person is in onboarding, for the directory: their profile, a
@@ -19,10 +21,10 @@ final class Onboarding
 {
     /**
      * identity: missing | unverified | verified; payout: missing | pending |
-     * approved; waitingOn: person | hr | null (nothing left). Null when
+     * approved, null while employment is off; waitingOn: person | hr | null (nothing left). Null when
      * onboarding doesn't apply to them.
      *
-     * @return array{profile: array{done: int, total: int}, identity: string, payout: string, toSign: int, waitingOn: string|null}|null
+     * @return array{profile: array{done: int, total: int}, identity: string, payout: string|null, toSign: int, waitingOn: string|null}|null
      */
     public static function for(Person $person, bool $working): ?array
     {
@@ -35,9 +37,9 @@ final class Onboarding
         $ids = $person->documents()->general()->get()->filter(fn (PersonDocument $d) => $d->type->provesIdentity() && ! $d->isExpired());
         $identity = $ids->isEmpty() ? 'missing' : ($ids->contains(fn (PersonDocument $d) => $d->verified_at !== null) ? 'verified' : 'unverified');
 
-        $payout = $person->payout_pending !== null ? 'pending' : (self::filled($person->payout_details) ? 'approved' : 'missing');
+        $payout = ! Modules::on(Module::Employment) ? null : ($person->payout_pending !== null ? 'pending' : (self::filled($person->payout_details) ? 'approved' : 'missing'));
 
-        $toSign = AgreementSigner::query()->where('person_id', $person->id)->whereNull('signed_at')
+        $toSign = ! Modules::on(Module::Agreements) ? 0 : AgreementSigner::query()->where('person_id', $person->id)->whereNull('signed_at')
             ->whereHas('agreement', fn ($q) => $q->whereIn('status', [AgreementStatus::Sent, AgreementStatus::PartiallySigned]))
             ->count();
 

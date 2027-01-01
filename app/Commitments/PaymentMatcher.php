@@ -12,6 +12,8 @@ use App\Models\ExpectedPayment;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\WalletTransaction;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -79,10 +81,18 @@ final class PaymentMatcher
         });
     }
 
-    /** @param  \Closure(self): void  $work */
+    /**
+     * The one way in from other modules, so they needn't ask whether
+     * commitments are on.
+     *
+     * @param  \Closure(self): void  $work
+     */
     private static function afterCommit(\Closure $work): void
     {
         DB::afterCommit(function () use ($work) {
+            if (! Modules::on(Module::Commitments)) {
+                return;
+            }
             try {
                 $work(app(self::class));
             } catch (\Throwable $e) {

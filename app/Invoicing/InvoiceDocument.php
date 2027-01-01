@@ -9,6 +9,8 @@ use App\Models\InvoiceLine;
 use App\Models\MoneyAccount;
 use App\Models\TaxRate;
 use App\Models\Wallet;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\People\AgreementRenderer;
 use App\Support\Pdf\SafePdf;
 use Brick\Math\BigDecimal;
@@ -47,7 +49,8 @@ final class InvoiceDocument
         $options = $invoice->payment_options ?? [];
         $accounts = MoneyAccount::query()->whereIn('id', $options['accounts'] ?? [])->orderBy('currency_code')->get()
             ->map(fn (MoneyAccount $m) => ['name' => $m->name, 'institution' => $m->institution, 'identifier' => $m->identifier, 'currency' => $m->currency_code])->all();
-        $wallets = Wallet::query()->with('tokens')->whereIn('id', $options['wallets'] ?? [])->orderBy('chain')->get()
+        // A draft shows what it will be issued with; an issued document stays as it was sent.
+        $wallets = Wallet::query()->with('tokens')->whereIn('id', $invoice->isDraft() && ! Modules::on(Module::Crypto) ? [] : $options['wallets'] ?? [])->orderBy('chain')->get()
             ->map(fn (Wallet $w) => [
                 'network' => (string) config("crypto.chains.{$w->chain}.name", $w->chain),
                 'address' => $w->address,
