@@ -16,6 +16,8 @@ declare module '@inertiajs/core' {
             translations: Record<string, string>;
             sidebarOpen: boolean;
             demo: boolean;
+            /** Module key => on; see App\Modules\Module. */
+            modules: Record<string, boolean>;
             [key: string]: unknown;
         };
     }

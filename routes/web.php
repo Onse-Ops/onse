@@ -60,12 +60,15 @@ use App\Http\Controllers\PortalController;
 use App\Http\Middleware\RequirePasswordIfSet;
 use Illuminate\Support\Facades\Route;
 
+// Every route belongs to a module (`module:` middleware: 404 while it is off)
+// or is listed as core in ModuleRoutesTest.
+
 Route::redirect('/', '/dashboard')->name('home');
 
 // Signing links (no account needed): token + emailed one-time code.
 // Named limiters (AppServiceProvider) so each counts on its own key.
-Route::get('sign-finished', [SigningController::class, 'finished'])->name('sign.finished');
-Route::prefix('sign/{token}')->name('sign.')->group(function () {
+Route::get('sign-finished', [SigningController::class, 'finished'])->name('sign.finished')->middleware('module:agreements');
+Route::prefix('sign/{token}')->name('sign.')->middleware('module:agreements')->group(function () {
     Route::get('/', [SigningController::class, 'show'])->middleware('throttle:sign-view')->name('show');
     Route::get('document', [SigningController::class, 'document'])->middleware('throttle:sign-view')->name('document');
     Route::post('code', [SigningController::class, 'code'])->middleware('throttle:sign-code')->name('code');
@@ -83,29 +86,37 @@ Route::middleware(['auth'])->group(function () {
     Route::put('current-entity', CurrentEntityController::class)->name('current-entity.update');
 
     // Holding: every action authorises per entity (view anywhere / manage per entity).
-    Route::get('structure', StructureController::class)->name('holding.structure');
+    Route::get('structure', StructureController::class)->name('holding.structure')->middleware('module:structure');
     Route::resource('entities', EntityController::class)->names('holding.entities');
     Route::prefix('entities/{entity}')->name('holding.entities.')->group(function () {
         Route::get('logo', [EntityController::class, 'logo'])->name('logo');
         Route::post('logo', [EntityController::class, 'updateLogo'])->name('logo.update');
         Route::delete('logo', [EntityController::class, 'destroyLogo'])->name('logo.destroy');
-        Route::put('pays-with', [EntityController::class, 'updatePaysWith'])->name('pays-with.update');
-        Route::put('people-policy', [PeoplePolicyController::class, 'update'])->name('people-policy.update');
-        Route::post('holidays', [PeoplePolicyController::class, 'storeHoliday'])->name('holidays.store');
-        Route::delete('holidays/{holiday}', [PeoplePolicyController::class, 'destroyHoliday'])->name('holidays.destroy');
-        Route::post('ownerships', [OwnershipController::class, 'store'])->name('ownerships.store');
-        Route::put('ownerships/{ownership}', [OwnershipController::class, 'update'])->name('ownerships.update');
-        Route::delete('ownerships/{ownership}', [OwnershipController::class, 'destroy'])->name('ownerships.destroy');
-        Route::post('officers', [OfficerController::class, 'store'])->name('officers.store');
-        Route::put('officers/{officer}', [OfficerController::class, 'update'])->name('officers.update');
-        Route::delete('officers/{officer}', [OfficerController::class, 'destroy'])->name('officers.destroy');
+        Route::middleware('module:employment')->group(function () {
+            Route::put('pays-with', [EntityController::class, 'updatePaysWith'])->name('pays-with.update');
+            Route::put('people-policy', [PeoplePolicyController::class, 'update'])->name('people-policy.update');
+            Route::post('holidays', [PeoplePolicyController::class, 'storeHoliday'])->name('holidays.store');
+            Route::delete('holidays/{holiday}', [PeoplePolicyController::class, 'destroyHoliday'])->name('holidays.destroy');
+        });
+        Route::middleware('module:structure')->group(function () {
+            Route::post('ownerships', [OwnershipController::class, 'store'])->name('ownerships.store');
+            Route::put('ownerships/{ownership}', [OwnershipController::class, 'update'])->name('ownerships.update');
+            Route::delete('ownerships/{ownership}', [OwnershipController::class, 'destroy'])->name('ownerships.destroy');
+            Route::post('officers', [OfficerController::class, 'store'])->name('officers.store');
+            Route::put('officers/{officer}', [OfficerController::class, 'update'])->name('officers.update');
+            Route::delete('officers/{officer}', [OfficerController::class, 'destroy'])->name('officers.destroy');
+        });
         Route::post('documents', [EntityDocumentController::class, 'store'])->middleware('throttle:60,1')->name('documents.store');
         Route::post('notes', [EntityNoteController::class, 'store'])->name('notes.store');
-        Route::post('compliance/requests', [ComplianceController::class, 'request'])->middleware('throttle:20,1')->name('compliance.request');
-        Route::post('compliance/export', [ComplianceController::class, 'export'])->middleware('throttle:10,1')->name('compliance.export');
+        Route::middleware('module:compliance')->group(function () {
+            Route::post('compliance/requests', [ComplianceController::class, 'request'])->middleware('throttle:20,1')->name('compliance.request');
+            Route::post('compliance/export', [ComplianceController::class, 'export'])->middleware('throttle:10,1')->name('compliance.export');
+        });
     });
-    Route::get('settings/compliance', [ComplianceSettingsController::class, 'edit'])->name('compliance.settings.edit');
-    Route::put('settings/compliance', [ComplianceSettingsController::class, 'update'])->name('compliance.settings.update');
+    Route::middleware('module:compliance')->group(function () {
+        Route::get('settings/compliance', [ComplianceSettingsController::class, 'edit'])->name('compliance.settings.edit');
+        Route::put('settings/compliance', [ComplianceSettingsController::class, 'update'])->name('compliance.settings.update');
+    });
     Route::get('entity-documents/{document}', [EntityDocumentController::class, 'show'])->name('holding.entities.documents.show');
     Route::put('entity-documents/{document}', [EntityDocumentController::class, 'update'])->name('holding.entities.documents.update');
     Route::delete('entity-documents/{document}', [EntityDocumentController::class, 'destroy'])->name('holding.entities.documents.destroy');
@@ -123,28 +134,32 @@ Route::middleware(['auth'])->group(function () {
         Route::put('settings/document-types/{type}/archive', [DocumentTypeController::class, 'archive'])->name('document-types.archive');
         Route::delete('settings/document-types/{type}', [DocumentTypeController::class, 'destroy'])->name('document-types.destroy');
     });
-    Route::get('entity-groups', [EntityGroupController::class, 'index'])->name('holding.groups.index');
-    Route::post('entity-groups', [EntityGroupController::class, 'store'])->name('holding.groups.store');
-    Route::put('entity-groups/{group}', [EntityGroupController::class, 'update'])->name('holding.groups.update');
-    Route::delete('entity-groups/{group}', [EntityGroupController::class, 'destroy'])->name('holding.groups.destroy');
+    Route::middleware('module:structure')->group(function () {
+        Route::get('entity-groups', [EntityGroupController::class, 'index'])->name('holding.groups.index');
+        Route::post('entity-groups', [EntityGroupController::class, 'store'])->name('holding.groups.store');
+        Route::put('entity-groups/{group}', [EntityGroupController::class, 'update'])->name('holding.groups.update');
+        Route::delete('entity-groups/{group}', [EntityGroupController::class, 'destroy'])->name('holding.groups.destroy');
+    });
 
     // Finance (Phase 2). Every action authorises per entity.
     Route::prefix('finance')->name('finance.')->group(function () {
         Route::get('transactions', [TransactionController::class, 'index'])->name('transactions.index');
         Route::get('transactions/new/{type}', [OperationController::class, 'create'])->name('transactions.create');
         Route::post('transactions/new/{type}', [OperationController::class, 'store'])->name('transactions.store');
-        Route::get('bills', [InvoiceController::class, 'index'])->name('bills.index')->defaults('kind', 'purchase');
-        Route::get('invoices/settings', [InvoiceController::class, 'settings'])->name('invoices.settings');
-        Route::put('invoices/settings/{entity}', [InvoiceController::class, 'updateSettings'])->name('invoices.settings.update');
-        Route::post('invoices/settings/{entity}/tax-rates', [InvoiceController::class, 'storeTaxRate'])->name('invoices.tax-rates.store');
-        Route::post('invoices/settings/{entity}/presets', [InvoiceController::class, 'installPresets'])->name('invoices.tax-rates.presets');
-        Route::put('invoices/tax-rates/{taxRate}', [InvoiceController::class, 'updateTaxRate'])->name('invoices.tax-rates.update');
-        Route::resource('invoices', InvoiceController::class);
-        Route::post('invoices/{invoice}/issue', [InvoiceController::class, 'issue'])->name('invoices.issue');
-        Route::post('invoices/{invoice}/pay', [InvoiceController::class, 'pay'])->name('invoices.pay');
-        Route::post('invoices/{invoice}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
-        Route::post('invoices/{invoice}/send', [InvoiceController::class, 'send'])->name('invoices.send');
-        Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
+        Route::middleware('module:invoicing')->group(function () {
+            Route::get('bills', [InvoiceController::class, 'index'])->name('bills.index')->defaults('kind', 'purchase');
+            Route::get('invoices/settings', [InvoiceController::class, 'settings'])->name('invoices.settings');
+            Route::put('invoices/settings/{entity}', [InvoiceController::class, 'updateSettings'])->name('invoices.settings.update');
+            Route::post('invoices/settings/{entity}/tax-rates', [InvoiceController::class, 'storeTaxRate'])->name('invoices.tax-rates.store');
+            Route::post('invoices/settings/{entity}/presets', [InvoiceController::class, 'installPresets'])->name('invoices.tax-rates.presets');
+            Route::put('invoices/tax-rates/{taxRate}', [InvoiceController::class, 'updateTaxRate'])->name('invoices.tax-rates.update');
+            Route::resource('invoices', InvoiceController::class);
+            Route::post('invoices/{invoice}/issue', [InvoiceController::class, 'issue'])->name('invoices.issue');
+            Route::post('invoices/{invoice}/pay', [InvoiceController::class, 'pay'])->name('invoices.pay');
+            Route::post('invoices/{invoice}/cancel', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
+            Route::post('invoices/{invoice}/send', [InvoiceController::class, 'send'])->name('invoices.send');
+            Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
+        });
         Route::get('drafts', [DraftController::class, 'index'])->name('drafts.index');
         Route::post('drafts/bulk', [DraftController::class, 'bulk'])->name('drafts.bulk');
         Route::get('reversals', [ReversalController::class, 'index'])->name('reversals.index');
@@ -154,15 +169,17 @@ Route::middleware(['auth'])->group(function () {
         Route::post('bank-inbox/{row}/link', [BankImportController::class, 'link'])->name('bank-inbox.link');
         Route::post('bank-inbox/{row}/ignore', [BankImportController::class, 'ignore'])->name('bank-inbox.ignore');
         Route::post('bank-inbox/{row}/reopen', [BankImportController::class, 'reopen'])->name('bank-inbox.reopen');
-        Route::get('payments', [PaymentCalendarController::class, 'index'])->name('payments.index');
-        Route::get('payments/waiting', [PaymentCalendarController::class, 'waiting'])->name('payments.waiting');
-        Route::put('payments/{payment}/paid', [PaymentCalendarController::class, 'paid'])->name('payments.paid');
-        Route::put('payments/{payment}/match', [PaymentCalendarController::class, 'match'])->name('payments.match');
-        Route::put('payments/{payment}/skip', [PaymentCalendarController::class, 'skip'])->name('payments.skip');
-        Route::put('payments/{payment}/reopen', [PaymentCalendarController::class, 'reopen'])->name('payments.reopen');
-        Route::resource('commitments', CommitmentController::class)->except(['show']);
-        // Commitments used to be recurring templates.
-        Route::redirect('recurring', '/finance/commitments');
+        Route::middleware('module:commitments')->group(function () {
+            Route::get('payments', [PaymentCalendarController::class, 'index'])->name('payments.index');
+            Route::get('payments/waiting', [PaymentCalendarController::class, 'waiting'])->name('payments.waiting');
+            Route::put('payments/{payment}/paid', [PaymentCalendarController::class, 'paid'])->name('payments.paid');
+            Route::put('payments/{payment}/match', [PaymentCalendarController::class, 'match'])->name('payments.match');
+            Route::put('payments/{payment}/skip', [PaymentCalendarController::class, 'skip'])->name('payments.skip');
+            Route::put('payments/{payment}/reopen', [PaymentCalendarController::class, 'reopen'])->name('payments.reopen');
+            Route::resource('commitments', CommitmentController::class)->except(['show']);
+            // Commitments used to be recurring templates.
+            Route::redirect('recurring', '/finance/commitments');
+        });
         // Posting rules: the rules themselves, then recording by one.
         Route::post('rules/preview', [PostingRuleController::class, 'preview'])->name('rules.preview');
         Route::resource('rules', PostingRuleController::class)->except(['show'])->parameters(['rules' => 'rule']);
@@ -171,11 +188,13 @@ Route::middleware(['auth'])->group(function () {
         Route::post('rules/{rule}/preview', [RuleEntryController::class, 'preview'])->name('rules.entries.preview');
         Route::get('transactions/{entry}/rule', [RuleEntryController::class, 'edit'])->name('rules.entries.edit');
         Route::put('transactions/{entry}/rule', [RuleEntryController::class, 'update'])->name('rules.entries.update');
-        Route::get('cards', [PaymentCardController::class, 'index'])->name('cards.index');
-        Route::post('cards', [PaymentCardController::class, 'store'])->name('cards.store');
-        Route::put('cards/{card}', [PaymentCardController::class, 'update'])->name('cards.update');
-        Route::put('cards/{card}/archive', [PaymentCardController::class, 'archive'])->name('cards.archive');
-        Route::delete('cards/{card}', [PaymentCardController::class, 'destroy'])->name('cards.destroy');
+        Route::middleware('module:commitments')->group(function () {
+            Route::get('cards', [PaymentCardController::class, 'index'])->name('cards.index');
+            Route::post('cards', [PaymentCardController::class, 'store'])->name('cards.store');
+            Route::put('cards/{card}', [PaymentCardController::class, 'update'])->name('cards.update');
+            Route::put('cards/{card}/archive', [PaymentCardController::class, 'archive'])->name('cards.archive');
+            Route::delete('cards/{card}', [PaymentCardController::class, 'destroy'])->name('cards.destroy');
+        });
         Route::get('transactions/{entry}', [TransactionController::class, 'show'])->name('transactions.show');
         Route::get('transactions/{entry}/edit', [OperationController::class, 'edit'])->name('transactions.edit');
         Route::put('transactions/{entry}', [OperationController::class, 'update'])->name('transactions.update');
@@ -222,19 +241,21 @@ Route::middleware(['auth'])->group(function () {
         Route::get('fx-rate', [ExchangeRateController::class, 'lookup'])->name('fx-rate');
 
         // Crypto wallets (Phase 3).
-        Route::get('wallets/inbox', [WalletInboxController::class, 'index'])->name('wallets.inbox');
-        Route::post('wallets/inbox/bulk', [WalletInboxController::class, 'bulk'])->name('wallets.inbox.bulk');
-        Route::post('wallets/inbox/{transaction}/categorise', [WalletInboxController::class, 'categorise'])->name('wallets.inbox.categorise');
-        Route::get('wallets/inbox/{transaction}/link-candidates', [WalletInboxController::class, 'linkCandidates'])->name('wallets.inbox.link-candidates');
-        Route::post('wallets/inbox/{transaction}/reopen', [WalletInboxController::class, 'reopen'])->name('wallets.inbox.reopen');
-        Route::get('wallets/rules', [WalletRuleController::class, 'index'])->name('wallets.rules.index');
-        Route::post('wallets/rules', [WalletRuleController::class, 'store'])->name('wallets.rules.store');
-        Route::put('wallets/rules/{rule}', [WalletRuleController::class, 'update'])->name('wallets.rules.update');
-        Route::delete('wallets/rules/{rule}', [WalletRuleController::class, 'destroy'])->name('wallets.rules.destroy');
-        Route::resource('wallets', WalletController::class)->except(['show', 'destroy']);
-        Route::post('wallets/{wallet}/move', [WalletController::class, 'move'])->name('wallets.move');
-        Route::post('wallets/{wallet}/sync', [WalletController::class, 'sync'])->middleware('throttle:10,1')->name('wallets.sync');
-        Route::post('wallets/{wallet}/tokens/{token}/opening', [WalletController::class, 'bookOpening'])->name('wallets.opening');
+        Route::middleware('module:crypto')->group(function () {
+            Route::get('wallets/inbox', [WalletInboxController::class, 'index'])->name('wallets.inbox');
+            Route::post('wallets/inbox/bulk', [WalletInboxController::class, 'bulk'])->name('wallets.inbox.bulk');
+            Route::post('wallets/inbox/{transaction}/categorise', [WalletInboxController::class, 'categorise'])->name('wallets.inbox.categorise');
+            Route::get('wallets/inbox/{transaction}/link-candidates', [WalletInboxController::class, 'linkCandidates'])->name('wallets.inbox.link-candidates');
+            Route::post('wallets/inbox/{transaction}/reopen', [WalletInboxController::class, 'reopen'])->name('wallets.inbox.reopen');
+            Route::get('wallets/rules', [WalletRuleController::class, 'index'])->name('wallets.rules.index');
+            Route::post('wallets/rules', [WalletRuleController::class, 'store'])->name('wallets.rules.store');
+            Route::put('wallets/rules/{rule}', [WalletRuleController::class, 'update'])->name('wallets.rules.update');
+            Route::delete('wallets/rules/{rule}', [WalletRuleController::class, 'destroy'])->name('wallets.rules.destroy');
+            Route::resource('wallets', WalletController::class)->except(['show', 'destroy']);
+            Route::post('wallets/{wallet}/move', [WalletController::class, 'move'])->name('wallets.move');
+            Route::post('wallets/{wallet}/sync', [WalletController::class, 'sync'])->middleware('throttle:10,1')->name('wallets.sync');
+            Route::post('wallets/{wallet}/tokens/{token}/opening', [WalletController::class, 'bookOpening'])->name('wallets.opening');
+        });
 
         Route::get('settings', [FinanceSettingsController::class, 'edit'])->name('settings.edit');
         Route::put('settings', [FinanceSettingsController::class, 'update'])->name('settings.update');
@@ -250,24 +271,26 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('person-documents/{document}', [PersonDocumentController::class, 'destroy'])->name('persons.documents.destroy');
 
     // People (Phase 4): engagements, pay, agreements.
-    Route::post('persons/{person}/engagements', [EngagementController::class, 'store'])->name('engagements.store');
-    Route::put('engagements/{engagement}', [EngagementController::class, 'update'])->name('engagements.update');
-    Route::delete('engagements/{engagement}', [EngagementController::class, 'destroy'])->name('engagements.destroy');
-    Route::post('engagements/{engagement}/compensations', [EngagementController::class, 'storeCompensation'])->name('compensations.store');
-    Route::put('compensations/{compensation}', [EngagementController::class, 'updateCompensation'])->name('compensations.update');
-    Route::delete('compensations/{compensation}', [EngagementController::class, 'destroyCompensation'])->name('compensations.destroy');
-    Route::post('persons/{person}/payout', [EngagementController::class, 'decidePayout'])->name('persons.payout');
+    Route::middleware('module:employment')->group(function () {
+        Route::post('persons/{person}/engagements', [EngagementController::class, 'store'])->name('engagements.store');
+        Route::put('engagements/{engagement}', [EngagementController::class, 'update'])->name('engagements.update');
+        Route::delete('engagements/{engagement}', [EngagementController::class, 'destroy'])->name('engagements.destroy');
+        Route::post('engagements/{engagement}/compensations', [EngagementController::class, 'storeCompensation'])->name('compensations.store');
+        Route::put('compensations/{compensation}', [EngagementController::class, 'updateCompensation'])->name('compensations.update');
+        Route::delete('compensations/{compensation}', [EngagementController::class, 'destroyCompensation'])->name('compensations.destroy');
+        Route::post('persons/{person}/payout', [EngagementController::class, 'decidePayout'])->name('persons.payout');
 
-    // People calendar: time off, birthdays, holidays, company events.
-    Route::get('calendar', [CalendarController::class, 'index'])->name('people.calendar');
-    Route::post('calendar/events', [CalendarController::class, 'storeEvent'])->name('people.calendar.events.store');
-    Route::put('calendar/events/{event}', [CalendarController::class, 'updateEvent'])->name('people.calendar.events.update');
-    Route::delete('calendar/events/{event}', [CalendarController::class, 'destroyEvent'])->name('people.calendar.events.destroy');
-    Route::post('time-off', [TimeOffController::class, 'store'])->middleware('throttle:30,1')->name('time-off.store');
-    Route::post('time-off/{timeOff}/decide', [TimeOffController::class, 'decide'])->name('time-off.decide');
-    Route::post('time-off/{timeOff}/cancel', [TimeOffController::class, 'cancel'])->name('time-off.cancel');
+        // People calendar: time off, birthdays, holidays, company events.
+        Route::get('calendar', [CalendarController::class, 'index'])->name('people.calendar');
+        Route::post('calendar/events', [CalendarController::class, 'storeEvent'])->name('people.calendar.events.store');
+        Route::put('calendar/events/{event}', [CalendarController::class, 'updateEvent'])->name('people.calendar.events.update');
+        Route::delete('calendar/events/{event}', [CalendarController::class, 'destroyEvent'])->name('people.calendar.events.destroy');
+        Route::post('time-off', [TimeOffController::class, 'store'])->middleware('throttle:30,1')->name('time-off.store');
+        Route::post('time-off/{timeOff}/decide', [TimeOffController::class, 'decide'])->name('time-off.decide');
+        Route::post('time-off/{timeOff}/cancel', [TimeOffController::class, 'cancel'])->name('time-off.cancel');
+    });
 
-    Route::prefix('people')->name('people.')->group(function () {
+    Route::prefix('people')->name('people.')->middleware('module:agreements')->group(function () {
         Route::get('agreement-templates', [AgreementTemplateController::class, 'index'])->name('templates.index');
         Route::post('agreement-templates', [AgreementTemplateController::class, 'store'])->name('templates.store');
         Route::put('agreement-templates/{template}', [AgreementTemplateController::class, 'update'])->name('templates.update');
@@ -284,7 +307,7 @@ Route::middleware(['auth'])->group(function () {
     });
 
     // Payroll (PRD §7.5).
-    Route::prefix('payroll')->name('payroll.')->controller(PayrollController::class)->group(function () {
+    Route::prefix('payroll')->name('payroll.')->middleware('module:payroll')->controller(PayrollController::class)->group(function () {
         Route::get('/', 'index')->name('index');
         Route::post('/', 'store')->name('store');
         Route::get('{run}', 'show')->name('show');
@@ -324,29 +347,33 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('structure/{line}', [PnlStructureController::class, 'destroy'])->name('structure.destroy');
         Route::put('accounts/{account}/line', [PnlStructureController::class, 'map'])->name('accounts.map');
     });
-    Route::get('budgets', [BudgetController::class, 'index'])->name('budgets.index');
-    Route::post('budgets', [BudgetController::class, 'store'])->name('budgets.store');
-    Route::get('budgets/{version}', [BudgetController::class, 'show'])->name('budgets.show');
-    Route::put('budgets/{version}/cells', [BudgetController::class, 'save'])->name('budgets.save');
-    Route::post('budgets/{version}/apply', [BudgetController::class, 'apply'])->name('budgets.apply');
-    Route::post('budgets/{version}/status', [BudgetController::class, 'transition'])->name('budgets.status');
-    Route::delete('budgets/{version}', [BudgetController::class, 'destroy'])->name('budgets.destroy');
+    Route::middleware('module:budgets')->group(function () {
+        Route::get('budgets', [BudgetController::class, 'index'])->name('budgets.index');
+        Route::post('budgets', [BudgetController::class, 'store'])->name('budgets.store');
+        Route::get('budgets/{version}', [BudgetController::class, 'show'])->name('budgets.show');
+        Route::put('budgets/{version}/cells', [BudgetController::class, 'save'])->name('budgets.save');
+        Route::post('budgets/{version}/apply', [BudgetController::class, 'apply'])->name('budgets.apply');
+        Route::post('budgets/{version}/status', [BudgetController::class, 'transition'])->name('budgets.status');
+        Route::delete('budgets/{version}', [BudgetController::class, 'destroy'])->name('budgets.destroy');
+    });
 
     // Equity (PRD §7.6).
-    Route::get('equity', [EquityController::class, 'index'])->name('equity.index');
-    Route::post('equity/plans', [EquityController::class, 'storePlan'])->name('equity.plans.store');
-    Route::put('equity/plans/{plan}', [EquityController::class, 'updatePlan'])->name('equity.plans.update');
-    Route::post('equity/plans/{plan}/grants', [EquityController::class, 'storeGrant'])->name('equity.grants.store');
-    Route::get('equity/grants/{grant}', [EquityController::class, 'showGrant'])->name('equity.grants.show');
-    Route::post('equity/grants/{grant}/exercise', [EquityController::class, 'exercise'])->name('equity.grants.exercise');
-    Route::post('equity/grants/{grant}/cancel', [EquityController::class, 'cancel'])->name('equity.grants.cancel');
+    Route::middleware('module:equity')->group(function () {
+        Route::get('equity', [EquityController::class, 'index'])->name('equity.index');
+        Route::post('equity/plans', [EquityController::class, 'storePlan'])->name('equity.plans.store');
+        Route::put('equity/plans/{plan}', [EquityController::class, 'updatePlan'])->name('equity.plans.update');
+        Route::post('equity/plans/{plan}/grants', [EquityController::class, 'storeGrant'])->name('equity.grants.store');
+        Route::get('equity/grants/{grant}', [EquityController::class, 'showGrant'])->name('equity.grants.show');
+        Route::post('equity/grants/{grant}/exercise', [EquityController::class, 'exercise'])->name('equity.grants.exercise');
+        Route::post('equity/grants/{grant}/cancel', [EquityController::class, 'cancel'])->name('equity.grants.cancel');
+    });
 
     Route::get('activity', [ActivityController::class, 'index'])->name('activity.index');
 
     // Employee portal.
     Route::get('me', [PortalController::class, 'show'])->name('portal');
-    Route::put('me/payout', [PortalController::class, 'updatePayout'])->name('portal.payout');
-    Route::post('me/sign/{signer}', [PortalController::class, 'sign'])->middleware('throttle:20,1')->name('portal.sign');
+    Route::put('me/payout', [PortalController::class, 'updatePayout'])->name('portal.payout')->middleware('module:employment');
+    Route::post('me/sign/{signer}', [PortalController::class, 'sign'])->middleware(['module:agreements', 'throttle:20,1'])->name('portal.sign');
     Route::get('me/profile', [PortalController::class, 'profile'])->name('portal.profile');
     Route::put('me/profile', [PortalController::class, 'updateProfile'])->name('portal.profile.update');
     Route::post('me/profile/complete', [PortalController::class, 'completeProfile'])->name('portal.profile.complete');

@@ -12,12 +12,13 @@ import { cn } from '@/lib/utils';
 /** The current section and page when the section has tabs and this is one of them, else null. */
 export function useSectionTabs() {
     const { t } = useTrans();
-    const { auth, inboxCount, inboxCounts, timeOffCount, navTab } = usePage<{
-        inboxCount?: number;
-        inboxCounts?: InboxCounts;
-        timeOffCount?: number;
-        navTab?: string;
-    }>().props;
+    const { auth, modules, inboxCount, inboxCounts, timeOffCount, navTab } =
+        usePage<{
+            inboxCount?: number;
+            inboxCounts?: InboxCounts;
+            timeOffCount?: number;
+            navTab?: string;
+        }>().props;
     const { currentUrl } = useCurrentUrl();
     const nav = buildNavigation(
         t,
@@ -25,6 +26,7 @@ export function useSectionTabs() {
         inboxCount ?? 0,
         timeOffCount ?? 0,
         inboxCounts,
+        modules,
     );
     const current = locate(
         [...nav.main.flatMap((g) => g.sections), ...nav.footer],

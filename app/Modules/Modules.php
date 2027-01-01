@@ -45,6 +45,21 @@ final class Modules
         return array_values(array_filter(Module::cases(), self::on(...)));
     }
 
+    /**
+     * Every module => on or off, for the frontend.
+     *
+     * @return array<string, bool>
+     */
+    public static function flags(): array
+    {
+        $flags = [];
+        foreach (Module::cases() as $module) {
+            $flags[$module->value] = self::on($module);
+        }
+
+        return $flags;
+    }
+
     /** Turn a module on or off for everyone. Owners only; nothing is deleted. */
     public function set(Module $module, bool $on, User $actor): void
     {
