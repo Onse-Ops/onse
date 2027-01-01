@@ -23,6 +23,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property int|null $journal_entry_id
  * @property bool $created_entry
  * @property bool $flagged_duplicate
+ * @property int|null $bank_rule_id the rule that booked it by itself
  * @property int|null $resolved_by
  * @property CarbonImmutable|null $resolved_at
  */
@@ -53,6 +54,12 @@ class BankImportRow extends Model
     public function moneyAccount(): BelongsTo
     {
         return $this->belongsTo(MoneyAccount::class);
+    }
+
+    /** @return BelongsTo<BankRule, $this> */
+    public function bankRule(): BelongsTo
+    {
+        return $this->belongsTo(BankRule::class);
     }
 
     /** @return BelongsTo<JournalEntry, $this> */

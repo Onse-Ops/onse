@@ -4,6 +4,7 @@ import { Lightbulb, Split, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
+import { AutoPost } from '@/components/finance/auto-post';
 import {
     LinePaymentAction,
     LinePaymentNote,
@@ -41,6 +42,7 @@ import { splitLeft } from '@/lib/split-math';
 import { action } from '@/lib/action';
 import { moneyInCategories } from '@/lib/money-in-categories';
 import bankInbox from '@/routes/finance/bank-inbox';
+import bankRules from '@/routes/finance/bank-rules';
 import transactions from '@/routes/finance/transactions';
 import type { Paginated } from '@/types';
 import {
@@ -69,6 +71,10 @@ type Row = {
     payment: LinePayment | null;
     /** How most earlier lines of the same payee were booked. */
     suggestion: Suggestion | null;
+    /** What a rule made from it would look for. */
+    ruleText: string;
+    /** The rule that booked it by itself. */
+    byRule: string | null;
 };
 
 type Suggestion = {
@@ -79,6 +85,10 @@ type Suggestion = {
     count: number;
     of: number;
     refund: boolean;
+    /** The words of the rule it comes from. */
+    rule: string | null;
+    /** That rule books by itself. */
+    ruleAuto: boolean;
 };
 
 type Category = { id: number; entityId: number; label: string; type: string };
@@ -147,7 +157,14 @@ export default function BankInbox({
                     )}
                     actions={
                         importAccounts.length > 0 && (
-                            <ImportDialog accounts={importAccounts} />
+                            <>
+                                <Button variant="outline" asChild>
+                                    <Link href={bankRules.index()}>
+                                        {t('Bank rules')}
+                                    </Link>
+                                </Button>
+                                <ImportDialog accounts={importAccounts} />
+                            </>
                         )
                     }
                 />
@@ -298,6 +315,14 @@ export default function BankInbox({
                                                 suggestion={r.suggestion}
                                             />
                                         )}
+                                        {r.byRule && (
+                                            <div className="text-xs text-muted-foreground">
+                                                {t(
+                                                    'Booked by the rule “:text”',
+                                                    { text: r.byRule },
+                                                )}
+                                            </div>
+                                        )}
                                         {notBooked[r.id] && (
                                             <InputError
                                                 className="text-xs"
@@ -376,7 +401,9 @@ export default function BankInbox({
                                                             />
                                                         )}
                                                     <BookDialog
-                                                        key={`${r.suggestion?.categoryId}-${r.suggestion?.counterpartyId}`}
+                                                        key={JSON.stringify(
+                                                            r.suggestion,
+                                                        )}
                                                         row={r}
                                                         categories={categoriesFor(
                                                             isOut(r),
@@ -484,9 +511,11 @@ function SuggestionNote({ suggestion: s }: { suggestion: Suggestion }) {
                     {[s.category, s.counterparty].filter(Boolean).join(' · ')}
                 </span>
                 {' · '}
-                {s.refund
-                    ? t('a refund? Like :n of :of earlier payments', numbers)
-                    : t('like :n of :of earlier lines', numbers)}
+                {s.rule !== null
+                    ? t('by your rule “:text”', { text: s.rule })
+                    : s.refund
+                      ? t('a refund? Like :n of :of earlier payments', numbers)
+                      : t('like :n of :of earlier lines', numbers)}
             </span>
         </div>
     );
@@ -646,6 +675,9 @@ function BookDialog({
         description: row.description ?? '',
         post: true,
         confirm_duplicate: false,
+        always: false,
+        rule_text: row.suggestion?.rule ?? row.ruleText,
+        rule_auto: row.suggestion?.ruleAuto ?? false,
     });
     const other = otherAccounts.find(
         (a) => String(a.id) === form.data.other_account_id,
@@ -662,6 +694,10 @@ function BookDialog({
             'splits',
             splits.map((s, n) => (n === i ? { ...s, ...change } : s)),
         );
+    // Nothing left to divide, but a part is still empty: not done yet.
+    const emptyPart = splits.some((s) => !s.amount.trim());
+    const partsFit = left === '0' && !emptyPart;
+    const canBeRule = form.data.kind === 'cashflow' && splits.length === 0;
     const splitErrors = form.errors as Record<string, string | undefined>;
     const refund =
         !out &&
@@ -672,8 +708,12 @@ function BookDialog({
         );
 
     const send = (confirmDuplicate: boolean) => {
-        form.transform((d) => ({
+        form.transform(({ always, rule_text, rule_auto, ...d }) => ({
             ...d,
+            rule:
+                always && canBeRule
+                    ? { text: rule_text, auto_post: rule_auto }
+                    : null,
             category_id: splits.length > 0 ? null : d.category_id,
             splits: splits.length > 0 ? d.splits : null,
             counterparty_id: d.counterparty_id || null,
@@ -900,10 +940,11 @@ function BookDialog({
                                         </div>
                                     ))}
                                     <p
-                                        className={`text-sm ${left === '0' ? 'text-muted-foreground' : 'text-warning'}`}
+                                        className={`text-sm ${partsFit ? 'text-muted-foreground' : 'text-warning'}`}
                                         role="status"
                                     >
-                                        {left === null
+                                        {left === null ||
+                                        (left === '0' && emptyPart)
                                             ? t(
                                                   'Each part needs an amount above zero.',
                                               )
@@ -987,6 +1028,58 @@ function BookDialog({
                         />
                         {t('Post now')}
                     </label>
+                    {canBeRule && (
+                        <div className="grid gap-3">
+                            <label className="flex items-center gap-2 text-sm">
+                                <Checkbox
+                                    checked={form.data.always}
+                                    onCheckedChange={(v) =>
+                                        form.setData('always', v === true)
+                                    }
+                                />
+                                {t('Always like this')}
+                            </label>
+                            {form.data.always && (
+                                <div className="grid gap-3 rounded-md border p-3">
+                                    <F
+                                        id={`rule-${row.id}`}
+                                        label={t(
+                                            'When the bank’s text has these words',
+                                        )}
+                                        error={splitErrors['rule.text']}
+                                    >
+                                        <Input
+                                            id={`rule-${row.id}`}
+                                            value={form.data.rule_text}
+                                            maxLength={120}
+                                            required
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'rule_text',
+                                                    e.target.value,
+                                                )
+                                            }
+                                        />
+                                    </F>
+                                    {row.suggestion?.rule ===
+                                        form.data.rule_text && (
+                                        <p className="text-xs text-muted-foreground">
+                                            {t(
+                                                'This changes the rule you already have.',
+                                            )}
+                                        </p>
+                                    )}
+                                    <AutoPost
+                                        error={splitErrors['rule.auto_post']}
+                                        checked={form.data.rule_auto}
+                                        onChange={(v) =>
+                                            form.setData('rule_auto', v)
+                                        }
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    )}
                     <InputError
                         message={
                             (form.errors as Record<string, string | undefined>)
@@ -1021,9 +1114,7 @@ function BookDialog({
                             type="submit"
                             disabled={
                                 form.processing ||
-                                (splits.length > 0 &&
-                                    (left !== '0' ||
-                                        splits.some((s) => !s.amount.trim())))
+                                (splits.length > 0 && !partsFit)
                             }
                         >
                             {confirming ? t('Book anyway') : t('Book')}

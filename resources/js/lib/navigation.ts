@@ -46,6 +46,7 @@ import reports from '@/routes/finance/reports';
 import financeSettings from '@/routes/finance/settings';
 import transactions from '@/routes/finance/transactions';
 import wallets from '@/routes/finance/wallets';
+import bankRules from '@/routes/finance/bank-rules';
 import walletRules from '@/routes/finance/wallets/rules';
 import complianceSettings from '@/routes/compliance/settings';
 import modulesRoutes from '@/routes/modules';
@@ -231,6 +232,10 @@ export function buildNavigation(
                 !!can['finance.view'] && {
                     title: t('Bank and cash'),
                     href: moneyAccounts.index(),
+                },
+                !!can['finance.post'] && {
+                    title: t('Bank rules'),
+                    href: bankRules.index(),
                 },
                 !!can['finance.view'] &&
                     on('commitments') && {
