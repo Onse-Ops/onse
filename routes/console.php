@@ -4,6 +4,9 @@ use App\Compliance\ComplianceExport;
 use App\Support\Health\HealthCheck;
 use Illuminate\Support\Facades\Schedule;
 
+// Commands of a module check it themselves (ModuleCommand): while it is off
+// they are still started here, and do nothing.
+
 // Heartbeat for GET /health: proves the scheduler is running.
 Schedule::call(fn () => HealthCheck::beat())->everyMinute()->name('health:heartbeat');
 
@@ -17,7 +20,6 @@ Schedule::command('ledger:verify')->dailyAt('03:00')->withoutOverlapping()->onOn
 // Wallet sync (PRD §6.3): queue one job per active wallet.
 Schedule::command('wallets:sync')->cron('*/'.max(5, (int) config('crypto.sync_every_minutes')).' * * * *')->withoutOverlapping()->onOneServer();
 
-// Signature reminders and contract expiry warnings (PRD §7.2–7.3).
 // Draft this month's payroll for every entity with pay on the 20th (PRD §7.5).
 Schedule::command('payroll:draft')->monthlyOn(20, '06:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
 
@@ -37,6 +39,7 @@ Schedule::command('counterparties:document-reminders')->dailyAt('09:10')->timezo
 Schedule::call(fn () => ComplianceExport::sweep())->hourly()->name('compliance:sweep-exports');
 Schedule::command('compliance:reminders')->dailyAt('09:05')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
 
+// Signature reminders and contract expiry warnings (PRD §7.2–7.3).
 Schedule::command('agreements:reminders')->dailyAt('09:00')->timezone('Europe/Berlin')->withoutOverlapping()->onOneServer();
 
 // Public demo instance: start again from fresh demo data every night.

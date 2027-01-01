@@ -7,6 +7,7 @@ use App\Ledger\LedgerException;
 use App\Mcp\Support\Resolve;
 use App\Models\Compensation;
 use App\Models\User;
+use App\Modules\Module;
 use App\Payroll\CompensationUsage;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -19,6 +20,11 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Record pay changes (raises, new contracts) for people already engaged by an entity. Set end_current to close the current pay in the same currency the day before the new one starts. Split pay (part in one currency, part in another) is one pay record per currency.')]
 class SetPayTool extends BatchTool
 {
+    public function modules(): array
+    {
+        return [Module::Employment];
+    }
+
     protected function item(array $item, User $user, Request $request): array
     {
         $entity = Resolve::entity($user, $item['entity'] ?? null, Permission::CompensationManage);

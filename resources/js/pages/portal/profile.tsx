@@ -36,8 +36,7 @@ import { cn } from '@/lib/utils';
 import { portal } from '@/routes';
 import portalRoutes from '@/routes/portal';
 
-const STEPS = ['personal', 'tax', 'documents', 'payout', 'review'] as const;
-type Step = (typeof STEPS)[number];
+type Step = 'personal' | 'tax' | 'documents' | 'payout' | 'review';
 
 type Props = {
     person: {
@@ -65,6 +64,8 @@ type Props = {
     requested: { company: string; items: string[] }[];
     countries: string[];
     profile: ProfileSummary;
+    /** In order; no payout step while employment is off. */
+    steps: Step[];
     step: Step;
 };
 
@@ -77,7 +78,7 @@ const go = (step: Step) =>
 
 export default function ProfileWizard(props: Props) {
     const { t } = useTrans();
-    const index = STEPS.indexOf(props.step);
+    const index = props.steps.indexOf(props.step);
     const labels: Record<Step, string> = {
         personal: t('About you'),
         tax: t('Citizenship and tax'),
@@ -100,9 +101,9 @@ export default function ProfileWizard(props: Props) {
                 />
 
                 <nav aria-label={t('Steps')}>
-                    <ol className="grid grid-cols-5 gap-1.5">
-                        {STEPS.map((s, i) => (
-                            <li key={s}>
+                    <ol className="flex gap-1.5">
+                        {props.steps.map((s, i) => (
+                            <li key={s} className="flex-1">
                                 <button
                                     type="button"
                                     onClick={() => go(s)}
@@ -139,7 +140,7 @@ export default function ProfileWizard(props: Props) {
                     <p className="mt-2 text-sm text-muted-foreground sm:hidden">
                         {t('Step :n of :total: :name', {
                             n: index + 1,
-                            total: STEPS.length,
+                            total: props.steps.length,
                             name: labels[props.step],
                         })}
                     </p>
@@ -467,6 +468,7 @@ function TaxStep({ person, countries }: Props) {
 }
 
 function DocumentsStep({
+    steps,
     person,
     documents,
     documentTypes,
@@ -509,7 +511,11 @@ function DocumentsStep({
                     'Files are encrypted. Only you, the people team and the compliance team of your companies can open them.',
                 )}
             />
-            <StepNav back="tax" next="payout" submit={false} />
+            <StepNav
+                back="tax"
+                next={steps[steps.indexOf('documents') + 1]}
+                submit={false}
+            />
         </div>
     );
 }
@@ -545,7 +551,7 @@ function PayoutStep({ payout, payoutOptions }: Props) {
     );
 }
 
-function ReviewStep({ profile }: Props) {
+function ReviewStep({ profile, steps }: Props) {
     const { t } = useTrans();
     const complete = useForm({});
     const firstMissing = profile.items.find((i) => !i.done);
@@ -575,7 +581,7 @@ function ReviewStep({ profile }: Props) {
                 <Button
                     type="button"
                     variant="ghost"
-                    onClick={() => go('payout')}
+                    onClick={() => go(steps[steps.indexOf('review') - 1])}
                 >
                     <ArrowLeft />
                     {t('Back')}

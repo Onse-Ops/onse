@@ -4,13 +4,18 @@ namespace App\Console\Commands;
 
 use App\Jobs\SyncWalletJob;
 use App\Models\Wallet;
-use Illuminate\Console\Command;
+use App\Modules\Module;
 
-class SyncWalletsCommand extends Command
+class SyncWalletsCommand extends ModuleCommand
 {
     protected $signature = 'wallets:sync {--wallet= : Only this wallet id} {--now : Run in this process instead of queueing} {--full : Re-read the whole history from the start date (finds transfers a previous sync missed; nothing is duplicated)}';
 
     protected $description = 'Import new on-chain transfers and balances of tracked wallets';
+
+    public function module(): Module
+    {
+        return Module::Crypto;
+    }
 
     public function handle(): int
     {

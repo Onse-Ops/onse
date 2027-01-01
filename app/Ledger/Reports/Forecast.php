@@ -12,6 +12,8 @@ use App\Models\Commitment;
 use App\Models\Engagement;
 use App\Models\PayrollRun;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Payroll\PayrollCalculator;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -24,6 +26,7 @@ use Carbon\CarbonImmutable;
  * the cash line starts from today's cash, bank and crypto. Hourly, daily and
  * per-deliverable pay cannot be known in advance and is listed instead.
  * Payroll is only included where the viewer may see pay (compensation.view).
+ * Commitments and payroll are left out while their module is off.
  */
 final class Forecast
 {
@@ -68,7 +71,7 @@ final class Forecast
         // Commitments: every occurrence in the horizon (overdue ones in the first month).
         $income = [];
         $recurring = [];
-        $commitments = Commitment::query()->with(['moneyAccount', 'category'])
+        $commitments = ! Modules::on(Module::Commitments) ? [] : Commitment::query()->with(['moneyAccount', 'category'])
             ->whereIn('entity_id', $ids)->where('is_active', true)
             ->whereDate('next_date', '<=', $end->toDateString())
             ->orderBy('description')->get();
@@ -103,7 +106,8 @@ final class Forecast
         // Payroll from pay records, where the viewer may see pay.
         $payEntities = [];
         $hidden = [];
-        foreach ($scope->entities as $entity) {
+        // Without payroll there is nothing to leave out, so nothing is "hidden" either.
+        foreach (Modules::on(Module::Payroll) ? $scope->entities : [] as $entity) {
             if ($user->can(Permission::CompensationView->value, $entity)) {
                 $payEntities[] = (int) $entity->id;
             } else {

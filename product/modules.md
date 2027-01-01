@@ -115,7 +115,7 @@ Hiding a menu entry is not enough. There are six layers, and each has a test.
 
 **3. Navigation and pages.** A shared prop `modules` (key → bool) feeds `buildNavigation`. Shared pages leave out the parts of a disabled module (§3.4). An empty section disappears, as it does today.
 
-**4. Scheduled jobs and commands.** Entries in `routes/console.php` get `->when(fn () => Modules::on(…))`, evaluated when the job is due, so a switch works without restarting the scheduler. The commands check too and exit with a message when run by hand. `SyncWalletJob` checks again when it starts, since it may have been queued earlier.
+**4. Scheduled jobs and commands.** A module's command extends `ModuleCommand`, which checks the module before it runs and exits with a message. The check is there and not in `routes/console.php`, so there is one answer whether the scheduler or a person starts it, and a switch works without restarting the scheduler. `SyncWalletJob` checks again when it starts, since it may have been queued earlier.
 
 | Command                                                  | Module                              |
 | -------------------------------------------------------- | ----------------------------------- |
@@ -148,20 +148,24 @@ Always running: `fx:fetch`, `ledger:verify`, document reminders for companies an
 
 These places call another module directly and need an explicit check:
 
-| Place                                                                                    | When the other module is off                                                                       |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `PaymentMatcher` calls in `BankInbox`, `SyncWallet`, `Invoices`, `EntryChanges`          | `commitments` off: the matcher returns at once. Checked inside `PaymentMatcher`, not at each call. |
-| `PaymentAlerts` and the payments calendar                                                | `invoicing` off: no invoice rows                                                                   |
-| `Forecast`                                                                               | leaves out commitments or payroll                                                                  |
-| `Budgets` helper that fills in pay                                                       | `employment` off: not offered                                                                      |
-| Dashboard tasks                                                                          | already permission-based, covered by layer 1                                                       |
-| `HandleInertiaRequests` (`inboxCounts`, `timeOffCount`, `calendar` and `payments` flags) | not computed; zero / false                                                                         |
-| Company page                                                                             | no ownership, officers, people policy, "pays with" or compliance parts                             |
-| Counterparty page                                                                        | no Invoices, Services or agreement parts; files stay                                               |
-| Person page and portal                                                                   | no engagements, pay, payslips, agreements, equity or compliance parts                              |
-| Payout details in the profile wizard                                                     | `employment` off: step hidden. `crypto` off: bank details only                                     |
-| `Signing` filing a signed contract with the counterparty                                 | both sides are in `agreements` or core: no change                                                  |
-| Ledger entry pages                                                                       | entry stays visible; the link to its invoice, payroll run or wallet transfer is left out           |
+| Place                                                                                    | When the other module is off                                                                                                          |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `PaymentMatcher` calls in `BankInbox`, `SyncWallet`, `Invoices`, `EntryChanges`          | `commitments` off: the matcher returns at once. Checked inside `PaymentMatcher`, not at each call.                                    |
+| `PaymentAlerts` and the payments calendar                                                | `invoicing` off: no invoice rows                                                                                                      |
+| `Forecast`                                                                               | leaves out commitments or payroll                                                                                                     |
+| `InboxPayment` in the bank and wallet inboxes                                            | `commitments` off: no hint. `invoicing` off: no hint for a line that pays a bill, since booking it as an expense would count it twice |
+| Adding a person                                                                          | `employment` off: only holding-wide HR can, since anyone else's new person must start with an engagement                              |
+| Saving a company                                                                         | `structure` off: its groups stay as they are                                                                                          |
+| `DeleteEntity`                                                                           | the refusal names the part that is off when only its records block it                                                                 |
+| `Budgets` helper that fills in pay                                                       | `employment` off: not offered                                                                                                         |
+| Dashboard tasks                                                                          | already permission-based, covered by layer 1                                                                                          |
+| `HandleInertiaRequests` (`inboxCounts`, `timeOffCount`, `calendar` and `payments` flags) | not computed; zero / false                                                                                                            |
+| Company page                                                                             | no ownership, officers, people policy, "pays with" or compliance parts                                                                |
+| Counterparty page                                                                        | no Invoices, Services or agreement parts; files stay                                                                                  |
+| Person page and portal                                                                   | no engagements, pay, payslips, agreements, equity or compliance parts                                                                 |
+| Payout details in the profile wizard                                                     | `employment` off: step hidden. `crypto` off: bank details only, and the wallets ticked for payroll stay ticked                        |
+| `Signing` filing a signed contract with the counterparty                                 | both sides are in `agreements` or core: no change                                                                                     |
+| Ledger entry pages                                                                       | entry stays visible; the link to its invoice, payroll run or wallet transfer is left out                                              |
 
 Rule for new code: **the module being called decides whether it runs**, so callers don't collect conditions. Pages are the exception: they leave the part out.
 

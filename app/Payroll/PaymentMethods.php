@@ -8,7 +8,10 @@ use App\Ledger\LedgerException;
 use App\Models\MoneyAccount;
 use App\Models\Person;
 use App\Models\Wallet;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\People\PayoutNetworks;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -36,7 +39,7 @@ final class PaymentMethods
             });
 
         $networks = [];
-        $wallets = Wallet::query()->where('is_active', true)->where('pays_payroll', true)->whereIn('entity_id', $entityIds)->with('tokens:id,wallet_id,token,currency_code')->orderBy('chain')->get(['id', 'entity_id', 'chain', 'label', 'payroll_default']);
+        $wallets = ! Modules::on(Module::Crypto) ? [] : Wallet::query()->where('is_active', true)->where('pays_payroll', true)->whereIn('entity_id', $entityIds)->with('tokens:id,wallet_id,token,currency_code')->orderBy('chain')->get(['id', 'entity_id', 'chain', 'label', 'payroll_default']);
         foreach ($wallets as $wallet) {
             $tokens = $networks[$wallet->entity_id][$wallet->chain]['tokens'] ?? [];
             foreach ($wallet->tokens as $token) {
@@ -73,7 +76,7 @@ final class PaymentMethods
         }
 
         $wallets = [];
-        $rows = Wallet::query()->where('is_active', true)->where('entity_id', $entityId)->with('tokens:id,wallet_id,token,currency_code')
+        $rows = ! Modules::on(Module::Crypto) ? [] : Wallet::query()->where('is_active', true)->where('entity_id', $entityId)->with('tokens:id,wallet_id,token,currency_code')
             ->orderBy('chain')->orderBy('label')->get(['id', 'chain', 'label', 'pays_payroll', 'payroll_default']);
         foreach ($rows as $w) {
             $tokens = [];
@@ -105,7 +108,8 @@ final class PaymentMethods
     {
         DB::transaction(function () use ($entityId, $accountIds, $walletIds, $defaultAccountIds, $defaultWalletIds) {
             $accounts = MoneyAccount::query()->where('entity_id', $entityId)->whereIn('type', self::BANK_TYPES)->get();
-            $wallets = Wallet::query()->where('entity_id', $entityId)->get();
+            // While wallets are off they aren't offered: their ticks stay as they are.
+            $wallets = ! Modules::on(Module::Crypto) ? new Collection : Wallet::query()->where('entity_id', $entityId)->get();
 
             $defaults = $accounts->filter(fn (MoneyAccount $m) => in_array((int) $m->id, $defaultAccountIds, true));
             if ($defaults->contains(fn (MoneyAccount $m) => ! in_array((int) $m->id, $accountIds, true))) {
@@ -148,7 +152,7 @@ final class PaymentMethods
             ->pluck('entity_id')->map(fn ($id) => (int) $id)->unique()->all());
 
         if ($entityIds === []) {
-            return ['networks' => PayoutNetworks::KEYS, 'bank' => true];
+            return ['networks' => Modules::on(Module::Crypto) ? PayoutNetworks::KEYS : [], 'bank' => true];
         }
 
         $methods = $this->forEntities($entityIds);

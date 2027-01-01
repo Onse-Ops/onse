@@ -19,6 +19,8 @@ use App\Models\EntityNote;
 use App\Models\EntityOfficer;
 use App\Models\EntityOwnership;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Payroll\PaymentMethods;
 use App\People\TimeOff\WorkCalendar;
 use App\Support\CurrentEntity;
@@ -27,6 +29,7 @@ use App\Support\IsoCodes;
 use App\Support\Like;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -48,7 +51,8 @@ class EntityController extends Controller
 
         $search = trim((string) $request->query('search', ''));
         $status = EntityStatus::tryFrom((string) $request->query('status'));
-        $groupId = $request->integer('group') ?: null;
+        $structure = Modules::on(Module::Structure);
+        $groupId = $structure ? ($request->integer('group') ?: null) : null;
 
         $visibleIds = $user->access()->entityIdsWith(Permission::EntitiesView);
 
@@ -79,7 +83,7 @@ class EntityController extends Controller
                 'currency' => $e->functional_currency,
                 'status' => $e->status->value,
                 'statusLabel' => $e->status->label(),
-                'groups' => $e->groups->map(fn (EntityGroup $g) => ['id' => $g->id, 'name' => $g->name, 'color' => $g->color])->values(),
+                'groups' => $this->groups($e),
                 'officersCount' => $e->officers_count,
                 'subsidiariesCount' => $e->subsidiaries_count,
                 'logoUrl' => $this->logoUrl($e),
@@ -87,7 +91,7 @@ class EntityController extends Controller
 
         return Inertia::render('holding/entities/index', [
             'entities' => $entities,
-            'groups' => EntityGroup::query()->orderBy('name')->get(['id', 'name', 'color']),
+            'groups' => $structure ? EntityGroup::query()->orderBy('name')->get(['id', 'name', 'color']) : [],
             'statuses' => $this->statuses(),
             'filters' => ['search' => $search, 'status' => $status?->value, 'group' => $groupId],
             'canCreate' => $user->can(Permission::EntitiesManage->value),
@@ -104,7 +108,12 @@ class EntityController extends Controller
         $today = CarbonImmutable::today();
         $entity->load(['groups:id,name,color']);
 
-        $shareholders = $entity->shareholders()
+        // Parts of modules that are off are left out of the page.
+        $structure = Modules::on(Module::Structure);
+        $employment = Modules::on(Module::Employment);
+
+        /** @var Collection<int, EntityOwnership> $shareholders */
+        $shareholders = ! $structure ? new Collection : $entity->shareholders()
             ->with(['ownerEntity:id,code,name', 'ownerPerson:id,legal_name,preferred_name'])
             ->orderByRaw('effective_to is not null')->orderByDesc('effective_from')
             ->get();
@@ -115,7 +124,7 @@ class EntityController extends Controller
             'entity' => [
                 ...$this->present($entity),
                 'statusLabel' => $entity->status->label(),
-                'groups' => $entity->groups->map(fn (EntityGroup $g) => ['id' => $g->id, 'name' => $g->name, 'color' => $g->color])->values(),
+                'groups' => $this->groups($entity),
                 'logoUrl' => $this->logoUrl($entity),
             ],
             'shareholders' => $shareholders->map(fn (EntityOwnership $o) => [
@@ -129,14 +138,14 @@ class EntityController extends Controller
                     : ['kind' => 'person', 'id' => $o->owner_person_id, 'name' => $o->ownerPerson?->displayName(), 'code' => null, 'visible' => $user->can(Permission::PeopleView->value)],
                 'isActive' => $o->isActiveOn($today),
             ]),
-            'subsidiaries' => $entity->holdings()->activeOn($today)->with('entity:id,code,name')->get()
+            'subsidiaries' => ! $structure ? [] : $entity->holdings()->activeOn($today)->with('entity:id,code,name')->get()
                 ->filter(fn (EntityOwnership $o) => in_array($o->entity_id, $visibleEntityIds, true))
                 ->map(fn (EntityOwnership $o) => [
                     'id' => $o->id,
                     'entity' => ['id' => $o->entity->id, 'code' => $o->entity->code, 'name' => $o->entity->name],
                     'percentage' => (string) $o->percentage,
                 ])->values(),
-            'officers' => $entity->officers()->with('person:id,legal_name,preferred_name')
+            'officers' => ! $structure ? [] : $entity->officers()->with('person:id,legal_name,preferred_name')
                 ->orderByRaw('effective_to is not null')->orderBy('role')->get()
                 ->map(fn (EntityOfficer $o) => [
                     'id' => $o->id,
@@ -156,9 +165,9 @@ class EntityController extends Controller
             'canManage' => $user->can(Permission::EntitiesManage->value, $entity),
             'canViewPeople' => $user->can(Permission::PeopleView->value),
             // How it can pay people: from its accounts and wallets (finance readers only).
-            'paysWith' => $user->can(Permission::FinanceView->value, $entity) ? $methods->forEntities([$entity->id])[$entity->id] : null,
+            'paysWith' => $employment && $user->can(Permission::FinanceView->value, $entity) ? $methods->forEntities([$entity->id])[$entity->id] : null,
             // Leave allowance, notice period, work week and holidays.
-            'peoplePolicy' => $user->can(Permission::PeopleView->value, $entity) || $user->can(Permission::PeopleManage->value, $entity) ? [
+            'peoplePolicy' => $employment && ($user->can(Permission::PeopleView->value, $entity) || $user->can(Permission::PeopleManage->value, $entity)) ? [
                 'annualLeaveDays' => $entity->annual_leave_days,
                 'carryOverDays' => $entity->leave_carry_over_days,
                 'noticePeriodDays' => $entity->notice_period_days,
@@ -167,7 +176,7 @@ class EntityController extends Controller
                 'canEdit' => $user->can(Permission::PeopleManage->value, $entity),
             ] : null,
             // Choosing them is for those who manage its accounts.
-            'paysWithChoices' => $user->can(Permission::FinancePost->value, $entity) ? $methods->choices($entity->id) : null,
+            'paysWithChoices' => $employment && $user->can(Permission::FinancePost->value, $entity) ? $methods->choices($entity->id) : null,
             'customFields' => CustomFields::present($entity),
             'documents' => $documents = self::documentRows($entity),
             'documentTypes' => DocumentTypes::options(DocumentTypes::COMPANIES, array_column($documents, 'type')),
@@ -256,7 +265,8 @@ class EntityController extends Controller
             $entity->update($data);
 
             // Groups are holding-wide; only global entity managers change them.
-            if ($request->user()->can(Permission::EntitiesManage->value)) {
+            // While they are off the form doesn't show them: keep what is set.
+            if (Modules::on(Module::Structure) && $request->user()->can(Permission::EntitiesManage->value)) {
                 $entity->groups()->sync($data['groups'] ?? []);
             }
         });
@@ -343,6 +353,14 @@ class EntityController extends Controller
         return $entity->logo_path === null
             ? null
             : route('holding.entities.logo', ['entity' => $entity, 'v' => substr(sha1($entity->logo_path), 0, 10)]);
+    }
+
+    /** @return list<array{id: int, name: string, color: string}> */
+    private function groups(Entity $entity): array
+    {
+        return Modules::on(Module::Structure)
+            ? array_values($entity->groups->map(fn (EntityGroup $g) => ['id' => $g->id, 'name' => $g->name, 'color' => $g->color])->all())
+            : [];
     }
 
     /** @return array<string, mixed> */
@@ -437,7 +455,7 @@ class EntityController extends Controller
             'statuses' => $this->statuses(),
             'countries' => IsoCodes::countries(),
             'currencies' => IsoCodes::currencies(),
-            'groups' => EntityGroup::query()->orderBy('name')->get(['id', 'name', 'color']),
+            'groups' => Modules::on(Module::Structure) ? EntityGroup::query()->orderBy('name')->get(['id', 'name', 'color']) : [],
             'canEditGroups' => request()->user()->can(Permission::EntitiesManage->value),
             'customFields' => CustomFields::definitions(),
         ];

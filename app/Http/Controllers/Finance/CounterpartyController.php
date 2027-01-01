@@ -16,6 +16,8 @@ use App\Models\Counterparty;
 use App\Models\CounterpartyDocument;
 use App\Models\Entity;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Support\IsoCodes;
 use App\Support\Like;
 use Carbon\CarbonImmutable;
@@ -159,8 +161,8 @@ class CounterpartyController extends Controller
             // Money with them in the companies where the viewer reads finances
             // (lazy, so a documents-only reload doesn't rebuild it).
             // What we pay them, or they pay us, on repeat.
-            'services' => fn () => $user->access()->canAnywhere(Permission::FinanceView) ? app(CommitmentList::class)->build($user, counterpartyId: $counterparty->id) : null,
-            'canAddService' => $counterparty->archived_at === null && $user->access()->canAnywhere(Permission::FinancePost),
+            'services' => fn () => Modules::on(Module::Commitments) && $user->access()->canAnywhere(Permission::FinanceView) ? app(CommitmentList::class)->build($user, counterpartyId: $counterparty->id) : null,
+            'canAddService' => Modules::on(Module::Commitments) && $counterparty->archived_at === null && $user->access()->canAnywhere(Permission::FinancePost),
             'finance' => fn () => $user->access()->canAnywhere(Permission::FinanceView) ? app(CounterpartySummary::class)->build($user, $counterparty) : null,
             // A new contract needs a company where the viewer manages agreements.
             'canCreateAgreement' => $counterparty->archived_at === null && $user->access()->canAnywhere(Permission::AgreementsManage),

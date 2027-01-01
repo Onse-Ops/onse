@@ -12,6 +12,8 @@ use App\Models\BudgetVersion;
 use App\Models\Entity;
 use App\Models\PnlLine;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Pnl\Budgets;
 use App\Support\CurrentEntity;
 use Illuminate\Http\RedirectResponse;
@@ -106,7 +108,7 @@ class BudgetController extends Controller
     {
         $entity = $this->editable($request);
         $data = $request->validate([
-            'action' => ['required', Rule::in(['spread', 'adjust', 'from_actuals', 'from_compensation'])],
+            'action' => ['required', Rule::in(['spread', 'adjust', 'from_actuals', ...(Modules::on(Module::Employment) ? ['from_compensation'] : [])])],
             'pnl_line_id' => ['nullable', 'integer', Rule::exists('pnl_lines', 'id')->where('kind', 'line')],
             'annual' => ['nullable', 'string', 'max:40'],
             'percent' => ['nullable', 'string', 'max:20'],

@@ -17,6 +17,8 @@ use App\Models\EquityGrant;
 use App\Models\EquityPlan;
 use App\Models\Person;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Support\CurrentEntity;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
@@ -171,7 +173,7 @@ class EquityController extends Controller
                 'frequencyMonths' => $grant->frequency_months,
                 'acceleration' => $grant->acceleration,
                 'cancelledOn' => $grant->cancelled_on?->toDateString(),
-                'agreement' => $grant->agreement ? ['id' => $grant->agreement->id, 'title' => $grant->agreement->title] : null,
+                'agreement' => $grant->agreement && Modules::on(Module::Agreements) ? ['id' => $grant->agreement->id, 'title' => $grant->agreement->title] : null,
                 'summary' => $this->vesting->summary($grant, CarbonImmutable::today()),
                 'schedule' => $this->vesting->schedule($grant),
                 'events' => $grant->events->sortBy('date')->map(fn (EquityEvent $e) => ['id' => $e->id, 'type' => $e->type, 'date' => $e->date->toDateString(), 'quantity' => $e->quantity, 'notes' => $e->notes, 'by' => $e->creator?->name])->values(),

@@ -6,6 +6,7 @@ use App\Enums\Permission;
 use App\Models\Entity;
 use App\Models\User;
 use App\Models\WalletTransaction;
+use App\Modules\Module;
 use Brick\Math\BigDecimal;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -19,6 +20,11 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[Description('On-chain wallet transfers waiting to be categorised (newest first).')]
 class WalletInboxTool extends OnseTool
 {
+    public function modules(): array
+    {
+        return [Module::Crypto];
+    }
+
     protected function run(Request $request, User $user): Response
     {
         $txs = WalletTransaction::query()->with('wallet:id,entity_id,label,chain', 'wallet.entity:id,code')

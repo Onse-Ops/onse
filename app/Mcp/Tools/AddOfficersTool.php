@@ -7,6 +7,7 @@ use App\Enums\OfficerRole;
 use App\Enums\Permission;
 use App\Mcp\Support\Resolve;
 use App\Models\User;
+use App\Modules\Module;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -18,6 +19,11 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Record directors and other officers of an entity (role, title, whether they can sign, dates) — e.g. from a company register extract.')]
 class AddOfficersTool extends BatchTool
 {
+    public function modules(): array
+    {
+        return [Module::Structure];
+    }
+
     protected function item(array $item, User $user, Request $request): array
     {
         $entity = Resolve::entity($user, $item['entity'] ?? null, Permission::EntitiesManage);

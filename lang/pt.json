@@ -2645,6 +2645,7 @@
     "This engagement has pay or agreements. End it instead of deleting.": "Esta colaboração tem remuneração ou acordos. Termine-a em vez de a eliminar.",
     "This entity already has records (entries or drafts, people, shareholdings, officers, budgets, payroll or agreements), so it can only be archived: set its status to Dormant or Liquidated.": "Esta empresa já tem registos (lançamentos ou rascunhos, pessoas, participações, responsáveis, orçamentos, salários ou acordos), pelo que só pode ser arquivada: defina o estado como Inativa ou Liquidada.",
     "This entity has no accounts yet.": "Esta empresa ainda não tem contas.",
+    "This entity has records in a part that is turned off (:module), so it can only be archived: set its status to Dormant or Liquidated.": "Esta empresa tem registos numa parte que está desligada (:module), pelo que só pode ser arquivada: defina o estado como Inativa ou Liquidada.",
     "This entry comes from the bank inbox. Reopen the line there instead.": "Este lançamento provém da caixa de entrada bancária. Reabra a linha aí.",
     "This entry comes from the wallet inbox. Reopen the transaction there instead.": "Este lançamento provém da caixa de entrada da carteira. Reabra a transação aí.",
     "This entry has already been reversed.": "Este lançamento já foi estornado.",

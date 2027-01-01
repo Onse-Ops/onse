@@ -5,16 +5,21 @@ namespace App\Console\Commands;
 use App\Ledger\LedgerException;
 use App\Models\Entity;
 use App\Models\PayrollRun;
+use App\Modules\Module;
 use App\Payroll\Payroll;
 use App\Payroll\PayrollCalculator;
 use Carbon\CarbonImmutable;
-use Illuminate\Console\Command;
 
-class DraftPayrollCommand extends Command
+class DraftPayrollCommand extends ModuleCommand
 {
     protected $signature = 'payroll:draft {--month= : Y-m, default this month}';
 
     protected $description = 'Draft the month\'s payroll for every entity that has people with pay (skips existing runs)';
+
+    public function module(): Module
+    {
+        return Module::Payroll;
+    }
 
     public function handle(Payroll $payroll): int
     {

@@ -2645,6 +2645,7 @@
     "This engagement has pay or agreements. End it instead of deleting.": "Ця співпраця має оплату або угоди. Завершіть її замість видалення.",
     "This entity already has records (entries or drafts, people, shareholdings, officers, budgets, payroll or agreements), so it can only be archived: set its status to Dormant or Liquidated.": "У цій компанії вже є записи (проводки чи чернетки, люди, частки, посадові особи, бюджети, зарплата чи угоди), тож її можна лише заархівувати: встановіть статус «Неактивна» або «Ліквідована».",
     "This entity has no accounts yet.": "У цієї компанії ще немає рахунків.",
+    "This entity has records in a part that is turned off (:module), so it can only be archived: set its status to Dormant or Liquidated.": "У цієї компанії є записи в частині, яку вимкнено (:module), тож її можна лише заархівувати: встановіть статус «Неактивна» або «Ліквідована».",
     "This entry comes from the bank inbox. Reopen the line there instead.": "Цей запис створено з банківських вхідних. Відкрийте рядок там.",
     "This entry comes from the wallet inbox. Reopen the transaction there instead.": "Цей запис створено з вхідних гаманця. Відкрийте транзакцію знову там.",
     "This entry has already been reversed.": "Цей запис уже сторновано.",

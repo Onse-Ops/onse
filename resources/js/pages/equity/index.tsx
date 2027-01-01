@@ -31,6 +31,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useModules } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import { todayLocal } from '@/lib/intl';
 import { formatNumber } from '@/lib/money';
@@ -445,6 +446,7 @@ function GrantDialog({
     agreements: { id: number; title: string; person_id: number }[];
 }) {
     const { t } = useTrans();
+    const on = useModules();
     const [open, setOpen] = useState(false);
     const today = todayLocal();
     const form = useForm({
@@ -655,32 +657,37 @@ function GrantDialog({
                                 <option value="12">{t('Year')}</option>
                             </NativeSelect>
                         </F>
-                        <F
-                            id="g-agr"
-                            label={t('Grant agreement')}
-                            error={errors.agreement_id}
-                        >
-                            <NativeSelect
+                        {on('agreements') && (
+                            <F
                                 id="g-agr"
-                                value={form.data.agreement_id}
-                                onChange={(e) =>
-                                    form.setData('agreement_id', e.target.value)
-                                }
+                                label={t('Grant agreement')}
+                                error={errors.agreement_id}
                             >
-                                <option value="">{t('None')}</option>
-                                {agreements
-                                    .filter(
-                                        (a) =>
-                                            String(a.person_id) ===
-                                            form.data.person_id,
-                                    )
-                                    .map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            {a.title}
-                                        </option>
-                                    ))}
-                            </NativeSelect>
-                        </F>
+                                <NativeSelect
+                                    id="g-agr"
+                                    value={form.data.agreement_id}
+                                    onChange={(e) =>
+                                        form.setData(
+                                            'agreement_id',
+                                            e.target.value,
+                                        )
+                                    }
+                                >
+                                    <option value="">{t('None')}</option>
+                                    {agreements
+                                        .filter(
+                                            (a) =>
+                                                String(a.person_id) ===
+                                                form.data.person_id,
+                                        )
+                                        .map((a) => (
+                                            <option key={a.id} value={a.id}>
+                                                {a.title}
+                                            </option>
+                                        ))}
+                                </NativeSelect>
+                            </F>
+                        )}
                     </div>
                     <F id="g-acc" label={t('Acceleration')}>
                         <Input

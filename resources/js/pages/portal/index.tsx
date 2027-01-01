@@ -64,10 +64,11 @@ type Props = {
         phone: string | null;
     } | null;
     engagements?: Engagement[];
-    agreements?: AgreementRow[];
+    /** Null while the module is off, as are the other parts below. */
+    agreements?: AgreementRow[] | null;
     payout?: Payout;
     payoutOptions: PayoutOptions | null;
-    engagementOptions?: EngagementOptions;
+    engagementOptions?: EngagementOptions | null;
     timeOff?: PersonTimeOff | null;
     timeOffTypes?: Option[];
     comingUp: ComingUpItem[];
@@ -88,17 +89,19 @@ type Props = {
         exercisable: number;
         forfeited: number;
     }[];
-    payslips?: {
-        id: number;
-        period: string;
-        entity: string;
-        currency: string;
-        net: string;
-        paid: string;
-        kind: string;
-        hasInvoice: boolean;
-        canUploadInvoice: boolean;
-    }[];
+    payslips?:
+        | {
+              id: number;
+              period: string;
+              entity: string;
+              currency: string;
+              net: string;
+              paid: string;
+              kind: string;
+              hasInvoice: boolean;
+              canUploadInvoice: boolean;
+          }[]
+        | null;
 };
 
 type Recordings = {
@@ -198,12 +201,14 @@ export default function Portal({
                                 canAdd={false}
                             />
                         )}
-                        <AgreementsList
-                            personId={person.id}
-                            agreements={agreements}
-                            canCreate={false}
-                        />
-                        <Payslips payslips={payslips} />
+                        {agreements && (
+                            <AgreementsList
+                                personId={person.id}
+                                agreements={agreements}
+                                canCreate={false}
+                            />
+                        )}
+                        {payslips && <Payslips payslips={payslips} />}
                         {grants.length > 0 && (
                             <Card>
                                 <CardHeader>

@@ -12,6 +12,7 @@ use App\Models\Compensation;
 use App\Models\Engagement;
 use App\Models\Person;
 use App\Models\User;
+use App\Modules\Module;
 use Brick\Math\BigDecimal;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Gate;
@@ -25,6 +26,11 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Record who works for which entity (employment, contractor, advisor, director…) with optional pay — e.g. from an HR roster or contracts. A person not yet in the directory is created from person_name + person_email. Safe to re-run: an engagement with the same entity, type and start date is updated, and identical pay is skipped.')]
 class AddEngagementsTool extends BatchTool
 {
+    public function modules(): array
+    {
+        return [Module::Employment];
+    }
+
     protected function item(array $item, User $user, Request $request): array
     {
         $entity = Resolve::entity($user, $item['entity'] ?? null, Permission::PeopleManage);

@@ -2645,6 +2645,7 @@
     "This engagement has pay or agreements. End it instead of deleting.": "У этого сотрудничества есть оплата или соглашения. Завершите его вместо удаления.",
     "This entity already has records (entries or drafts, people, shareholdings, officers, budgets, payroll or agreements), so it can only be archived: set its status to Dormant or Liquidated.": "В этой компании уже есть записи (проводки или черновики, люди, доли, должностные лица, бюджеты, зарплата или соглашения), поэтому её можно только архивировать: установите статус «Неактивна» или «Ликвидирована».",
     "This entity has no accounts yet.": "У этой компании пока нет счетов.",
+    "This entity has records in a part that is turned off (:module), so it can only be archived: set its status to Dormant or Liquidated.": "У этой компании есть записи в части, которая выключена (:module), поэтому её можно только архивировать: установите статус «Неактивна» или «Ликвидирована».",
     "This entry comes from the bank inbox. Reopen the line there instead.": "Эта запись создана из банковских входящих. Откройте строку заново там.",
     "This entry comes from the wallet inbox. Reopen the transaction there instead.": "Эта запись создана из входящих кошелька. Откройте транзакцию заново там.",
     "This entry has already been reversed.": "Эта запись уже сторнирована.",

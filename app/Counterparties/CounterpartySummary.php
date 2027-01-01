@@ -14,6 +14,8 @@ use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Support\Settings;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
@@ -43,7 +45,7 @@ final class CounterpartySummary
         $currency = Settings::reportingCurrency();
 
         /** @var Collection<int, Invoice> $invoices */
-        $invoices = Invoice::query()->with('entity:id,code,name')
+        $invoices = ! Modules::on(Module::Invoicing) ? new Collection : Invoice::query()->with('entity:id,code,name')
             ->where('counterparty_id', $counterparty->id)
             ->when($entityIds !== null, fn (Builder $q) => $q->whereIn('entity_id', $entityIds))
             ->orderByDesc('issue_date')->orderByDesc('id')

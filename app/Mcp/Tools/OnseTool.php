@@ -6,6 +6,8 @@ use App\Enums\Permission;
 use App\Ledger\LedgerException;
 use App\Models\Entity;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
@@ -20,6 +22,22 @@ use Laravel\Mcp\Server\Tool;
 abstract class OnseTool extends Tool
 {
     abstract protected function run(Request $request, User $user): Response;
+
+    /**
+     * Modules this tool belongs to: while one of them is off the assistant
+     * neither sees nor can call it. None = core.
+     *
+     * @return list<Module>
+     */
+    public function modules(): array
+    {
+        return [];
+    }
+
+    public function shouldRegister(): bool
+    {
+        return array_all($this->modules(), Modules::on(...));
+    }
 
     public function handle(Request $request): Response
     {

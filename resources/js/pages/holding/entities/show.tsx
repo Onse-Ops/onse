@@ -51,6 +51,7 @@ import {
     PeoplePolicyCard,
     type PeoplePolicy,
 } from '@/components/people/people-policy-card';
+import { useModules } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import {
     countryName,
@@ -175,6 +176,7 @@ export default function EntityShow({
     compliance,
 }: Props) {
     const { t, locale } = useTrans();
+    const on = useModules();
 
     const personLink = (id: number, name: string | null) =>
         canViewPeople ? (
@@ -190,8 +192,20 @@ export default function EntityShow({
     ).length;
     const tabs: PageTab[] = [
         { key: 'overview', label: t('Overview') },
-        { key: 'ownership', label: t('Ownership'), count: shareholders.length },
-        { key: 'officers', label: t('Officers'), count: officers.length },
+        ...(on('structure')
+            ? [
+                  {
+                      key: 'ownership',
+                      label: t('Ownership'),
+                      count: shareholders.length,
+                  },
+                  {
+                      key: 'officers',
+                      label: t('Officers'),
+                      count: officers.length,
+                  },
+              ]
+            : []),
         { key: 'documents', label: t('Documents'), count: documents.length },
         { key: 'notes', label: t('Notes'), count: notes.length },
         ...(compliance

@@ -16,6 +16,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useModules } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import { countryName } from '@/lib/intl';
 import persons from '@/routes/persons';
@@ -38,7 +39,8 @@ type PersonRow = {
 type Onboarding = {
     profile: { done: number; total: number };
     identity: 'missing' | 'unverified' | 'verified';
-    payout: 'missing' | 'pending' | 'approved';
+    /** Null while employment is off. */
+    payout: 'missing' | 'pending' | 'approved' | null;
     toSign: number;
     waitingOn: 'person' | 'hr' | null;
 };
@@ -48,6 +50,7 @@ type Props = {
     filters: { search: string; archived: boolean; pending: boolean };
     currentEntity: { id: number; code: string } | null;
     canManage: boolean;
+    canAdd: boolean;
 };
 
 export default function PersonsIndex({
@@ -55,8 +58,10 @@ export default function PersonsIndex({
     filters,
     currentEntity,
     canManage,
+    canAdd,
 }: Props) {
     const { t, locale } = useTrans();
+    const structure = useModules()('structure');
     const [search, setSearch] = useState(filters.search);
 
     const apply = (next: { archived?: boolean; pending?: boolean }) =>
@@ -80,7 +85,7 @@ export default function PersonsIndex({
                         'Shareholders, officers, employees and contractors.',
                     )}
                     actions={
-                        canManage && (
+                        canAdd && (
                             <Button asChild>
                                 <Link href={persons.create()}>
                                     <Plus />
@@ -147,8 +152,16 @@ export default function PersonsIndex({
                             <TableRow>
                                 <TableHead>{t('Name')}</TableHead>
                                 <TableHead>{t('Citizenship')}</TableHead>
-                                <TableHead>{t('Current roles')}</TableHead>
-                                <TableHead>{t('Shareholdings')}</TableHead>
+                                {structure && (
+                                    <>
+                                        <TableHead>
+                                            {t('Current roles')}
+                                        </TableHead>
+                                        <TableHead>
+                                            {t('Shareholdings')}
+                                        </TableHead>
+                                    </>
+                                )}
                                 {canManage && (
                                     <TableHead>{t('Onboarding')}</TableHead>
                                 )}
@@ -158,7 +171,11 @@ export default function PersonsIndex({
                             {page.data.length === 0 && (
                                 <TableRow>
                                     <TableCell
-                                        colSpan={canManage ? 5 : 4}
+                                        colSpan={
+                                            2 +
+                                            (structure ? 2 : 0) +
+                                            (canManage ? 1 : 0)
+                                        }
                                         className="py-8 text-center text-muted-foreground"
                                     >
                                         {t('No people found.')}
@@ -199,12 +216,16 @@ export default function PersonsIndex({
                                     <TableCell>
                                         {countryName(p.citizenship, locale)}
                                     </TableCell>
-                                    <TableCell className="tabular-nums">
-                                        {p.activeRolesCount}
-                                    </TableCell>
-                                    <TableCell className="tabular-nums">
-                                        {p.activeShareholdingsCount}
-                                    </TableCell>
+                                    {structure && (
+                                        <>
+                                            <TableCell className="tabular-nums">
+                                                {p.activeRolesCount}
+                                            </TableCell>
+                                            <TableCell className="tabular-nums">
+                                                {p.activeShareholdingsCount}
+                                            </TableCell>
+                                        </>
+                                    )}
                                     {canManage && (
                                         <TableCell>
                                             {p.onboarding ? (

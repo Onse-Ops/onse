@@ -34,6 +34,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useModules } from '@/hooks/use-modules';
 import { useTrans } from '@/hooks/use-trans';
 import { countryName, formatDate } from '@/lib/intl';
 import { formatAmount, isZero } from '@/lib/money';
@@ -147,6 +148,7 @@ export default function CounterpartyShow({
     const money = (value: string, currency: string) =>
         formatAmount(value, currency, locale);
 
+    const on = useModules();
     const waiting = agreements.filter(
         (a) => a.status === 'sent' || a.status === 'partially_signed',
     );
@@ -157,13 +159,17 @@ export default function CounterpartyShow({
 
     const tabs: PageTab[] = [
         { key: 'overview', label: t('Overview') },
-        ...(finance
+        ...(finance && on('invoicing')
             ? [
                   {
                       key: 'invoices',
                       label: t('Invoices and bills'),
                       count: finance.invoiceCount,
                   },
+              ]
+            : []),
+        ...(finance
+            ? [
                   {
                       key: 'transactions',
                       label: t('Transactions'),
@@ -505,42 +511,51 @@ function FinanceOverview({
     money: (value: string, currency: string) => string;
 }) {
     const { t, locale } = useTrans();
+    // Owed, overdue, invoiced and billed all come from invoices.
+    const invoicing = useModules()('invoicing');
     const f = finance.totals;
     const cur = finance.currency;
 
     return (
         <>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                <StatTile
-                    label={t('They owe us')}
-                    value={money(f.receivable, cur)}
-                    overdue={
-                        isZero(f.overdueReceivable)
-                            ? null
-                            : t(':amount overdue', {
-                                  amount: money(f.overdueReceivable, cur),
-                              })
-                    }
-                />
-                <StatTile
-                    label={t('We owe them')}
-                    value={money(f.payable, cur)}
-                    overdue={
-                        isZero(f.overduePayable)
-                            ? null
-                            : t(':amount overdue', {
-                                  amount: money(f.overduePayable, cur),
-                              })
-                    }
-                />
-                <StatTile
-                    label={t('Invoiced, last 12 months')}
-                    value={money(f.invoiced12m, cur)}
-                />
-                <StatTile
-                    label={t('Billed, last 12 months')}
-                    value={money(f.billed12m, cur)}
-                />
+                {invoicing && (
+                    <>
+                        <StatTile
+                            label={t('They owe us')}
+                            value={money(f.receivable, cur)}
+                            overdue={
+                                isZero(f.overdueReceivable)
+                                    ? null
+                                    : t(':amount overdue', {
+                                          amount: money(
+                                              f.overdueReceivable,
+                                              cur,
+                                          ),
+                                      })
+                            }
+                        />
+                        <StatTile
+                            label={t('We owe them')}
+                            value={money(f.payable, cur)}
+                            overdue={
+                                isZero(f.overduePayable)
+                                    ? null
+                                    : t(':amount overdue', {
+                                          amount: money(f.overduePayable, cur),
+                                      })
+                            }
+                        />
+                        <StatTile
+                            label={t('Invoiced, last 12 months')}
+                            value={money(f.invoiced12m, cur)}
+                        />
+                        <StatTile
+                            label={t('Billed, last 12 months')}
+                            value={money(f.billed12m, cur)}
+                        />
+                    </>
+                )}
                 <StatTile
                     label={t('Last transaction')}
                     value={
@@ -550,18 +565,20 @@ function FinanceOverview({
                     }
                 />
             </div>
-            <p className="-mt-3 text-xs text-muted-foreground">
-                {t(
-                    'In :currency at today’s rates, net of tax for invoiced and billed.',
-                    {
-                        currency: cur,
-                    },
-                )}
-                {finance.missingRates.length > 0 &&
-                    ` ${t('Left out for want of a rate: :currencies.', {
-                        currencies: finance.missingRates.join(', '),
-                    })}`}
-            </p>
+            {invoicing && (
+                <p className="-mt-3 text-xs text-muted-foreground">
+                    {t(
+                        'In :currency at today’s rates, net of tax for invoiced and billed.',
+                        {
+                            currency: cur,
+                        },
+                    )}
+                    {finance.missingRates.length > 0 &&
+                        ` ${t('Left out for want of a rate: :currencies.', {
+                            currencies: finance.missingRates.join(', '),
+                        })}`}
+                </p>
+            )}
 
             {finance.perEntity.length > 1 && (
                 <div className="surface">

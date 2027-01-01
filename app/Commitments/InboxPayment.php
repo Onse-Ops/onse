@@ -5,6 +5,8 @@ namespace App\Commitments;
 use App\Enums\InvoiceStatus;
 use App\Models\ExpectedPayment;
 use App\Models\InvoicePayment;
+use App\Modules\Module;
+use App\Modules\Modules;
 
 /** What the bank and wallet inboxes say about a line that pays an expected payment. */
 final class InboxPayment
@@ -16,6 +18,10 @@ final class InboxPayment
      */
     public static function forLines(string $column, array $ids): array
     {
+        if (! Modules::on(Module::Commitments)) {
+            return [];
+        }
+
         return ExpectedPayment::query()->with(['commitment.lastEntry.reversedBy', 'journalEntry.reversedBy', 'invoice.payments'])->whereIn($column, $ids)->get()
             ->mapWithKeys(function (ExpectedPayment $p) use ($column) {
                 $entryId = $p->invoice !== null ? self::invoiceEntryId($p) : $p->ownEntry()?->id;
@@ -30,7 +36,9 @@ final class InboxPayment
                     // In the books already (recorded by hand, a draft, the invoice's payment): link the line to that entry.
                     'entryId' => $entryId,
                 ]];
-            })->all();
+            })
+            // It pays a document nobody can open now; offering to book it would count it twice.
+            ->reject(fn (array $row) => $row['invoice'] !== null && ! Modules::on(Module::Invoicing))->all();
     }
 
     /** An invoice paid in full takes no more payments: the line is the payment it already has from this account. */

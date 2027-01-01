@@ -13,6 +13,8 @@ use App\Models\Engagement;
 use App\Models\EntityOfficer;
 use App\Models\EntityOwnership;
 use App\Models\User;
+use App\Modules\Module;
+use App\Modules\Modules;
 use App\Payroll\CompensationUsage;
 use App\People\SaveCompensation;
 use App\Support\Holding\HoldingLock;
@@ -30,12 +32,29 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Set the last day (inclusive) of an engagement, a pay record, a shareholding or an officer role — e.g. someone left, a contract ended, shares were sold, a director resigned. Nothing is deleted: history stays. Name the record by id, or by entity + person (engagement, pay, officer; add role when the person holds several) or entity + owner_entity/owner_person (shareholding; add share_class when there are several): the current, not yet ended record is used. An engagement whose last day is today or earlier becomes ended. The same checks as the app apply: pay used in approved payroll cannot end before the months it paid, pay periods may not overlap, shareholdings stay within 100%.')]
 class EndRecordsTool extends BatchTool
 {
-    public const KINDS = ['engagement', 'pay', 'shareholding', 'officer'];
+    /** Kind => the module its records belong to. */
+    private const KINDS = [
+        'engagement' => Module::Employment,
+        'pay' => Module::Employment,
+        'shareholding' => Module::Structure,
+        'officer' => Module::Structure,
+    ];
+
+    /** @return list<string> the kinds whose module is on */
+    private static function kinds(): array
+    {
+        return array_keys(array_filter(self::KINDS, Modules::on(...)));
+    }
+
+    public function shouldRegister(): bool
+    {
+        return self::kinds() !== [];
+    }
 
     protected function item(array $item, User $user, Request $request): array
     {
         $data = $this->validate($item, [
-            'kind' => ['required', 'in:'.implode(',', self::KINDS)],
+            'kind' => ['required', Rule::in(self::kinds())],
             'id' => ['nullable', 'integer'],
             'end_date' => ['required', 'date_format:Y-m-d'],
         ]);
@@ -222,7 +241,7 @@ class EndRecordsTool extends BatchTool
     protected function itemSchema(JsonSchema $schema): array
     {
         return [
-            'kind' => $schema->string()->enum(self::KINDS)->required(),
+            'kind' => $schema->string()->enum(self::kinds())->required(),
             'end_date' => $schema->string()->description('Last day, YYYY-MM-DD (inclusive).')->required(),
             'id' => $schema->integer()->description('Id of the engagement, pay record, shareholding or officer role; or name it with the fields below.'),
             'entity' => $schema->string()->description('Entity code'),
