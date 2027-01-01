@@ -1,6 +1,6 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { Money } from '@/components/money';
-import { Lightbulb, TriangleAlert, Upload } from 'lucide-react';
+import { Lightbulb, Split, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
@@ -37,6 +37,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Textarea } from '@/components/ui/textarea';
 import { useTrans } from '@/hooks/use-trans';
 import { formatDate } from '@/lib/intl';
+import { splitLeft } from '@/lib/split-math';
 import { action } from '@/lib/action';
 import { moneyInCategories } from '@/lib/money-in-categories';
 import bankInbox from '@/routes/finance/bank-inbox';
@@ -640,6 +641,8 @@ function BookDialog({
         other_account_id: '',
         amount_other: '',
         rate_other: '',
+        /** Empty: the whole line goes to one category. */
+        splits: [] as { category_id: string; amount: string }[],
         description: row.description ?? '',
         post: true,
         confirm_duplicate: false,
@@ -648,8 +651,21 @@ function BookDialog({
         (a) => String(a.id) === form.data.other_account_id,
     );
     const otherCurrency = other && other.currency !== row.currency;
+    const total = row.amount.replace('-', '');
+    const splits = form.data.kind === 'cashflow' ? form.data.splits : [];
+    const left = splitLeft(
+        total,
+        splits.map((s) => s.amount),
+    );
+    const setSplit = (i: number, change: Partial<(typeof splits)[number]>) =>
+        form.setData(
+            'splits',
+            splits.map((s, n) => (n === i ? { ...s, ...change } : s)),
+        );
+    const splitErrors = form.errors as Record<string, string | undefined>;
     const refund =
         !out &&
+        splits.length === 0 &&
         categories.some(
             (c) =>
                 c.type === 'expense' && String(c.id) === form.data.category_id,
@@ -658,6 +674,8 @@ function BookDialog({
     const send = (confirmDuplicate: boolean) => {
         form.transform((d) => ({
             ...d,
+            category_id: splits.length > 0 ? null : d.category_id,
+            splits: splits.length > 0 ? d.splits : null,
             counterparty_id: d.counterparty_id || null,
             amount_other: d.amount_other || null,
             rate_other: d.rate_other || null,
@@ -695,7 +713,7 @@ function BookDialog({
                     {row.payment ? t('Book otherwise') : t('Book')}
                 </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent className="max-h-[90vh] overflow-y-auto">
                 <form onSubmit={submit} className="grid gap-4">
                     <DialogHeader>
                         <DialogTitle>
@@ -781,26 +799,163 @@ function BookDialog({
                         </>
                     ) : (
                         <>
-                            <F
-                                id={`cat-${row.id}`}
-                                label={t('Category')}
-                                error={form.errors.category_id}
-                            >
-                                <CategoryPicker
+                            {splits.length === 0 ? (
+                                <F
                                     id={`cat-${row.id}`}
-                                    categories={categories}
-                                    moneyIn={!out}
-                                    value={form.data.category_id}
-                                    onChange={(v) =>
-                                        form.setData('category_id', v)
-                                    }
-                                />
-                                {row.suggestion && (
-                                    <SuggestionNote
-                                        suggestion={row.suggestion}
+                                    label={t('Category')}
+                                    error={form.errors.category_id}
+                                >
+                                    <CategoryPicker
+                                        id={`cat-${row.id}`}
+                                        categories={categories}
+                                        moneyIn={!out}
+                                        value={form.data.category_id}
+                                        onChange={(v) =>
+                                            form.setData('category_id', v)
+                                        }
                                     />
-                                )}
-                            </F>
+                                    {row.suggestion && (
+                                        <SuggestionNote
+                                            suggestion={row.suggestion}
+                                        />
+                                    )}
+                                </F>
+                            ) : (
+                                <fieldset className="grid min-w-0 gap-2">
+                                    <legend className="mb-2 text-sm font-medium">
+                                        {t('Parts')}
+                                    </legend>
+                                    {splits.map((s, i) => (
+                                        <div key={i} className="grid gap-1">
+                                            <div className="flex items-center gap-2">
+                                                <div className="min-w-0 flex-1">
+                                                    <CategoryPicker
+                                                        id={`part-${row.id}-${i}`}
+                                                        categories={categories}
+                                                        moneyIn={!out}
+                                                        value={s.category_id}
+                                                        onChange={(v) =>
+                                                            setSplit(i, {
+                                                                category_id: v,
+                                                            })
+                                                        }
+                                                    />
+                                                </div>
+                                                <AmountInput
+                                                    className="w-36"
+                                                    aria-label={t(
+                                                        'Amount of part :n',
+                                                        { n: i + 1 },
+                                                    )}
+                                                    currency={row.currency}
+                                                    value={s.amount}
+                                                    onChange={(v) =>
+                                                        setSplit(i, {
+                                                            amount: v,
+                                                        })
+                                                    }
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    aria-label={t(
+                                                        'Remove part :n',
+                                                        { n: i + 1 },
+                                                    )}
+                                                    onClick={() => {
+                                                        const rest =
+                                                            splits.filter(
+                                                                (_, n) =>
+                                                                    n !== i,
+                                                            );
+                                                        // One part is no split: back to one category.
+                                                        form.setData((d) => ({
+                                                            ...d,
+                                                            splits:
+                                                                rest.length > 1
+                                                                    ? rest
+                                                                    : [],
+                                                            category_id:
+                                                                rest.length > 1
+                                                                    ? d.category_id
+                                                                    : rest[0]
+                                                                          .category_id,
+                                                        }));
+                                                    }}
+                                                >
+                                                    <Trash2 />
+                                                </Button>
+                                            </div>
+                                            <InputError
+                                                message={
+                                                    splitErrors[
+                                                        `splits.${i}.category_id`
+                                                    ] ??
+                                                    splitErrors[
+                                                        `splits.${i}.amount`
+                                                    ]
+                                                }
+                                            />
+                                        </div>
+                                    ))}
+                                    <p
+                                        className={`text-sm ${left === '0' ? 'text-muted-foreground' : 'text-warning'}`}
+                                        role="status"
+                                    >
+                                        {left === null
+                                            ? t(
+                                                  'Each part needs an amount above zero.',
+                                              )
+                                            : left === '0'
+                                              ? t('The parts add up.')
+                                              : t(
+                                                    'Left to divide: :amount :currency',
+                                                    {
+                                                        amount: left,
+                                                        currency: row.currency,
+                                                    },
+                                                )}
+                                    </p>
+                                    <InputError message={splitErrors.splits} />
+                                </fieldset>
+                            )}
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="justify-self-start"
+                                disabled={splits.length >= 20}
+                                onClick={() =>
+                                    form.setData('splits', [
+                                        ...(splits.length > 0
+                                            ? splits
+                                            : [
+                                                  {
+                                                      category_id:
+                                                          form.data.category_id,
+                                                      amount: '',
+                                                  },
+                                              ]),
+                                        {
+                                            category_id: '',
+                                            // What is left, when that is known.
+                                            amount:
+                                                splits.length > 0 &&
+                                                left !== null &&
+                                                left !== '0' &&
+                                                !left.startsWith('-')
+                                                    ? left
+                                                    : '',
+                                        },
+                                    ])
+                                }
+                            >
+                                <Split />
+                                {splits.length === 0
+                                    ? t('Split into parts')
+                                    : t('Add a part')}
+                            </Button>
                             <F id={`cp-${row.id}`} label={t('Counterparty')}>
                                 <CounterpartyPicker
                                     id={`cp-${row.id}`}
@@ -862,7 +1017,15 @@ function BookDialog({
                                 {t('Cancel')}
                             </Button>
                         )}
-                        <Button type="submit" disabled={form.processing}>
+                        <Button
+                            type="submit"
+                            disabled={
+                                form.processing ||
+                                (splits.length > 0 &&
+                                    (left !== '0' ||
+                                        splits.some((s) => !s.amount.trim())))
+                            }
+                        >
                             {confirming ? t('Book anyway') : t('Book')}
                         </Button>
                     </DialogFooter>

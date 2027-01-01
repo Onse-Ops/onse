@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\JournalStatus;
 use App\Enums\JournalType;
+use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -112,5 +113,13 @@ class JournalEntry extends Model
     {
         return $this->group_uuid === null ? null
             : self::query()->where('group_uuid', $this->group_uuid)->whereKeyNot($this->id)->first();
+    }
+
+    /** What was debited in one currency, in that currency: the parts of a split payment together. */
+    public function debitedIn(string $currency): BigDecimal
+    {
+        return $this->lines
+            ->filter(fn (JournalLine $l) => $l->currency_code === $currency && BigDecimal::of($l->debit)->isPositive())
+            ->reduce(fn (BigDecimal $sum, JournalLine $l) => $sum->plus($l->amount), BigDecimal::zero());
     }
 }

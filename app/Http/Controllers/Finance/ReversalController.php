@@ -138,7 +138,7 @@ class ReversalController extends Controller
     {
         $line = $e->lines->first(fn (JournalLine $l) => $l->currency_code !== $currency && BigDecimal::of($l->debit)->isPositive());
 
-        return $line ? ['amount' => Money::str(BigDecimal::of($line->amount)), 'currency' => $line->currency_code] : null;
+        return $line ? ['amount' => Money::str($e->debitedIn($line->currency_code)), 'currency' => $line->currency_code] : null;
     }
 
     private function date(mixed $value): ?string
