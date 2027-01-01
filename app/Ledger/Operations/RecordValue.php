@@ -13,6 +13,7 @@ use App\Ledger\LineInput;
 use App\Ledger\Money;
 use App\Ledger\Things;
 use App\Models\Entity;
+use App\Models\GlAccount;
 use App\Models\JournalEntry;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -31,7 +32,7 @@ final class RecordValue
 
     /**
      * @param  array<string, mixed>  $input  account_id, or kind_id + name for a new thing; date, amount, currency?, rate?,
-     *                                       start? (the difference was there before the books: null = only when nothing is booked yet)
+     *                                       start? (the difference was there before the books; always so when nothing is booked yet)
      */
     public function handle(Entity $entity, array $input, User $user): JournalEntry
     {
@@ -66,8 +67,9 @@ final class RecordValue
                 throw new LedgerException(__('The books already say so: nothing to change.'), 'amount');
             }
 
-            $first = ! $thing->hasPostings();
-            $start = (bool) ($input['start'] ?? $first);
+            // Nothing there yet: it can only be what it starts with.
+            $first = ! GlAccount::query()->whereKey($thing->id)->whereHas('lines', Things::standing(...))->exists();
+            $start = $first || ($input['start'] ?? false);
             if ($start && Things::updates([$entity->id])->where('meta->account_id', $thing->id)->exists()) {
                 throw new LedgerException(__('Its starting value was entered already: this is a change in value.'), 'start');
             }

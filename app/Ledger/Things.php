@@ -8,6 +8,7 @@ use App\Enums\JournalType;
 use App\Models\Entity;
 use App\Models\GlAccount;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -80,6 +81,17 @@ final class Things
     public static function updates(array $entityIds): Builder
     {
         return JournalEntry::query()->whereIn('entity_id', $entityIds)->where('type', JournalType::Value)->whereDoesntHave('reversedBy');
+    }
+
+    /**
+     * Lines that still count: not of a reversed entry, nor of its reversal. A
+     * thing without any is as good as new.
+     *
+     * @param  Builder<JournalLine>  $lines
+     */
+    public static function standing(Builder $lines): void
+    {
+        $lines->whereHas('entry', fn (Builder $e) => $e->whereNull('reversal_of_id')->whereDoesntHave('reversedBy'));
     }
 
     /**

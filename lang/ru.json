@@ -2669,6 +2669,7 @@
     "The line is matched in the bank inbox in the same step.": "Строка будет сопоставлена во входящих банка на этом же шаге.",
     "The lines of the profit and loss statement, and which accounts feed each line.": "Строки отчёта о прибылях и убытках и счета, из которых они формируются.",
     "The linked entry in the other entity is deleted too.": "Связанная запись в другой компании тоже будет удалена.",
+    "The month of this update is closed, so it stays. Enter the right value on a later day instead.": "Месяц этого обновления закрыт, поэтому оно остаётся. Вместо этого введите правильную стоимость более поздней датой.",
     "The other company gets the matching bill automatically, and one payment settles both.": "Другая компания автоматически получает соответствующий входящий счёт, а один платёж закрывает оба.",
     "The owner role always has every permission.": "Роль владельца всегда имеет все разрешения.",
     "The owner role can only be granted for all entities.": "Роль владельца можно предоставить только для всех компаний.",

@@ -288,6 +288,9 @@ class NetWorthTest extends LedgerTestCase
         $this->state(['kind_id' => $this->account($this->home, '2500')->id, 'name' => 'Mortgage', 'amount' => '200000'], $finance)->assertSessionHasNoErrors();
         $mortgage = GlAccount::query()->where('name', 'Mortgage')->sole();
         $this->assertSame('200000', $this->value($mortgage));
+        // Nor does calling it a change book a loss nobody saw.
+        $this->state(['kind_id' => $this->account($this->home, '2500')->id, 'name' => 'Loan', 'amount' => '30000', 'start' => false], $finance)->assertSessionHasNoErrors();
+        $this->assertSame('opening_balance', $this->against(JournalEntry::query()->latest('id')->first(), GlAccount::query()->where('name', 'Loan')->sole()));
 
         $this->state(['account_id' => $mortgage->id, 'amount' => '250000', 'start' => true], $finance)->assertSessionHasErrors('start');
 
@@ -300,6 +303,31 @@ class NetWorthTest extends LedgerTestCase
         // More owed is a loss too.
         $this->state(['account_id' => $mortgage->id, 'amount' => '202000'], $finance)->assertSessionHasNoErrors();
         $this->assertFalse(JournalEntry::query()->latest('id')->first()->isPosted());
+    }
+
+    public function test_a_mistyped_first_value_can_be_entered_again_as_the_first(): void
+    {
+        $this->home->update(['expense_approval_threshold' => '1000']);
+        $mortgage = $this->add('Mortgage', '2500', '20000', '2026-06-10');
+        $typo = JournalEntry::query()->sole();
+        $this->post(route('finance.transactions.reverse', $typo), ['reason' => 'Typo'])->assertSessionHasNoErrors();
+        $form = $this->get(route('finance.reports.net-worth', ['entity' => $this->home->id]))->inertiaProps('form');
+        $this->assertFalse(collect($form['things'])->firstWhere('id', $mortgage->id)['askStart']);
+
+        $this->state(['account_id' => $mortgage->id, 'amount' => '200000', 'date' => '2026-06-10'])->assertSessionHasNoErrors();
+        $entry = JournalEntry::query()->latest('id')->first();
+        $this->assertTrue($entry->isPosted());
+        $this->assertSame('opening_balance', $this->against($entry, $mortgage));
+        $this->assertSame('200000', $this->value($mortgage));
+    }
+
+    public function test_an_update_in_a_closed_month_can_not_be_reversed_and_says_what_to_do(): void
+    {
+        $this->add('Flat', '1800', '300000', '2026-03-10');
+        $entry = JournalEntry::query()->sole();
+        AccountingPeriod::query()->create(['entity_id' => $this->home->id, 'month' => '2026-03-01'])->forceFill(['locked_at' => now()])->save();
+        $this->post(route('finance.transactions.reverse', $entry), ['reason' => 'Typo'])
+            ->assertSessionHasErrors(['date' => 'The month of this update is closed, so it stays. Enter the right value on a later day instead.']);
     }
 
     public function test_it_says_when_a_late_statement_changed_a_stated_value(): void

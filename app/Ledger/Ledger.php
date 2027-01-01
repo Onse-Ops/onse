@@ -221,6 +221,9 @@ final class Ledger
 
             if ($entry->type === JournalType::Value) {
                 $date = Things::reversalDate($entry, $date);
+                if ($this->isPeriodLocked($entry->entity, $date)) {
+                    throw new LedgerException(__('The month of this update is closed, so it stays. Enter the right value on a later day instead.'), 'date');
+                }
             }
             $date ??= CarbonImmutable::today();
             if ($date->lt($entry->date)) {

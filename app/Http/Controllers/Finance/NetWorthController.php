@@ -96,7 +96,7 @@ class NetWorthController extends Controller
             return null;
         }
         $ids = array_values($entities->map(fn (Entity $e) => $e->id)->all());
-        $things = Things::of($ids)->with('parent:id,name')->withExists('lines')->orderBy('code')->get();
+        $things = Things::of($ids)->with('parent:id,name')->withExists(['lines as booked' => Things::standing(...)])->orderBy('code')->get();
         $values = Things::values(array_values($things->map(fn (GlAccount $a) => $a->id)->all()), CarbonImmutable::today());
         $stated = Things::updates($ids)->get(['id', 'meta'])->map(fn ($e) => (int) ($e->meta['account_id'] ?? 0))->flip();
         $side = fn (GlAccount $a) => $a->type === AccountType::Asset ? 'owned' : 'owed';
@@ -111,7 +111,7 @@ class NetWorthController extends Controller
                 'side' => $side($a),
                 'value' => Money::str($values[$a->id] ?? BigDecimal::zero()),
                 // Entries, but no value stated yet: ask where the difference comes from.
-                'askStart' => (bool) $a->getAttribute('lines_exists') && ! $stated->has($a->id),
+                'askStart' => (bool) $a->getAttribute('booked') && ! $stated->has($a->id),
             ])->values(),
             'kinds' => Things::kinds($ids)->orderBy('code')->get()->map(fn (GlAccount $a) => ['id' => $a->id, 'entityId' => $a->entity_id, 'name' => $a->name, 'side' => $side($a)])->values(),
             'currencies' => Currency::query()->where('is_active', true)->orderBy('code')->pluck('code'),
