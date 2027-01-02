@@ -223,7 +223,7 @@ export default function EquityIndex({
 
                 {plans.map((p) => (
                     <Card key={p.id}>
-                        <CardHeader className="flex flex-row items-start justify-between gap-4">
+                        <CardHeader className="flex flex-row items-start justify-between gap-4 max-sm:flex-wrap">
                             <div>
                                 <CardTitle>
                                     {p.name}{' '}
@@ -247,7 +247,7 @@ export default function EquityIndex({
                                 </CardDescription>
                             </div>
                             {canManage && (
-                                <div className="flex gap-2">
+                                <div className="flex gap-2 max-sm:flex-wrap">
                                     {entity && (
                                         <PlanDialog
                                             entityId={entity.id}

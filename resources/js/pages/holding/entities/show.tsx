@@ -406,7 +406,7 @@ export default function EntityShow({
                 {tab === 'ownership' && (
                     <>
                         <Card>
-                            <CardHeader className="flex flex-row items-start justify-between gap-4">
+                            <CardHeader className="flex flex-row items-start justify-between gap-4 max-sm:flex-wrap">
                                 <div className="space-y-1.5">
                                     <CardTitle>{t('Shareholders')}</CardTitle>
                                     <CardDescription>
@@ -628,7 +628,7 @@ export default function EntityShow({
 
                 {tab === 'officers' && (
                     <Card>
-                        <CardHeader className="flex flex-row items-start justify-between gap-4">
+                        <CardHeader className="flex flex-row items-start justify-between gap-4 max-sm:flex-wrap">
                             <CardTitle>{t('Officers')}</CardTitle>
                             {canManage && (
                                 <OfficerDialog
@@ -835,7 +835,7 @@ function PaysWithCard({
 
     return (
         <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-4">
+            <CardHeader className="flex flex-row items-start justify-between gap-4 max-sm:flex-wrap">
                 <div className="space-y-1.5">
                     <CardTitle>{t('Pays with')}</CardTitle>
                     <CardDescription className="text-pretty">

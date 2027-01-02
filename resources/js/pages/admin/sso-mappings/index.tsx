@@ -94,7 +94,7 @@ export default function SsoMappings({ mappings, roles, entities, sso }: Props) {
                 <Card>
                     <CardHeader>
                         <CardTitle>{t('Add mapping')}</CardTitle>
-                        <CardDescription>
+                        <CardDescription className="wrap-anywhere">
                             {t(
                                 'Redirect URI for the Authentik provider: :url',
                                 {

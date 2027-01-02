@@ -832,7 +832,7 @@ export default function InvoiceFormPage(props: Props) {
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-4 text-sm sm:grid-cols-2">
-                            <fieldset className="grid content-start gap-2">
+                            <fieldset className="grid min-w-0 content-start gap-2">
                                 <legend className="mb-1 text-xs text-muted-foreground">
                                     {t('Bank transfer')}
                                 </legend>
@@ -844,7 +844,7 @@ export default function InvoiceFormPage(props: Props) {
                                 {payAccounts.map((a) => (
                                     <label
                                         key={a.id}
-                                        className="flex cursor-pointer items-center gap-2"
+                                        className="flex min-w-0 cursor-pointer items-center gap-2"
                                     >
                                         <Checkbox
                                             checked={d.payment_options.accounts.includes(
@@ -883,7 +883,7 @@ export default function InvoiceFormPage(props: Props) {
                                     </label>
                                 ))}
                             </fieldset>
-                            <fieldset className="grid content-start gap-2">
+                            <fieldset className="grid min-w-0 content-start gap-2">
                                 <legend className="mb-1 text-xs text-muted-foreground">
                                     {t('Crypto')}
                                 </legend>
@@ -895,7 +895,7 @@ export default function InvoiceFormPage(props: Props) {
                                 {payWallets.map((w) => (
                                     <label
                                         key={w.id}
-                                        className="flex cursor-pointer items-center gap-2"
+                                        className="flex min-w-0 cursor-pointer items-center gap-2"
                                     >
                                         <Checkbox
                                             checked={d.payment_options.wallets.includes(

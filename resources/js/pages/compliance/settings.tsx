@@ -181,16 +181,16 @@ export default function ComplianceSettings({
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <table className="text-sm">
+                        <table className="w-full text-sm wrap-anywhere hyphens-auto sm:w-auto">
                             <thead>
                                 <tr className="text-left text-muted-foreground">
-                                    <th className="py-2 pe-6 font-normal">
+                                    <th className="py-2 pe-3 font-normal sm:pe-6">
                                         {t('Document')}
                                     </th>
-                                    <th className="px-3 py-2 text-center font-normal">
+                                    <th className="px-2 py-2 text-center font-normal sm:px-3">
                                         {t('Officers')}
                                     </th>
-                                    <th className="px-3 py-2 text-center font-normal">
+                                    <th className="px-2 py-2 text-center font-normal sm:px-3">
                                         {t('Beneficial owners')}
                                     </th>
                                 </tr>
@@ -198,12 +198,14 @@ export default function ComplianceSettings({
                             <tbody>
                                 {requirements.map((r) => (
                                     <tr key={r.value} className="border-t">
-                                        <td className="py-2 pe-6">{r.label}</td>
+                                        <td className="py-2 pe-3 sm:pe-6">
+                                            {r.label}
+                                        </td>
                                         {(['officer', 'owner'] as Role[]).map(
                                             (role) => (
                                                 <td
                                                     key={role}
-                                                    className="px-3 py-2 text-center"
+                                                    className="px-2 py-2 text-center sm:px-3"
                                                 >
                                                     <Checkbox
                                                         aria-label={`${r.label}: ${role === 'officer' ? t('Officers') : t('Beneficial owners')}`}

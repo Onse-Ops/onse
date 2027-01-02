@@ -187,7 +187,7 @@ export default function RoleForm({
                                 {catalogue.map((group) => (
                                     <fieldset
                                         key={group.group}
-                                        className="space-y-2"
+                                        className="min-w-0 space-y-2"
                                     >
                                         <legend className="mb-1 text-sm font-medium">
                                             {group.label}

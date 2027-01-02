@@ -15,11 +15,16 @@ const laravelPlugin = () =>
         refresh: true,
         fonts: [
             // Inter: clear tabular figures for money; JetBrains Mono for codes and IBANs.
+            // Russian and Ukrainian need their letters too; a browser loads only the sets a page uses.
             bunny('Inter', {
                 weights: [400, 500, 600, 700],
+                subsets: ['latin', 'latin-ext', 'cyrillic'],
+                preload: false,
             }),
             bunny('JetBrains Mono', {
                 weights: [400, 500],
+                subsets: ['latin', 'latin-ext', 'cyrillic'],
+                preload: false,
             }),
         ],
     });

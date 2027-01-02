@@ -10,7 +10,8 @@
         "check": "vp check",
         "check:fix": "vp check --fix",
         "types:check": "tsc --noEmit",
-        "test": "vp test run"
+        "test": "vp test run",
+        "check:mobile": "node scripts/check-mobile.mjs"
     },
     "dependencies": {
         "@dagrejs/dagre": "^3.1.2",

@@ -8,6 +8,7 @@ Operations control panel for a single holding group: legal entities, double-entr
 - `npm test` — Vitest (vite-plus) unit tests for frontend libs
 - `php artisan test` — PHPUnit (sqlite in-memory by default; CI runs Postgres). Against the compose Postgres: `DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5446 DB_DATABASE=onse_ops_testing DB_USERNAME=onse_ops DB_PASSWORD=secret php artisan test`
 - `composer test` — pint --test + phpstan (larastan) + tests; `composer ci:check` adds `vp check` + `tsc`
+- `npm run check:mobile [-- word]` — opens every page of both editions in Chrome at 390 and 340 px (pages saved by `tests/Mobile`, in no PHPUnit suite); fails when something is cut off, a script breaks, or a table is wider than the screen on a page not in `scripts/mobile-wide-tables.json` (that list only gets shorter). Screenshots in `storage/framework/testing/phone/shots`. A page that needs a record of its own gets it in `tests/Mobile/*PagesTest`. Spec: `product/mobile.md`
 - `npm run check:fix` — lint + format frontend (vite-plus)
 - `php artisan wayfinder:generate --with-form` after changing routes (generated `resources/js/{routes,actions,wayfinder}` are gitignored)
 - Unit tests use `vite-plus/test`; PHPUnit 12 needs attributes (`#[DataProvider]`), not docblock annotations

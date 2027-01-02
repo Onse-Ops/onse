@@ -228,7 +228,7 @@ function TaxRatesCard({
 
     return (
         <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-4">
+            <CardHeader className="flex flex-row items-start justify-between gap-4 max-sm:flex-wrap">
                 <div className="space-y-1.5">
                     <CardTitle>{t('Tax rates')}</CardTitle>
                     <CardDescription className="text-pretty">
@@ -237,7 +237,7 @@ function TaxRatesCard({
                         )}
                     </CardDescription>
                 </div>
-                <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                <div className="flex flex-wrap gap-2 sm:shrink-0 sm:justify-end">
                     <Button
                         size="sm"
                         variant="outline"
