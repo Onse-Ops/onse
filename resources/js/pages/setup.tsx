@@ -10,7 +10,6 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { useTrans } from '@/hooks/use-trans';
 import { cn } from '@/lib/utils';
-import { dashboard } from '@/routes';
 import setup from '@/routes/setup';
 
 type Option = { value: string; label: string };
@@ -528,5 +527,5 @@ function PeopleStep({ roles, people, mailWorks }: Props) {
 }
 
 Setup.layout = {
-    breadcrumbs: [{ title: 'Set up', href: dashboard() }],
+    breadcrumbs: [{ title: 'Set up', href: setup.show() }],
 };

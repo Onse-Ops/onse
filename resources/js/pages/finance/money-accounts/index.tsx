@@ -117,7 +117,7 @@ export default function MoneyAccountsIndex({
             <button
                 type="button"
                 onClick={() => chooseSort(key)}
-                className={`inline-flex items-center gap-1 hover:text-foreground ${sort === key ? 'text-foreground' : ''}`}
+                className={`inline-flex items-center gap-1 hover:text-foreground pointer-coarse:min-h-11 ${sort === key ? 'text-foreground' : ''}`}
             >
                 {label}
                 {sort === key && <ArrowDown className="size-3.5" />}

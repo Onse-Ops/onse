@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { buildNavigation, locate, sectionHref } from './navigation';
+import {
+    buildNavigation,
+    locate,
+    phoneSections,
+    sectionHref,
+} from './navigation';
 
 const t = (k: string) => k;
 const all = new Proxy({}, { get: () => true }) as Record<string, boolean>;
@@ -227,5 +232,21 @@ describe('navigation', () => {
             'portal',
         ]);
         expect(nav.footer).toEqual([]);
+    });
+
+    it('fills the bottom bar of a phone with what each person has', () => {
+        const keys = (can: Record<string, boolean>, modules = {}) =>
+            phoneSections(buildNavigation(t, can, 0, 0, {}, modules)).map(
+                (s) => s.key,
+            );
+
+        expect(keys(all)).toEqual(['dashboard', 'transactions', 'inbox']);
+        // No finance: the first places they do have.
+        expect(keys({ 'people.view': true, 'payroll.view': true })).toEqual([
+            'dashboard',
+            'activity',
+            'people',
+        ]);
+        expect(keys({})).toEqual(['dashboard', 'portal']);
     });
 });

@@ -12,6 +12,8 @@ function Toaster({ ...props }: ToasterProps) {
             theme={appearance}
             className="toaster group"
             position="bottom-right"
+            offset={{ bottom: 'calc(var(--phone-bar) + 1.5rem)' }}
+            mobileOffset={{ bottom: 'calc(var(--phone-bar) + 0.5rem)' }}
             style={
                 {
                     '--normal-bg': 'var(--popover)',

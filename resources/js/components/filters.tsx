@@ -42,6 +42,7 @@ export function FilterChips<T extends string>({
                     <button
                         key={o.value}
                         type="button"
+                        data-slot="filter-chip"
                         aria-pressed={active}
                         onClick={() => onChange(o.value)}
                         className={cn(
@@ -118,7 +119,7 @@ export function DateRangeChip({
     return (
         <div
             className={cn(
-                'inline-flex h-8 items-center rounded-md border bg-card text-sm',
+                'inline-flex h-8 items-center rounded-md border bg-card text-sm pointer-coarse:h-11',
                 !set && 'border-dashed',
             )}
         >
@@ -140,7 +141,7 @@ export function DateRangeChip({
                     </button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto space-y-3 p-3">
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 max-sm:flex-col">
                         <div className="grid gap-1">
                             <Label htmlFor="range-from" className="text-xs">
                                 {t('From')}
@@ -214,7 +215,7 @@ export function DateRangeChip({
                     type="button"
                     aria-label={t('Clear')}
                     onClick={() => onChange({ from: null, to: null })}
-                    className="me-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="me-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:size-10"
                 >
                     <X className="size-3.5" />
                 </button>

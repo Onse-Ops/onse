@@ -1118,7 +1118,7 @@ function LineEditor({
             {!open && (
                 <button
                     type="button"
-                    className="justify-self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground sm:col-span-12"
+                    className="justify-self-start text-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground sm:col-span-12 pointer-coarse:min-h-11"
                     onClick={() => setMore(true)}
                 >
                     {balance

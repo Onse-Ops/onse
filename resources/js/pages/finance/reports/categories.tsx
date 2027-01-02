@@ -292,7 +292,7 @@ function CategoryRow({
                                 type="button"
                                 aria-expanded={open}
                                 aria-label={row.name}
-                                className="-m-1 rounded p-1 hover:bg-muted"
+                                className="-m-1 rounded p-1 hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:min-w-8"
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     onToggle();

@@ -551,6 +551,19 @@ export function buildNavigation(
     };
 }
 
+/**
+ * The places in the bottom bar of a phone, next to the menu: what is used
+ * most, or for someone without those the first ones they have.
+ */
+export function phoneSections(nav: { main: NavSectionGroup[] }): NavSection[] {
+    const all = nav.main.flatMap((g) => g.sections);
+    const usual = ['dashboard', 'transactions', 'inbox'].flatMap((key) =>
+        all.filter((s) => s.key === key),
+    );
+
+    return [...usual, ...all.filter((s) => !usual.includes(s))].slice(0, 3);
+}
+
 export function pathOf(href: Href): string {
     const url = toUrl(href);
 

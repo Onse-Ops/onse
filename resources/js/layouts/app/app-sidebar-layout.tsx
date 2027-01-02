@@ -4,6 +4,7 @@ import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
 import { DemoBanner } from '@/components/demo-banner';
 import { MissingRateFix } from '@/components/missing-rate-fix';
+import { PhoneBar } from '@/components/phone-bar';
 import { SectionTabs } from '@/components/section-tabs';
 import type { AppLayoutProps } from '@/types';
 
@@ -14,13 +15,17 @@ export default function AppSidebarLayout({
     return (
         <AppShell variant="sidebar">
             <AppSidebar />
-            <AppContent variant="sidebar" className="min-w-0 overflow-x-clip">
+            <AppContent
+                variant="sidebar"
+                className="min-w-0 overflow-x-clip max-md:pb-(--phone-bar)"
+            >
                 <DemoBanner />
                 <AppSidebarHeader breadcrumbs={breadcrumbs} />
                 <SectionTabs />
                 <MissingRateFix />
                 {children}
             </AppContent>
+            <PhoneBar />
         </AppShell>
     );
 }

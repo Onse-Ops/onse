@@ -195,7 +195,7 @@ export default function RoleForm({
                                         {group.permissions.map((p) => (
                                             <div
                                                 key={p.value}
-                                                className="flex items-center gap-3"
+                                                className="flex items-center gap-3 pointer-coarse:min-h-11"
                                             >
                                                 <Checkbox
                                                     id={p.value}
@@ -211,7 +211,7 @@ export default function RoleForm({
                                                 />
                                                 <Label
                                                     htmlFor={p.value}
-                                                    className="font-normal"
+                                                    className="font-normal pointer-coarse:py-3.5"
                                                 >
                                                     {p.label}
                                                 </Label>
