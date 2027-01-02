@@ -50,6 +50,10 @@ const applyTheme = (appearance: Appearance): void => {
 
     document.documentElement.classList.toggle('dark', isDark);
     document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+    // --background of app.css: the phone's own bar above the installed app.
+    document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute('content', isDark ? '#11141a' : '#fafbfd');
 };
 
 const subscribe = (callback: () => void) => {

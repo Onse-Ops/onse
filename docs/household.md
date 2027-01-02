@@ -55,6 +55,26 @@ It is installed as a household for good: a business needs its own, separate inst
 
 Don't open the port to the internet as it is: over plain http your password travels unprotected. Either use a private network such as Tailscale or WireGuard, or put a reverse proxy with https (Caddy, Traefik, Nginx Proxy Manager) in front, set `APP_URL` to the https address and turn on two-factor sign-in. Passkeys work only over https.
 
+### On your phone
+
+Settings → Install the app shows how to put Onse on the home screen of an iPhone, an Android phone or a computer. It opens like an app and needs a connection to your server: no figures or documents are kept on the phone, apart from files you download yourself.
+
+Android and computers install it only from an https address. The easiest way at home is Tailscale, which also works away from home. With Tailscale on the server and on the phones:
+
+```bash
+tailscale serve --bg 8180
+```
+
+It prints an address like `https://server.your-net.ts.net` (the first time it asks you to allow https certificates; the computer's name then appears in a public list of certificates, so don't name it after the family). Put this into `.env` and run `docker compose up -d`:
+
+```bash
+APP_URL=https://server.your-net.ts.net
+ONSE_PORT=127.0.0.1:8180   # only Tailscale can reach Onse
+TRUSTED_PROXIES=*          # safe only together with the line above
+```
+
+Over plain http an iPhone can still add Onse to its home screen. But the browser can't encrypt there, so after signing out the "back" button shows the last pages until the tab or the app is closed.
+
 ## 3. Is the backup working?
 
 ```bash

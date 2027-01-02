@@ -9,6 +9,7 @@ import {
 import { UserInfo } from '@/components/user-info';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
 import { useTrans } from '@/hooks/use-trans';
+import { tellOtherTabs } from '@/lib/install';
 import { logout, portal } from '@/routes';
 import { edit } from '@/routes/profile';
 import type { User } from '@/types';
@@ -24,6 +25,8 @@ export function UserMenuContent({ user }: Props) {
     const handleLogout = () => {
         cleanup();
         router.flushAll();
+        // Also when signing out leads to another site (SSO).
+        router.clearHistory();
     };
 
     return (
@@ -65,6 +68,7 @@ export function UserMenuContent({ user }: Props) {
                     href={logout()}
                     as="button"
                     onClick={handleLogout}
+                    onFinish={tellOtherTabs}
                     data-test="logout-button"
                 >
                     <LogOut className="mr-2" />

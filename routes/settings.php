@@ -25,6 +25,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::inertia('settings/appearance', 'settings/appearance')->name('appearance.edit');
 
+    Route::inertia('settings/install', 'settings/install')->name('settings.install');
+
     Route::patch('settings/locale', LocaleController::class)->name('locale.update');
 
     // Like the security page: confirm the password (if any) before managing tokens.

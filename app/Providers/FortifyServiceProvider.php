@@ -108,20 +108,25 @@ class FortifyServiceProvider extends ServiceProvider
      */
     private function configureViews(): void
     {
-        Fortify::loginView(fn (Request $request) => Inertia::render('auth/login', [
-            'canResetPassword' => Features::enabled(Features::resetPasswords()) && ! config('onse.demo'),
-            'status' => $request->session()->get('status'),
-            'error' => $request->session()->get('error'),
-            // Password form: shown normally, or behind ?local=1 for break-glass.
-            'localLogin' => AuthSettings::localEnabled()
-                ? 'enabled'
-                : (AuthSettings::localOffered() ? 'break_glass' : 'disabled'),
-            'demoAccounts' => config('onse.demo') ? self::demoAccounts() : null,
-            'sso' => AuthSettings::ssoEnabled() ? [
-                'label' => config('onse.authentik.label'),
-                'url' => route('auth.authentik.redirect'),
-            ] : null,
-        ]));
+        Fortify::loginView(function (Request $request) {
+            // However the session ended: the pages before it can't be read any more.
+            Inertia::clearHistory();
+
+            return Inertia::render('auth/login', [
+                'canResetPassword' => Features::enabled(Features::resetPasswords()) && ! config('onse.demo'),
+                'status' => $request->session()->get('status'),
+                'error' => $request->session()->get('error'),
+                // Password form: shown normally, or behind ?local=1 for break-glass.
+                'localLogin' => AuthSettings::localEnabled()
+                    ? 'enabled'
+                    : (AuthSettings::localOffered() ? 'break_glass' : 'disabled'),
+                'demoAccounts' => config('onse.demo') ? self::demoAccounts() : null,
+                'sso' => AuthSettings::ssoEnabled() ? [
+                    'label' => config('onse.authentik.label'),
+                    'url' => route('auth.authentik.redirect'),
+                ] : null,
+            ]);
+        });
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/reset-password', [
             'email' => $request->email,
