@@ -104,7 +104,7 @@ final class Ledger
             }
             // A closed month stays as it was sent out; reopen it first. The
             // entity row lock serialises with month close, as in post().
-            $entity = Entity::query()->whereKey($entry->entity_id)->lockForUpdate()->firstOrFail();
+            $entity = Entity::query()->whereKey($entry->entity_id)->lock(Entity::BOOKS_LOCK)->firstOrFail();
             if ($this->isPeriodLocked($entity, $entry->date)) {
                 throw $this->closed($entity, $entry->date, __(':month is closed for :entity. Reopen it to change the description.', ['month' => $entry->date->format('Y-m'), 'entity' => $entity->code]), 'description');
             }
@@ -148,7 +148,7 @@ final class Ledger
         return DB::transaction(function () use ($entry, $user) {
             $entry = $this->lockDraft($entry);
             // Serialises with month close (PeriodController locks the same row).
-            $entity = Entity::query()->whereKey($entry->entity_id)->lockForUpdate()->firstOrFail();
+            $entity = Entity::query()->whereKey($entry->entity_id)->lock(Entity::BOOKS_LOCK)->firstOrFail();
 
             $this->assertPeriodOpen($entity, $entry->date);
             $this->assertBalanced($entry);
@@ -192,7 +192,7 @@ final class Ledger
     {
         return DB::transaction(function () use ($entries, $user) {
             JournalEntry::query()->whereKey(collect($entries)->pluck('id')->all())->orderBy('id')->lockForUpdate()->get(['id']);
-            Entity::query()->whereKey(collect($entries)->pluck('entity_id')->unique()->all())->orderBy('id')->lockForUpdate()->get(['id']);
+            Entity::query()->whereKey(collect($entries)->pluck('entity_id')->unique()->all())->orderBy('id')->lock(Entity::BOOKS_LOCK)->get(['id']);
 
             return array_map(fn (JournalEntry $e) => $this->post($e, $user), $entries);
         });

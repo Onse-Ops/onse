@@ -60,7 +60,7 @@ final class BankRules
 
         return DB::transaction(function () use ($entityId, $data, $words, $user, $rule, $replace) {
             // One at a time per company, so two people can't add the same rule.
-            Entity::query()->whereKey($entityId)->lockForUpdate()->first();
+            Entity::query()->whereKey($entityId)->lock(Entity::BOOKS_LOCK)->first();
             $same = BankRule::query()->where('entity_id', $entityId)->where('direction', $data['direction'])->where('words', $words)
                 ->when($rule !== null, fn ($q) => $q->whereKeyNot($rule?->id))->first();
             if ($same !== null && ! $replace) {

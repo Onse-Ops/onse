@@ -132,8 +132,13 @@ export type CounterpartyOption = { id: number; name: string };
  */
 export function CounterpartyPicker({
     counterparties,
+    onCreated,
     ...props
-}: Common & { counterparties: CounterpartyOption[] }) {
+}: Common & {
+    counterparties: CounterpartyOption[];
+    /** To keep a new one when the picker itself goes away. */
+    onCreated?: (counterparty: CounterpartyOption) => void;
+}) {
     const { t } = useTrans();
     const [added, setAdded] = useState<CounterpartyOption[]>([]);
     const [draft, setDraft] = useState<string | null>(null);
@@ -163,6 +168,7 @@ export function CounterpartyPicker({
                 onClose={() => setDraft(null)}
                 onCreated={(c) => {
                     setAdded((list) => [...list, c]);
+                    onCreated?.(c);
                     props.onChange(String(c.id));
                     setDraft(null);
                 }}
@@ -364,6 +370,7 @@ export function AmountInput({
     disabled?: boolean;
     className?: string;
     required?: boolean;
+    autoFocus?: boolean;
     placeholder?: string;
     'aria-label'?: string;
 }) {

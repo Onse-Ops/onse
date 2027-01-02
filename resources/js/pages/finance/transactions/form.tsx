@@ -1,8 +1,12 @@
 import { moneyInCategories } from '@/lib/money-in-categories';
 import { Head, Link, useForm, type InertiaFormProps } from '@inertiajs/react';
 import { Plus, Trash2 } from 'lucide-react';
-import { useMemo, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
+import {
+    categoryName,
+    PhoneCashflow,
+} from '@/components/finance/phone-cashflow';
 import { RateField } from '@/components/finance/rate-field';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -16,6 +20,7 @@ import {
 import {
     AmountInput,
     CategoryPicker,
+    type CounterpartyOption,
     CounterpartyPicker,
     CurrencyPicker,
     EntityPicker,
@@ -27,25 +32,26 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useTrans } from '@/hooks/use-trans';
 import { sumDecimals } from '@/lib/money';
 import drafts from '@/routes/finance/drafts';
 import transactions from '@/routes/finance/transactions';
 
-type EntityOption = {
+export type EntityOption = {
     id: number;
     code: string;
     name: string;
     currency: string;
 };
-type MoneyAccountOption = {
+export type MoneyAccountOption = {
     id: number;
     entityId: number;
     name: string;
     type: string;
     currency: string;
 };
-type CategoryOption = {
+export type CategoryOption = {
     id: number;
     entityId: number;
     label: string;
@@ -59,6 +65,13 @@ type AccountOption = {
     currency: string | null;
 };
 
+/** App\Ledger\RecordingHabits, by entity id. */
+export type Habits = {
+    entityId: number | null;
+    accounts: Record<string, number>;
+    categories: Record<string, number[]>;
+};
+
 type Props = {
     type: 'expense' | 'income' | 'transfer' | 'intercompany' | 'manual';
     entry: {
@@ -69,6 +82,9 @@ type Props = {
         meta: Record<string, unknown>;
     } | null;
     defaults: { entityId: number | null; date: string };
+    /** What this person usually records (new expense or income). */
+    usual?: Habits | null;
+    canAttach?: boolean;
     back?: 'drafts' | null;
     entities: EntityOption[];
     moneyAccounts: MoneyAccountOption[];
@@ -96,7 +112,7 @@ const str = (v: unknown): string =>
           ? String(v)
           : '';
 
-type TxForm = {
+export type TxForm = {
     entity_id: string;
     date: string;
     description: string;
@@ -115,6 +131,8 @@ type TxForm = {
     rate_to: string;
     lines: ManualLine[];
     post: boolean;
+    files: File[];
+    once: string;
 };
 
 export default function TransactionForm(props: Props) {
@@ -122,14 +140,35 @@ export default function TransactionForm(props: Props) {
     const { type, entry, defaults, entities } = props;
     const meta = entry?.meta ?? {};
 
+    const narrowNow = useIsMobile();
+    // Decided once: turning the phone must not take half a form away.
+    const [narrow] = useState(narrowNow);
+    // A receipt being made ready: not sent yet, so nothing may be posted.
+    const [preparing, setPreparing] = useState(false);
+    const [added, setAdded] = useState<CounterpartyOption[]>([]);
+    const counterparties = [...props.counterparties, ...added];
+    // A phone asks for the amount first and fills in the rest; the same form
+    // and the same checks.
+    const phone = narrow && (type === 'expense' || type === 'income');
+    const usual = phone ? props.usual : null;
     const firstEntity =
-        entry?.entityId ?? defaults.entityId ?? entities[0]?.id ?? null;
+        entry?.entityId ??
+        // The company the lists are narrowed to may be one only to look at.
+        entities.find((e) => e.id === defaults.entityId)?.id ??
+        usual?.entityId ??
+        entities[0]?.id ??
+        null;
+    const [once] = useState(
+        () => `${Date.now()}-${Math.random()}-${Math.random()}`,
+    );
     const form = useForm<TxForm>({
         entity_id: str(firstEntity),
         date: entry?.date ?? defaults.date,
         description: entry?.description ?? '',
         // expense / income
-        money_account_id: str(meta.money_account_id),
+        money_account_id: entry
+            ? str(meta.money_account_id)
+            : usualAccount(usual, props.moneyAccounts, str(firstEntity)),
         category_id: str(meta.category_id),
         amount: str(meta.amount),
         rate: str(meta.rate),
@@ -156,6 +195,8 @@ export default function TransactionForm(props: Props) {
             ),
         })) as ManualLine[],
         post: false,
+        files: [],
+        once,
     });
 
     const titles: Record<Props['type'], string> = {
@@ -170,7 +211,18 @@ export default function TransactionForm(props: Props) {
         e?.preventDefault();
         form.transform(
             (data) =>
-                cleanPayload(type, { ...data, post }) as unknown as TxForm,
+                ({
+                    ...cleanPayload(type, { ...data, post }),
+                    ...(phone && !data.description.trim()
+                        ? {
+                              description: describe(
+                                  { ...props, counterparties },
+                                  data,
+                              ),
+                          }
+                        : {}),
+                    ...(entry ? {} : { once, files: data.files }),
+                }) as unknown as TxForm,
         );
         if (entry) {
             form.put(
@@ -201,48 +253,79 @@ export default function TransactionForm(props: Props) {
                     description={entry ? t('Editing a draft') : undefined}
                 />
 
-                <Card>
-                    <CardContent className="grid gap-4 pt-6 sm:grid-cols-3">
-                        {type !== 'intercompany' && (
-                            <Field
-                                label={t('Entity')}
-                                id="entity_id"
-                                error={errors.entity_id}
-                            >
-                                <EntityPicker
-                                    id="entity_id"
-                                    entities={entities}
-                                    value={form.data.entity_id}
-                                    disabled={!!entry}
-                                    onChange={(v) =>
-                                        form.setData((d: TxForm) => ({
-                                            ...d,
-                                            entity_id: v,
-                                            money_account_id: '',
-                                            category_id: '',
-                                            from_account_id: '',
-                                            to_account_id: '',
-                                        }))
-                                    }
-                                />
-                            </Field>
+                {phone ? (
+                    <PhoneCashflow
+                        {...props}
+                        type={type}
+                        form={form}
+                        errors={errors}
+                        counterparties={counterparties}
+                        onCounterpartyAdded={(c) =>
+                            setAdded((list) => [...list, c])
+                        }
+                        onPreparing={setPreparing}
+                        suggestion={describe(
+                            { ...props, counterparties },
+                            form.data,
                         )}
-                        <Field label={t('Date')} id="date" error={errors.date}>
-                            <Input
-                                id="date"
-                                type="date"
-                                value={form.data.date}
-                                onChange={(e) =>
-                                    form.setData('date', e.target.value)
-                                }
-                                required
-                            />
-                        </Field>
-                    </CardContent>
-                </Card>
+                        accountFor={(entityId) =>
+                            usualAccount(usual, props.moneyAccounts, entityId)
+                        }
+                    />
+                ) : (
+                    <>
+                        <Card>
+                            <CardContent className="grid gap-4 pt-6 sm:grid-cols-3">
+                                {type !== 'intercompany' && (
+                                    <Field
+                                        label={t('Entity')}
+                                        id="entity_id"
+                                        error={errors.entity_id}
+                                    >
+                                        <EntityPicker
+                                            id="entity_id"
+                                            entities={entities}
+                                            value={form.data.entity_id}
+                                            disabled={!!entry}
+                                            onChange={(v) =>
+                                                form.setData((d: TxForm) => ({
+                                                    ...d,
+                                                    entity_id: v,
+                                                    money_account_id: '',
+                                                    category_id: '',
+                                                    from_account_id: '',
+                                                    to_account_id: '',
+                                                }))
+                                            }
+                                        />
+                                    </Field>
+                                )}
+                                <Field
+                                    label={t('Date')}
+                                    id="date"
+                                    error={errors.date}
+                                >
+                                    <Input
+                                        id="date"
+                                        type="date"
+                                        value={form.data.date}
+                                        onChange={(e) =>
+                                            form.setData('date', e.target.value)
+                                        }
+                                        required
+                                    />
+                                </Field>
+                            </CardContent>
+                        </Card>
 
-                {(type === 'expense' || type === 'income') && (
-                    <CashflowFields {...props} form={form} errors={errors} />
+                        {(type === 'expense' || type === 'income') && (
+                            <CashflowFields
+                                {...props}
+                                form={form}
+                                errors={errors}
+                            />
+                        )}
+                    </>
                 )}
                 {type === 'transfer' && (
                     <TransferFields {...props} form={form} errors={errors} />
@@ -258,34 +341,36 @@ export default function TransactionForm(props: Props) {
                     <ManualFields {...props} form={form} errors={errors} />
                 )}
 
-                <Card>
-                    <CardContent className="pt-6">
-                        <div>
-                            <Field
-                                label={t('Description')}
-                                id="description"
-                                error={errors.description}
-                            >
-                                <Textarea
+                {!phone && (
+                    <Card>
+                        <CardContent className="pt-6">
+                            <div>
+                                <Field
+                                    label={t('Description')}
                                     id="description"
-                                    rows={2}
-                                    value={form.data.description}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'description',
-                                            e.target.value,
-                                        )
-                                    }
-                                    required
-                                    maxLength={500}
-                                    placeholder={t(
-                                        'What was it for? e.g. Figma team plan, November',
-                                    )}
-                                />
-                            </Field>
-                        </div>
-                    </CardContent>
-                </Card>
+                                    error={errors.description}
+                                >
+                                    <Textarea
+                                        id="description"
+                                        rows={2}
+                                        value={form.data.description}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'description',
+                                                e.target.value,
+                                            )
+                                        }
+                                        required
+                                        maxLength={500}
+                                        placeholder={t(
+                                            'What was it for? e.g. Figma team plan, November',
+                                        )}
+                                    />
+                                </Field>
+                            </div>
+                        </CardContent>
+                    </Card>
+                )}
 
                 <InputError message={errors.entry ?? errors.lines} />
 
@@ -293,7 +378,7 @@ export default function TransactionForm(props: Props) {
                     <Button
                         type="button"
                         onClick={submit(true)}
-                        disabled={form.processing}
+                        disabled={form.processing || preparing}
                     >
                         {form.processing && <Spinner />}
                         {t('Post')}
@@ -301,7 +386,7 @@ export default function TransactionForm(props: Props) {
                     <Button
                         type="submit"
                         variant="outline"
-                        disabled={form.processing}
+                        disabled={form.processing || preparing}
                     >
                         {t('Save as draft')}
                     </Button>
@@ -326,6 +411,35 @@ export default function TransactionForm(props: Props) {
                 </p>
             </form>
         </>
+    );
+}
+
+/** The account used last in these books, or the only one there is. */
+function usualAccount(
+    usual: Habits | null | undefined,
+    accounts: MoneyAccountOption[],
+    entityId: string,
+): string {
+    if (!usual) {
+        return '';
+    }
+    const here = accounts.filter((a) => String(a.entityId) === entityId);
+    const last = here.find((a) => a.id === usual.accounts[entityId]);
+
+    return str((last ?? (here.length === 1 ? here[0] : null))?.id);
+}
+
+/** What an entry is called when nothing is typed: who got the money, or the category. */
+function describe(props: Props, data: TxForm): string {
+    const categories = [...props.expenseCategories, ...props.incomeCategories];
+
+    return (
+        props.counterparties.find((c) => String(c.id) === data.counterparty_id)
+            ?.name ??
+        categoryName(
+            categories.find((c) => String(c.id) === data.category_id)?.label ??
+                '',
+        )
     );
 }
 
@@ -400,7 +514,7 @@ function cleanPayload(type: Props['type'], d: TxForm): Record<string, unknown> {
 
 // --- shared bits ---------------------------------------------------------
 
-type FormApi = InertiaFormProps<TxForm>;
+export type FormApi = InertiaFormProps<TxForm>;
 type SectionProps = Props & {
     form: FormApi;
     errors: Record<string, string | undefined>;

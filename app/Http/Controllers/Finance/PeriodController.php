@@ -70,7 +70,7 @@ class PeriodController extends Controller
         // Same row lock as Ledger::post, so a posting cannot slip in while the
         // month is being closed.
         DB::transaction(function () use ($entity, $month, $request) {
-            Entity::query()->whereKey($entity->id)->lockForUpdate()->first();
+            Entity::query()->whereKey($entity->id)->lock(Entity::BOOKS_LOCK)->first();
 
             $period = AccountingPeriod::query()->where('entity_id', $entity->id)->whereDate('month', $month->toDateString())->first()
             ?? new AccountingPeriod(['entity_id' => $entity->id, 'month' => $month->toDateString()]);

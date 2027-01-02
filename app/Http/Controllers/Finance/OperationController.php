@@ -6,17 +6,21 @@ use App\Commitments\PaymentMatcher;
 use App\Enums\JournalType;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
+use App\Ledger\EntryAttachments;
 use App\Ledger\LedgerException;
 use App\Ledger\Operations\RecordCashflow;
 use App\Ledger\Operations\RecordIntercompanyTransfer;
 use App\Ledger\Operations\RecordManualJournal;
 use App\Ledger\Operations\RecordTransfer;
+use App\Ledger\RecordingHabits;
+use App\Ledger\RecordOnce;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Support\CurrentEntity;
 use App\Support\FinanceContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -35,11 +39,17 @@ class OperationController extends Controller
         $journalType = $this->type($type);
         $this->authorizeType($request->user(), $journalType);
 
+        $options = FinanceContext::formOptions($request->user());
+
         return Inertia::render('finance/transactions/form', [
             'type' => $journalType->value,
             'entry' => null,
             'defaults' => ['entityId' => CurrentEntity::id($request), 'date' => now()->toDateString()],
-            ...FinanceContext::formOptions($request->user()),
+            'usual' => in_array($journalType, [JournalType::Expense, JournalType::Income], true)
+                ? RecordingHabits::of($request->user(), $journalType, array_values($options['entities']->pluck('id')->all()))
+                : null,
+            'canAttach' => ! config('onse.demo'),
+            ...$options,
         ]);
     }
 
@@ -48,7 +58,31 @@ class OperationController extends Controller
         $journalType = $this->type($type);
         $this->authorizeType($request->user(), $journalType);
 
-        $entry = $this->record($request, $journalType, null);
+        $request->validate([
+            'once' => ['nullable', 'string', 'max:64'],
+            'files' => ['nullable', 'array', 'max:10', ...(config('onse.demo') ? ['prohibited'] : [])],
+            'files.*' => EntryAttachments::RULES,
+        ]);
+        $files = array_values((array) $request->file('files'));
+
+        ['entry' => $entry, 'before' => $before] = RecordOnce::handle(
+            $request->user(),
+            $request->filled('once') ? $request->string('once')->value() : null,
+            [...$request->except(['once', 'files']), 'files' => array_map(fn (UploadedFile $f) => $f->getSize(), $files)],
+            function () use ($request, $journalType, $files) {
+                $entry = $this->record($request, $journalType, null);
+                EntryAttachments::add($entry, $files, $request->user());
+
+                return $entry;
+            },
+        );
+        if ($before !== null) {
+            Inertia::flash('toast', $before === 'same'
+                ? ['type' => 'info', 'message' => __('This was saved already, so nothing was recorded twice.')]
+                : ['type' => 'warning', 'message' => __('An earlier version of this form was saved already. What you changed since is not in it: please check.')]);
+
+            return to_route('finance.transactions.show', $entry);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $entry->isPosted() ? __('Entry posted.') : ($request->boolean('post') ? __('Saved as a draft: it is above the approval limit, approvers were notified.') : __('Draft saved.'))]);
 
