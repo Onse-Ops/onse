@@ -65,7 +65,7 @@ Android and computers install it only from an https address. The easiest way at 
 tailscale serve --bg 8180
 ```
 
-It prints an address like `https://server.your-net.ts.net` (the first time it asks you to allow https certificates). Put this into `.env` and run `docker compose up -d`:
+It prints an address like `https://server.your-net.ts.net` (the first time it asks you to allow https certificates; the computer's name then appears in a public list of certificates, so don't name it after the family). Put this into `.env` and run `docker compose up -d`:
 
 ```bash
 APP_URL=https://server.your-net.ts.net

@@ -11,8 +11,15 @@ export function useOfflineMessage(): void {
     useEffect(
         () =>
             router.on('networkError', (event) => {
-                event.preventDefault();
-                toast.error(message, { id: 'offline' });
+                // Inertia fires this also for an error after the server has
+                // answered, when the work may be saved. Never prevent the
+                // event: a failed prefetch would then block its link.
+                const { error } = event.detail as {
+                    error?: { code?: string };
+                };
+                if (error?.code === 'ERR_NETWORK') {
+                    toast.error(message, { id: 'offline' });
+                }
             }),
         [message],
     );

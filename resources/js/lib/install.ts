@@ -34,7 +34,34 @@ export function prepareInstall(): void {
     if (window.isSecureContext && window.crypto?.subtle) {
         document.cookie =
             'can_encrypt=1;path=/;max-age=31536000;SameSite=Lax;Secure';
+        encryptFirstPage();
     }
+}
+
+/** The first page came before the server could know: it has no flag yet. */
+function encryptFirstPage(): void {
+    const script = document.querySelector('script[data-page="app"]');
+    const page = JSON.parse(script?.textContent || 'null');
+
+    if (script && page && !page.encryptHistory) {
+        script.textContent = JSON.stringify({ ...page, encryptHistory: true });
+    }
+}
+
+/** Signing out in one tab closes the pages open in the others too. */
+const SIGNED_OUT = 'signed-out';
+
+export function tellOtherTabs(): void {
+    const channel = new BroadcastChannel(SIGNED_OUT);
+    channel.postMessage(null);
+    channel.close();
+}
+
+export function onSignedOutElsewhere(then: () => void): () => void {
+    const channel = new BroadcastChannel(SIGNED_OUT);
+    channel.onmessage = then;
+
+    return () => channel.close();
 }
 
 /** Shows the browser's own install window; null where it has none. */
