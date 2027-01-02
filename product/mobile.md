@@ -35,9 +35,9 @@ Below 768 px:
 
 - **Bottom bar**: four places and a **+** in the middle. It is built from `buildNavigation`, so permissions and modules already decide what is there: Home, Transactions, **+**, Inbox (with its count), Menu. Menu opens the whole navigation, with the books switcher, language and account.
 - **+** opens what the person may record: expense, income, transfer.
-- **Header**: the page title and a back arrow, no breadcrumbs. Tabs scroll sideways and bring the active one into view.
+- **Header**: the page's own title; above it only the way back from a record or a form, and the company the lists are narrowed to (changed in the menu). No breadcrumbs. Tabs scroll sideways and bring the active one into view.
 - **Filters** fold into one button that says how many are set.
-- **Sheets from the bottom** instead of centred dialogs and small menus.
+- **Sheets from the bottom** instead of centred dialogs. Short menus stay where they open, with rows high enough for a finger.
 - Room for the notch and the home indicator (`env(safe-area-inset-*)`).
 - Touch targets at least 44 px on a touch screen (`pointer: coarse`), so a laptop keeps its density.
 

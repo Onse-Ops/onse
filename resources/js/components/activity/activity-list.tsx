@@ -279,7 +279,7 @@ function ActivityGroup({
                 <div className="mt-1.5 ml-4 border-l pl-3">
                     <button
                         type="button"
-                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
                         aria-expanded={open}
                         onClick={() => setOpen(!open)}
                     >
@@ -418,7 +418,7 @@ function ActivityLine({
                 {hasDetails && (
                     <button
                         type="button"
-                        className="text-foreground/70 underline-offset-2 hover:underline"
+                        className="text-foreground/70 underline-offset-2 hover:underline pointer-coarse:-my-3.5 pointer-coarse:py-3.5"
                         aria-expanded={open}
                         onClick={() => setOpen(!open)}
                     >

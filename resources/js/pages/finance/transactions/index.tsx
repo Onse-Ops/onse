@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
+import { FilterBar } from '@/components/filter-bar';
 import { DateRangeChip, FilterChips } from '@/components/filters';
 import { StatusBadge } from '@/components/finance/status-badge';
 import { Badge } from '@/components/ui/badge';
@@ -224,54 +225,65 @@ export default function TransactionsIndex({
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder={t('Search description or number')}
                         aria-label={t('Search description or number')}
-                        className="max-w-xs"
+                        className="max-w-xs max-sm:w-auto max-sm:min-w-0 max-sm:flex-1 max-sm:basis-36"
                     />
-                    <Combobox
-                        aria-label={t('Entity')}
-                        className="w-40"
-                        value={String(filters.entity ?? '')}
-                        onChange={(v) =>
-                            apply({
-                                entity: v ? Number(v) : null,
-                            })
-                        }
-                        clearable
-                        clearLabel={t('All entities')}
-                        placeholder={t('All entities')}
-                        options={entities.map((e) => ({
-                            value: String(e.id),
-                            label: e.code,
-                        }))}
-                    />
-                    <NativeSelect
-                        aria-label={t('Type')}
-                        className="w-48"
-                        value={filters.type ?? ''}
-                        onChange={(e) =>
-                            apply({ type: e.target.value || null })
+                    <FilterBar
+                        count={
+                            [
+                                filters.entity,
+                                filters.type,
+                                filters.from ?? filters.to,
+                                filters.corrections,
+                            ].filter(Boolean).length
                         }
                     >
-                        <option value="">{t('All types')}</option>
-                        {types.map((ty) => (
-                            <option key={ty.value} value={ty.value}>
-                                {ty.label}
-                            </option>
-                        ))}
-                    </NativeSelect>
-                    <DateRangeChip
-                        from={filters.from}
-                        to={filters.to}
-                        onChange={(r) => apply(r)}
-                    />
-                    <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Checkbox
-                            checked={filters.corrections}
-                            onCheckedChange={(v) =>
-                                apply({ corrections: v === true })
+                        <Combobox
+                            aria-label={t('Entity')}
+                            className="w-40"
+                            value={String(filters.entity ?? '')}
+                            onChange={(v) =>
+                                apply({
+                                    entity: v ? Number(v) : null,
+                                })
                             }
+                            clearable
+                            clearLabel={t('All entities')}
+                            placeholder={t('All entities')}
+                            options={entities.map((e) => ({
+                                value: String(e.id),
+                                label: e.code,
+                            }))}
                         />
-                        {t('Show reversed entries')}
-                    </label>
+                        <NativeSelect
+                            aria-label={t('Type')}
+                            className="w-48"
+                            value={filters.type ?? ''}
+                            onChange={(e) =>
+                                apply({ type: e.target.value || null })
+                            }
+                        >
+                            <option value="">{t('All types')}</option>
+                            {types.map((ty) => (
+                                <option key={ty.value} value={ty.value}>
+                                    {ty.label}
+                                </option>
+                            ))}
+                        </NativeSelect>
+                        <DateRangeChip
+                            from={filters.from}
+                            to={filters.to}
+                            onChange={(r) => apply(r)}
+                        />
+                        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <Checkbox
+                                checked={filters.corrections}
+                                onCheckedChange={(v) =>
+                                    apply({ corrections: v === true })
+                                }
+                            />
+                            {t('Show reversed entries')}
+                        </label>
+                    </FilterBar>
                 </form>
 
                 <div className="surface">

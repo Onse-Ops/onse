@@ -1,6 +1,8 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
+import type { MouseEvent } from 'react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
+import { EntitySwitcher } from '@/components/entity-switcher';
 import { NavUser } from '@/components/nav-user';
 import {
     Sidebar,
@@ -10,30 +12,27 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
+    useSidebar,
 } from '@/components/ui/sidebar';
-import { useTrans } from '@/hooks/use-trans';
-import { buildNavigation, type InboxCounts } from '@/lib/navigation';
+import { useNavigation } from '@/hooks/use-navigation';
 import { dashboard } from '@/routes';
 
 export function AppSidebar() {
-    const { t } = useTrans();
-    const { auth, modules, inboxCount, inboxCounts, timeOffCount } = usePage<{
-        inboxCount?: number;
-        inboxCounts?: InboxCounts;
-        timeOffCount?: number;
-    }>().props;
-    const nav = buildNavigation(
-        t,
-        auth.can,
-        inboxCount ?? 0,
-        timeOffCount ?? 0,
-        inboxCounts,
-        modules,
-    );
+    const { setOpenMobile } = useSidebar();
+    const nav = useNavigation();
+
+    // On a phone the menu lies over the page: any choice in it closes it, also
+    // of the page already open. Includes the account menu (React bubbles there).
+    const close = () => setOpenMobile(false);
+    const closeOnLink = (e: MouseEvent) => {
+        if ((e.target as Element).closest('a')) {
+            close();
+        }
+    };
 
     return (
         <Sidebar collapsible="icon" variant="sidebar">
-            <SidebarHeader>
+            <SidebarHeader onClick={closeOnLink}>
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <SidebarMenuButton size="lg" asChild>
@@ -43,13 +42,16 @@ export function AppSidebar() {
                         </SidebarMenuButton>
                     </SidebarMenuItem>
                 </SidebarMenu>
+                <div className="px-1 md:hidden">
+                    <EntitySwitcher className="w-full" onSwitched={close} />
+                </div>
             </SidebarHeader>
 
-            <SidebarContent>
+            <SidebarContent onClick={closeOnLink}>
                 <NavMain groups={nav.main} />
             </SidebarContent>
 
-            <SidebarFooter>
+            <SidebarFooter onClick={closeOnLink}>
                 {nav.footer.length > 0 && (
                     <NavMain groups={[{ label: null, sections: nav.footer }]} />
                 )}

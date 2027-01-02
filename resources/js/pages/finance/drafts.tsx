@@ -2,6 +2,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { Link2, Pencil, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
+import { FilterBar } from '@/components/filter-bar';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
 import { Money } from '@/components/money';
@@ -149,38 +150,45 @@ export default function Drafts({
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder={t('Search description')}
                         aria-label={t('Search description')}
-                        className="max-w-xs"
+                        className="max-w-xs max-sm:w-auto max-sm:min-w-0 max-sm:flex-1 max-sm:basis-36"
                     />
-                    <Combobox
-                        aria-label={t('Entity')}
-                        className="w-40"
-                        value={String(filters.entity ?? '')}
-                        onChange={(v) =>
-                            apply({ entity: v ? Number(v) : null })
+                    <FilterBar
+                        count={
+                            [filters.entity, filters.creator].filter(Boolean)
+                                .length
                         }
-                        clearable
-                        clearLabel={t('All entities')}
-                        placeholder={t('All entities')}
-                        options={entities.map((e) => ({
-                            value: String(e.id),
-                            label: e.code,
-                        }))}
-                    />
-                    <Combobox
-                        aria-label={t('Created by')}
-                        className="w-48"
-                        value={String(filters.creator ?? '')}
-                        onChange={(v) =>
-                            apply({ creator: v ? Number(v) : null })
-                        }
-                        clearable
-                        clearLabel={t('Anyone')}
-                        placeholder={t('Created by anyone')}
-                        options={creators.map((c) => ({
-                            value: String(c.id),
-                            label: c.name,
-                        }))}
-                    />
+                    >
+                        <Combobox
+                            aria-label={t('Entity')}
+                            className="w-40"
+                            value={String(filters.entity ?? '')}
+                            onChange={(v) =>
+                                apply({ entity: v ? Number(v) : null })
+                            }
+                            clearable
+                            clearLabel={t('All entities')}
+                            placeholder={t('All entities')}
+                            options={entities.map((e) => ({
+                                value: String(e.id),
+                                label: e.code,
+                            }))}
+                        />
+                        <Combobox
+                            aria-label={t('Created by')}
+                            className="w-48"
+                            value={String(filters.creator ?? '')}
+                            onChange={(v) =>
+                                apply({ creator: v ? Number(v) : null })
+                            }
+                            clearable
+                            clearLabel={t('Anyone')}
+                            placeholder={t('Created by anyone')}
+                            options={creators.map((c) => ({
+                                value: String(c.id),
+                                label: c.name,
+                            }))}
+                        />
+                    </FilterBar>
                 </form>
 
                 {entries.data.length > 0 && (

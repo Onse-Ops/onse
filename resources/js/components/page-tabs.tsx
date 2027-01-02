@@ -56,7 +56,7 @@ export function PageTabs({
                         aria-selected={active}
                         onClick={() => onChange(x.key)}
                         className={cn(
-                            '-mb-px inline-flex h-9 shrink-0 items-center gap-1.5 border-b-2 text-sm font-medium transition-colors outline-none focus-visible:text-foreground',
+                            '-mb-px inline-flex h-9 shrink-0 items-center gap-1.5 border-b-2 text-sm font-medium transition-colors outline-none focus-visible:text-foreground pointer-coarse:h-11',
                             active
                                 ? 'border-foreground text-foreground'
                                 : 'border-transparent text-muted-foreground hover:text-foreground',

@@ -744,6 +744,7 @@ export default function CommitmentForm({
                                                         {name}
                                                         <button
                                                             type="button"
+                                                            className="inline-flex items-center justify-center pointer-coarse:size-10"
                                                             aria-label={t(
                                                                 'Remove :name',
                                                                 { name },

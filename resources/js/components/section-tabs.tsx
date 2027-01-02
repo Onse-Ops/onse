@@ -1,33 +1,15 @@
 import { Link, usePage } from '@inertiajs/react';
+import { useEffect, useRef } from 'react';
 import { useCurrentUrl } from '@/hooks/use-current-url';
-import { useTrans } from '@/hooks/use-trans';
-import {
-    buildNavigation,
-    type InboxCounts,
-    locate,
-    pathOf,
-} from '@/lib/navigation';
+import { useNavigation } from '@/hooks/use-navigation';
+import { locate, pathOf } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
 /** The current section and page when the section has tabs and this is one of them, else null. */
 export function useSectionTabs() {
-    const { t } = useTrans();
-    const { auth, modules, inboxCount, inboxCounts, timeOffCount, navTab } =
-        usePage<{
-            inboxCount?: number;
-            inboxCounts?: InboxCounts;
-            timeOffCount?: number;
-            navTab?: string;
-        }>().props;
+    const { navTab } = usePage<{ navTab?: string }>().props;
     const { currentUrl } = useCurrentUrl();
-    const nav = buildNavigation(
-        t,
-        auth.can,
-        inboxCount ?? 0,
-        timeOffCount ?? 0,
-        inboxCounts,
-        modules,
-    );
+    const nav = useNavigation();
     const current = locate(
         [...nav.main.flatMap((g) => g.sections), ...nav.footer],
         currentUrl,
@@ -51,6 +33,19 @@ export function useSectionTabs() {
  */
 export function SectionTabs() {
     const current = useSectionTabs();
+    const list = useRef<HTMLUListElement>(null);
+    const page = current?.page.title;
+
+    // A row of tabs wider than the screen starts at the open one.
+    useEffect(() => {
+        const ul = list.current;
+        const open = ul?.querySelector<HTMLElement>('[aria-current]');
+
+        if (ul && open) {
+            ul.scrollLeft =
+                open.offsetLeft - (ul.clientWidth - open.offsetWidth) / 2;
+        }
+    }, [page]);
 
     if (current === null) {
         return null;
@@ -62,7 +57,10 @@ export function SectionTabs() {
                 {current.section.title}
             </h1>
             <nav aria-label={current.section.title} className="mt-3 border-b">
-                <ul className="-mb-px flex gap-5 overflow-x-auto">
+                <ul
+                    ref={list}
+                    className="relative -mb-px flex gap-5 overflow-x-auto"
+                >
                     {current.section.pages.map((page, i, all) => {
                         const active = page === current.page;
                         // A wider gap where a new group of tabs starts (access vs books).
@@ -79,7 +77,7 @@ export function SectionTabs() {
                                     prefetch
                                     aria-current={active ? 'page' : undefined}
                                     className={cn(
-                                        'inline-flex h-9 items-center border-b-2 text-sm font-medium transition-colors',
+                                        'inline-flex h-9 items-center border-b-2 text-sm font-medium transition-colors pointer-coarse:h-11',
                                         active
                                             ? 'border-primary text-primary'
                                             : 'border-transparent text-muted-foreground hover:text-foreground',

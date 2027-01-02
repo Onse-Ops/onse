@@ -216,6 +216,7 @@ function look(width) {
     };
     const cut = new Set();
     const tables = new Set();
+    const small = new Set();
     for (const e of document.querySelectorAll('body *')) {
         if (!shown(e) || e.closest('.sr-only, [data-slot=sidebar]')) {
             continue;
@@ -239,6 +240,24 @@ function look(width) {
             const named = e.closest('a, button, td, th') ?? e;
             cut.add((named.textContent || e.tagName).trim().slice(0, 40));
         }
+        // The app's own controls; links inside text are as high as the text.
+        if (
+            e.matches(
+                'button:not([role=checkbox], [role=switch]), select, input:not([type=checkbox], [type=radio], [type=hidden])',
+            ) &&
+            e.getBoundingClientRect().height < 40
+        ) {
+            small.add(
+                (
+                    e.textContent ||
+                    e.getAttribute('aria-label') ||
+                    e.getAttribute('type') ||
+                    e.tagName
+                )
+                    .trim()
+                    .slice(0, 40),
+            );
+        }
         if (
             e.querySelector(':scope > table') &&
             scrolls(e) &&
@@ -250,6 +269,7 @@ function look(width) {
     return {
         cut: [...cut],
         tables: [...tables],
+        small: [...small],
         page: document.documentElement.scrollWidth,
         height: document.documentElement.scrollHeight,
     };
@@ -404,6 +424,11 @@ for (const r of results) {
     r.errors.forEach((e) => problems.push(`${at}: ${e}`));
     if (r.cut.length) {
         problems.push(`${at}: cut off: ${r.cut.slice(0, 5).join(' | ')}`);
+    }
+    if (r.small.length) {
+        problems.push(
+            `${at}: too small for a finger: ${r.small.slice(0, 5).join(' | ')}`,
+        );
     }
     if (r.page > r.width) {
         problems.push(`${at}: the whole page is ${r.page} px wide`);

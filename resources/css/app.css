@@ -270,3 +270,66 @@
 .surface:has(> [data-slot='table-container']) tbody tr:last-child {
     border-bottom-width: 1px;
 }
+
+/*
+ * Phones (product/mobile.md). The bar at the bottom, clear of the home
+ * indicator; the page clear of a notch.
+ */
+:root {
+    --phone-bar: 0px;
+}
+
+@media (width < 48rem) {
+    :root {
+        --phone-bar: calc(3.5rem + env(safe-area-inset-bottom));
+    }
+}
+
+body {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
+        env(safe-area-inset-left);
+}
+
+/* The keyboard takes half the screen: the bar makes room while typing. */
+body:has(
+        input:not([type='checkbox'], [type='radio'], [type='file']):focus,
+        textarea:focus
+    )
+    [data-slot='phone-bar'] {
+    display: none;
+}
+
+/* Big enough for a finger; a mouse keeps the denser sizes. */
+@layer base {
+    @media (pointer: coarse) {
+        [data-slot='input'],
+        [data-slot='native-select'],
+        [role='combobox'],
+        [data-slot='select-trigger'],
+        [data-slot='toggle-group-item'],
+        [data-slot='filter-chip'],
+        [role='menuitem'],
+        [role='option'] {
+            min-height: 2.75rem;
+        }
+
+        [data-slot='checkbox'] {
+            position: relative;
+        }
+
+        [data-slot='checkbox']::after {
+            content: '';
+            position: absolute;
+            /* Wide, but never over the checkbox of the next row. */
+            inset: -0.25rem -0.875rem;
+        }
+    }
+}
+
+/* The chart's own styles come later and unlayered, so these must be stronger. */
+@media (pointer: coarse) {
+    .react-flow .react-flow__controls-button {
+        width: 2.75rem;
+        height: 2.75rem;
+    }
+}

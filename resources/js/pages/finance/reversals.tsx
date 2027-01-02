@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { RotateCcw } from 'lucide-react';
 import { useState } from 'react';
+import { FilterBar } from '@/components/filter-bar';
 import { PageHeader } from '@/components/admin/page-header';
 import { Pagination } from '@/components/admin/pagination';
 import { Money } from '@/components/money';
@@ -104,39 +105,49 @@ export default function Reversals({ entries, filters, entities }: Props) {
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder={t('Search reason, description or number')}
                         aria-label={t('Search reason, description or number')}
-                        className="max-w-xs"
+                        className="max-w-xs max-sm:w-auto max-sm:min-w-0 max-sm:flex-1 max-sm:basis-36"
                     />
-                    <Combobox
-                        aria-label={t('Entity')}
-                        className="w-40"
-                        value={String(filters.entity ?? '')}
-                        onChange={(v) =>
-                            apply({ entity: v ? Number(v) : null })
+                    <FilterBar
+                        count={
+                            [filters.entity, filters.from, filters.to].filter(
+                                Boolean,
+                            ).length
                         }
-                        clearable
-                        clearLabel={t('All entities')}
-                        placeholder={t('All entities')}
-                        options={entities.map((e) => ({
-                            value: String(e.id),
-                            label: e.code,
-                        }))}
-                    />
-                    <Input
-                        type="date"
-                        aria-label={t('From')}
-                        className="w-40"
-                        value={filters.from ?? ''}
-                        onChange={(e) =>
-                            apply({ from: e.target.value || null })
-                        }
-                    />
-                    <Input
-                        type="date"
-                        aria-label={t('To')}
-                        className="w-40"
-                        value={filters.to ?? ''}
-                        onChange={(e) => apply({ to: e.target.value || null })}
-                    />
+                    >
+                        <Combobox
+                            aria-label={t('Entity')}
+                            className="w-40"
+                            value={String(filters.entity ?? '')}
+                            onChange={(v) =>
+                                apply({ entity: v ? Number(v) : null })
+                            }
+                            clearable
+                            clearLabel={t('All entities')}
+                            placeholder={t('All entities')}
+                            options={entities.map((e) => ({
+                                value: String(e.id),
+                                label: e.code,
+                            }))}
+                        />
+                        <Input
+                            type="date"
+                            aria-label={t('From')}
+                            className="w-40"
+                            value={filters.from ?? ''}
+                            onChange={(e) =>
+                                apply({ from: e.target.value || null })
+                            }
+                        />
+                        <Input
+                            type="date"
+                            aria-label={t('To')}
+                            className="w-40"
+                            value={filters.to ?? ''}
+                            onChange={(e) =>
+                                apply({ to: e.target.value || null })
+                            }
+                        />
+                    </FilterBar>
                 </form>
 
                 <div className="surface">

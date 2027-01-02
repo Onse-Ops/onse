@@ -248,7 +248,7 @@ function Chip({ label, onClear }: { label: string; onClear: () => void }) {
                 type="button"
                 onClick={onClear}
                 aria-label={t('Remove filter')}
-                className="rounded-full p-0.5 hover:bg-background"
+                className="inline-flex items-center justify-center rounded-full p-0.5 hover:bg-background pointer-coarse:size-10"
             >
                 <X className="size-3.5" />
             </button>
