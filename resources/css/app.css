@@ -5,6 +5,8 @@
 @source '../views';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 
+/* Not when printing: a sheet of paper is as narrow as a phone. */
+@custom-variant phone (@media screen and (width < 48rem));
 @custom-variant dark (&:is(.dark *));
 
 @theme {
@@ -297,6 +299,146 @@ body:has(
     )
     [data-slot='phone-bar'] {
     display: none;
+}
+
+/*
+ * Table rows as lines of a list (components/ui/table.tsx). Not in a layer, so
+ * that it wins over the paddings and alignments cells have on a computer.
+ */
+@media screen and (width < 48rem) {
+    table[data-phone='lines'] {
+        &,
+        & > thead,
+        & > tbody {
+            display: block;
+        }
+
+        & > thead > tr,
+        & > tbody > tr {
+            position: relative;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            gap: 0.125rem 0.75rem;
+            padding: 0.75rem 0;
+        }
+
+        & > thead > tr > th {
+            display: none;
+            height: auto;
+            padding: 0;
+        }
+
+        & > thead > tr > th[data-phone] {
+            display: block;
+            width: auto;
+        }
+
+        & > thead > tr:not(:has(> th[data-phone])) {
+            display: none;
+        }
+
+        /* Ends the first line. */
+        & > tbody > tr::before {
+            content: '';
+            order: 2;
+            flex: 0 0 100%;
+        }
+
+        & > tbody > tr > td {
+            display: block;
+            flex: 1 1 100%;
+            min-width: 0;
+            max-width: 100%;
+            padding: 0;
+        }
+
+        & > tbody > tr > td[data-phone] {
+            order: 3;
+            flex: 0 1 auto;
+            width: auto;
+            text-align: start;
+        }
+
+        & > tbody > tr > td[data-phone='hidden'],
+        & > tbody > tr > td[data-phone]:empty {
+            display: none;
+        }
+
+        & > tbody > tr > td[data-phone='group'] {
+            order: 0;
+            flex-basis: 100%;
+            padding-bottom: 0.25rem;
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--muted-foreground);
+        }
+
+        & > tbody > tr > td[data-phone='title'] {
+            order: 1;
+            flex: 1 1 7rem;
+            overflow-wrap: anywhere;
+        }
+
+        & > tbody > tr > td[data-phone='amount'] {
+            order: 1;
+            margin-inline-start: auto;
+            text-align: end;
+        }
+
+        & > tbody > tr > td[data-phone='detail'] {
+            font-size: 0.75rem;
+            white-space: normal;
+            color: var(--muted-foreground);
+        }
+
+        & > tbody > tr > td[data-phone='status'] {
+            order: 4;
+        }
+
+        & > tbody > tr > td[data-phone='actions'] {
+            order: 5;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 0.25rem 0.5rem;
+            margin-inline-start: auto;
+            white-space: normal;
+        }
+
+        & > tbody > tr > td[data-phone-label]::before {
+            content: attr(data-phone-label) ': ';
+        }
+
+        /* The checkbox stands beside the line, all of it in one column. */
+        & > tbody > tr:has(> td[data-phone='select']) {
+            padding-inline-start: 2rem;
+        }
+
+        & > tbody > tr > td[data-phone='select'] {
+            position: absolute;
+            inset: 0.875rem auto auto 0;
+        }
+
+        /* The whole line opens the record; what else can be pressed is above. */
+        a[data-row-link]::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+        }
+
+        & > tbody > tr:has(a[data-row-link]) {
+            :is(a:not([data-row-link]), button),
+            td[data-phone='select'] {
+                z-index: 1;
+            }
+
+            :is(a:not([data-row-link]), button) {
+                position: relative;
+            }
+        }
+    }
 }
 
 /* Big enough for a finger; a mouse keeps the denser sizes. */

@@ -11,6 +11,7 @@ import {
 import { useEffect, useState, type FormEvent } from 'react';
 import { ConfirmButton } from '@/components/admin/confirm-button';
 import { PageHeader } from '@/components/admin/page-header';
+import { FilterBar } from '@/components/filter-bar';
 import { Pagination } from '@/components/admin/pagination';
 import {
     LinePaymentAction,
@@ -199,51 +200,62 @@ export default function WalletInbox({
                         <option value="categorised">{t('Booked')}</option>
                         <option value="ignored">{t('Ignored')}</option>
                     </NativeSelect>
-                    <NativeSelect
-                        aria-label={t('Wallet')}
-                        className="w-56"
-                        value={filters.wallet ?? ''}
-                        onChange={(e) =>
-                            apply({
-                                wallet: e.target.value
-                                    ? Number(e.target.value)
-                                    : null,
-                            })
+                    <FilterBar
+                        count={
+                            [filters.wallet, filters.currency].filter(Boolean)
+                                .length
                         }
                     >
-                        <option value="">{t('All wallets')}</option>
-                        {walletList.map((w) => (
-                            <option key={w.id} value={w.id}>
-                                {w.label} · {w.chain}
+                        <NativeSelect
+                            aria-label={t('Wallet')}
+                            className="w-56"
+                            value={filters.wallet ?? ''}
+                            onChange={(e) =>
+                                apply({
+                                    wallet: e.target.value
+                                        ? Number(e.target.value)
+                                        : null,
+                                })
+                            }
+                        >
+                            <option value="">{t('All wallets')}</option>
+                            {walletList.map((w) => (
+                                <option key={w.id} value={w.id}>
+                                    {w.label} · {w.chain}
+                                </option>
+                            ))}
+                        </NativeSelect>
+                        <NativeSelect
+                            aria-label={t('Currency')}
+                            className="w-36"
+                            value={filters.currency ?? ''}
+                            onChange={(e) =>
+                                apply({ currency: e.target.value || null })
+                            }
+                        >
+                            <option value="">{t('All currencies')}</option>
+                            {currencies.map((c) => (
+                                <option key={c} value={c}>
+                                    {c}
+                                </option>
+                            ))}
+                        </NativeSelect>
+                        <NativeSelect
+                            aria-label={t('Sort')}
+                            className="w-44"
+                            value={filters.sort}
+                            onChange={(e) => apply({ sort: e.target.value })}
+                        >
+                            <option value="newest">{t('Newest first')}</option>
+                            <option value="oldest">{t('Oldest first')}</option>
+                            <option value="largest">
+                                {t('Largest amount')}
                             </option>
-                        ))}
-                    </NativeSelect>
-                    <NativeSelect
-                        aria-label={t('Currency')}
-                        className="w-36"
-                        value={filters.currency ?? ''}
-                        onChange={(e) =>
-                            apply({ currency: e.target.value || null })
-                        }
-                    >
-                        <option value="">{t('All currencies')}</option>
-                        {currencies.map((c) => (
-                            <option key={c} value={c}>
-                                {c}
+                            <option value="smallest">
+                                {t('Smallest amount')}
                             </option>
-                        ))}
-                    </NativeSelect>
-                    <NativeSelect
-                        aria-label={t('Sort')}
-                        className="w-44"
-                        value={filters.sort}
-                        onChange={(e) => apply({ sort: e.target.value })}
-                    >
-                        <option value="newest">{t('Newest first')}</option>
-                        <option value="oldest">{t('Oldest first')}</option>
-                        <option value="largest">{t('Largest amount')}</option>
-                        <option value="smallest">{t('Smallest amount')}</option>
-                    </NativeSelect>
+                        </NativeSelect>
+                    </FilterBar>
                     {pending && selected.length > 0 && (
                         <>
                             <Button
@@ -266,7 +278,7 @@ export default function WalletInbox({
                 <InputError message={errors.action} />
 
                 <div className="surface">
-                    <Table>
+                    <Table phone="lines">
                         <TableHeader>
                             <TableRow>
                                 {pending && <TableHead className="w-8" />}
@@ -295,7 +307,7 @@ export default function WalletInbox({
                             {items.data.map((item) => (
                                 <TableRow key={item.id}>
                                     {pending && (
-                                        <TableCell>
+                                        <TableCell phone="select">
                                             <Checkbox
                                                 aria-label={t('Select')}
                                                 checked={selected.includes(
@@ -315,7 +327,10 @@ export default function WalletInbox({
                                             />
                                         </TableCell>
                                     )}
-                                    <TableCell className="text-xs whitespace-nowrap tabular-nums">
+                                    <TableCell
+                                        phone="detail"
+                                        className="text-xs whitespace-nowrap tabular-nums"
+                                    >
                                         {formatDateTime(
                                             item.occurredAt,
                                             locale,
@@ -338,14 +353,14 @@ export default function WalletInbox({
                                             )}
                                         </div>
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell phone="detail">
                                         {item.wallet.label}
                                         <div className="text-xs text-muted-foreground">
                                             {item.wallet.entity} ·{' '}
                                             {item.wallet.chain}
                                         </div>
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell phone="title">
                                         <span className="inline-flex items-center gap-1">
                                             {item.direction === 'in' ? (
                                                 <ArrowDownLeft className="size-4 text-positive" />
@@ -376,7 +391,10 @@ export default function WalletInbox({
                                             />
                                         )}
                                     </TableCell>
-                                    <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                    <TableCell
+                                        phone="amount"
+                                        className="text-right whitespace-nowrap tabular-nums"
+                                    >
                                         {item.feeOnly ? (
                                             <Badge variant="outline">
                                                 {t('Fee only')}
@@ -410,7 +428,10 @@ export default function WalletInbox({
                                             </div>
                                         )}
                                     </TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell
+                                        phone="actions"
+                                        className="text-right"
+                                    >
                                         {item.status === 'pending' &&
                                             item.canResolve && (
                                                 <div className="flex items-center justify-end gap-2">

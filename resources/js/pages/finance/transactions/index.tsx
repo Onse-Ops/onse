@@ -287,7 +287,7 @@ export default function TransactionsIndex({
                 </form>
 
                 <div className="surface">
-                    <Table>
+                    <Table phone="lines">
                         <TableHeader>
                             <TableRow>
                                 <TableHead>{t('Date')}</TableHead>
@@ -322,27 +322,44 @@ export default function TransactionsIndex({
                                             : undefined
                                     }
                                 >
-                                    <TableCell className="whitespace-nowrap tabular-nums">
+                                    <TableCell
+                                        phone="detail"
+                                        className="whitespace-nowrap tabular-nums"
+                                    >
                                         {formatDate(e.date, locale)}
+                                        <span className="hidden phone:inline">
+                                            {' · '}
+                                            {e.typeLabel}
+                                        </span>
                                     </TableCell>
-                                    <TableCell className="font-mono text-xs whitespace-nowrap">
+                                    <TableCell
+                                        phone="hidden"
+                                        className="font-mono text-xs whitespace-nowrap"
+                                    >
                                         {e.number ?? '—'}
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell phone="title">
                                         <Link
+                                            data-row-link
                                             href={transactions.show(e.id)}
                                             className="font-medium hover:underline"
                                         >
                                             {e.description}
                                         </Link>
-                                        <div className="text-xs text-muted-foreground">
+                                        <div className="text-xs text-muted-foreground phone:hidden">
                                             {e.typeLabel}
                                         </div>
                                     </TableCell>
-                                    <TableCell className="font-mono">
+                                    <TableCell
+                                        phone="detail"
+                                        className="font-mono"
+                                    >
                                         {e.entity}
                                     </TableCell>
-                                    <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                    <TableCell
+                                        phone="amount"
+                                        className="text-right whitespace-nowrap tabular-nums"
+                                    >
                                         {e.original ? (
                                             <>
                                                 <Money
@@ -366,7 +383,16 @@ export default function TransactionsIndex({
                                             />
                                         )}
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell
+                                        // Most are posted: a phone names the others.
+                                        phone={
+                                            e.status === 'posted' &&
+                                            !e.isReversed &&
+                                            !e.isReversal
+                                                ? 'hidden'
+                                                : 'status'
+                                        }
+                                    >
                                         {e.isReversed ? (
                                             <Badge variant="muted">
                                                 {t('Reversed')}

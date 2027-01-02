@@ -160,7 +160,7 @@ export function PaymentTable({
 
     return (
         <div className="surface">
-            <Table>
+            <Table phone="lines">
                 <TableHeader>
                     <TableRow>
                         <TableHead>{t('Date')}</TableHead>
@@ -176,12 +176,15 @@ export function PaymentTable({
                 <TableBody>
                     {rows.map((p, i) => (
                         <TableRow key={p.key}>
-                            <TableCell className="align-top whitespace-nowrap">
+                            <TableCell
+                                phone="group"
+                                className="align-top whitespace-nowrap"
+                            >
                                 {/* The day once, for all its payments. */}
                                 {rows[i - 1]?.dueOn !== p.dueOn &&
                                     formatDate(p.dueOn, locale)}
                             </TableCell>
-                            <TableCell>
+                            <TableCell phone="title">
                                 <div className="font-medium">
                                     {p.name}
                                     {p.invoice && !p.invoice.url && (
@@ -213,7 +216,10 @@ export function PaymentTable({
                                         .join(' · ')}
                                 </div>
                             </TableCell>
-                            <TableCell className="text-right whitespace-nowrap tabular-nums">
+                            <TableCell
+                                phone="amount"
+                                className="text-right whitespace-nowrap tabular-nums"
+                            >
                                 {p.varies && '≈ '}
                                 {formatAmount(
                                     p.type === 'expense'
@@ -224,7 +230,7 @@ export function PaymentTable({
                                     { signed: true },
                                 )}
                             </TableCell>
-                            <TableCell>
+                            <TableCell phone="detail">
                                 {p.method ?? t('Not set')}
                                 <div className="text-xs text-muted-foreground">
                                     {p.paidWith}
@@ -238,7 +244,7 @@ export function PaymentTable({
                                         </Badge>
                                     )}
                             </TableCell>
-                            <TableCell>
+                            <TableCell phone="status">
                                 <Badge variant={VARIANT[p.state]}>
                                     {(p.state === 'at_risk' ||
                                         p.state === 'overdue') && (
@@ -295,7 +301,10 @@ export function PaymentTable({
                                     </div>
                                 ))}
                             </TableCell>
-                            <TableCell className="text-right whitespace-nowrap">
+                            <TableCell
+                                phone="actions"
+                                className="text-right whitespace-nowrap"
+                            >
                                 {p.canResolve &&
                                     p.id !== null &&
                                     (p.state === 'paid' ||
