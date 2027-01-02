@@ -37,6 +37,10 @@
         <link rel="icon" href="/favicon.ico" sizes="any">
         <link rel="icon" href="/favicon.svg" type="image/svg+xml">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        {{-- With cookies: some proxies in front ask for a sign-in of their own --}}
+        <link rel="manifest" href="{{ route('manifest', ['lang' => app()->getLocale()], false) }}" crossorigin="use-credentials">
+        {{-- The bar around the app; use-appearance.tsx follows the theme --}}
+        <meta name="theme-color" content="{{ ($appearance ?? 'system') === 'dark' ? '#11141a' : '#fafbfd' }}">
 
         @fonts
 

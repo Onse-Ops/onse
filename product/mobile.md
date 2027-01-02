@@ -56,8 +56,10 @@ The amount comes first, with a number pad. Books, account and date are filled in
 ## 6. Installing it (PWA)
 
 - **Manifest** served by the app, not a static file: name and language of the instance, start at the dashboard, shortcuts to record an expense and to open the inbox. Icons, with a maskable one; colours for light and dark.
-- **Service worker**, as small as possible: keeps the program files of the current version, and shows a page of ours when there is no connection. **It never stores a page, a figure or a document**: a phone that is lost, or lent to a child, must not hold the books after signing out. A test checks this.
-- **A new version** is taken over on the next opening, without an old page calling a server that has moved on.
+- **Service worker**, as small as possible: it shows a page of ours when there is no connection, and carries that page in itself. **It stores nothing.** Program files need no help: their names change with every version and the browser keeps them for a year. A test checks this.
+- **Nothing of the books stays after signing out**, on a phone or a computer (`KeepNothingInBrowser`): pages and files are sent with `no-store`, and the page data Inertia keeps in the browser history is encrypted with a key that is deleted on signing out. Checked in Chrome, by going back after signing out and by searching its files for a name; without this both found it. Two limits: files a person downloads stay, and over plain http the browser can't encrypt, so the history can be read until the tab is closed.
+- **A new version** is taken over with the next tap: Inertia reloads the page when the program files have changed.
+- **Without a connection** a tap says so and leaves the page as it is, with what was typed.
 - **Settings → Install the app**: how to do it on iPhone and Android.
 - Browsers allow this only over **https** (or on localhost). Onse Home on a home network over plain http can be added to an iPhone's home screen, but Android installs only a shortcut. The guide gets a step for free https inside Tailscale.
 

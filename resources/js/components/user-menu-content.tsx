@@ -24,6 +24,8 @@ export function UserMenuContent({ user }: Props) {
     const handleLogout = () => {
         cleanup();
         router.flushAll();
+        // Also when signing out leads to another site (SSO).
+        router.clearHistory();
     };
 
     return (

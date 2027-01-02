@@ -10,6 +10,7 @@ import apiTokens from '@/routes/api-tokens';
 import { edit as editAppearance } from '@/routes/appearance';
 import { edit } from '@/routes/profile';
 import { edit as editSecurity } from '@/routes/security';
+import { install as installPage } from '@/routes/settings';
 import type { NavItem } from '@/types';
 
 export default function SettingsLayout({ children }: PropsWithChildren) {
@@ -30,6 +31,11 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
         {
             title: t('Appearance'),
             href: editAppearance(),
+            icon: null,
+        },
+        {
+            title: t('Install the app'),
+            href: installPage(),
             icon: null,
         },
         {

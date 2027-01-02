@@ -1,11 +1,13 @@
 <?php
 
 use App\Http\Controllers\HealthController;
+use App\Http\Controllers\InstallController;
 use App\Http\Middleware\DemoGuard;
 use App\Http\Middleware\EnsureModuleIsOn;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\KeepNothingInBrowser;
 use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\TagAuditContext;
 use App\Ledger\LedgerException;
@@ -23,9 +25,12 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
-        // Outside the web group: no session, cookies or CSRF for monitors.
+        // Outside the web group: no session, cookies or CSRF for monitors and
+        // for what a browser fetches to install the app.
         then: function (): void {
             Route::get('/health', HealthController::class)->name('health');
+            Route::get('/manifest.webmanifest', [InstallController::class, 'manifest'])->name('manifest');
+            Route::get('/service-worker.js', [InstallController::class, 'worker'])->name('service-worker');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -36,10 +41,10 @@ return Application::configure(basePath: dirname(__DIR__))
             $middleware->trustProxies(at: $proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
         }
 
-        $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
+        $middleware->encryptCookies(except: ['appearance', 'sidebar_state', KeepNothingInBrowser::COOKIE]);
 
         $middleware->alias(['audit' => TagAuditContext::class, 'module' => EnsureModuleIsOn::class]);
-        $middleware->web(prepend: [TagAuditContext::class.':web']);
+        $middleware->web(prepend: [KeepNothingInBrowser::class, TagAuditContext::class.':web']);
         $middleware->api(prepend: [TagAuditContext::class.':api']);
 
         $middleware->web(append: [

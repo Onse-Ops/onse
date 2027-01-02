@@ -6,6 +6,7 @@ import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import { prepareInstall } from '@/lib/install';
 
 // From the server: one image runs under the name each instance is given.
 const named =
@@ -29,6 +30,8 @@ if (import.meta.env.VITE_SENTRY_DSN) {
         ),
     });
 }
+
+prepareInstall();
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
