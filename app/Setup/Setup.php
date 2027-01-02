@@ -103,7 +103,7 @@ final class Setup
         $this->fetchMissingRates($books, array_column(array_filter($rows, fn (array $r) => filled($r['balance'] ?? null) && blank($r['rate'] ?? null)), 'currency_code'));
 
         DB::transaction(function () use ($books, $rows, $user) {
-            Entity::query()->whereKey($books->id)->lockForUpdate()->firstOrFail();
+            Entity::query()->whereKey($books->id)->lock(Entity::BOOKS_LOCK)->firstOrFail();
             $taken = MoneyAccount::query()->where('entity_id', $books->id)->get(['name', 'currency_code'])
                 ->map(fn (MoneyAccount $a) => mb_strtolower($a->name).'|'.$a->currency_code)->all();
 

@@ -52,6 +52,13 @@ use Spatie\Activitylog\Support\LogOptions;
  */
 class Entity extends Model
 {
+    /**
+     * Locks a company's books: one poster (or month close) at a time. Not
+     * `for update`: a new entry holds a light lock on its company through the
+     * foreign key, so two people recording at once would wait for each other.
+     */
+    public const string BOOKS_LOCK = 'for no key update';
+
     /** @use HasFactory<EntityFactory> */
     use HasFactory, LogsActivity;
 

@@ -51,7 +51,10 @@ One shared way, so that 50 files don't each invent one:
 
 ## 5. Recording
 
-The amount comes first, with a number pad. Books, account and date are filled in from last time and today, and can be changed. The category offers the ones used most. A receipt can be photographed and goes to the entry as an attachment. The form is the same one as on the desktop, in another order, with the same checks.
+Expense and income, in this order: the **amount** with a number pad; the **category**, the six this person uses most as buttons; a description, which may stay empty (then it is the payee or the category); a **photo of the receipt**. Books, account and date are filled in from this person's latest entries and today, and folded into one line that opens when something is missing or wrong. It is the form of the computer in another order, with the same checks; a computer keeps its own order.
+
+- The photo is saved with the entry or not at all. It is made smaller on the phone first, which also leaves out where it was taken.
+- **Recorded once**: on a weak connection the answer can get lost after the entry was saved. Every form has a key, and the same form sent again shows the entry instead of recording a second one. When something was changed in between, the person is told that the earlier version is what was saved.
 
 ## 6. Installing it (PWA)
 

@@ -50,7 +50,7 @@ final class RecordValue
 
         return DB::transaction(function () use ($entity, $input, $user, $date, $currency, $stated, $rate, $value) {
             // Posting takes the same lock, so the balance read here can't move before the difference is booked.
-            Entity::query()->whereKey($entity->id)->lockForUpdate()->first();
+            Entity::query()->whereKey($entity->id)->lock(Entity::BOOKS_LOCK)->first();
 
             $thing = filled($input['account_id'] ?? null)
                 ? Things::of([$entity->id])->whereKey((int) $input['account_id'])->first()

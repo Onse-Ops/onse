@@ -121,7 +121,7 @@ final class Things
     public static function reversalDate(JournalEntry $entry, ?CarbonImmutable $date): CarbonImmutable
     {
         // The lock an update takes, so none is added on top meanwhile.
-        Entity::query()->whereKey($entry->entity_id)->lockForUpdate()->first();
+        Entity::query()->whereKey($entry->entity_id)->lock(Entity::BOOKS_LOCK)->first();
         $day = CarbonImmutable::parse($entry->date)->startOfDay();
         if ($date !== null && ! $date->isSameDay($day)) {
             throw new LedgerException(__('A value update is reversed on its own day: :date.', ['date' => $day->toDateString()]), 'date');
