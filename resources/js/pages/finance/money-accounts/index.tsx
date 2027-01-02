@@ -111,6 +111,7 @@ export default function MoneyAccountsIndex({
     };
     const header = (key: Sort, label: string, className = '') => (
         <TableHead
+            phone="sort"
             className={className}
             aria-sort={sort === key ? 'descending' : undefined}
         >
@@ -202,7 +203,7 @@ export default function MoneyAccountsIndex({
                 )}
 
                 <div className="surface">
-                    <Table>
+                    <Table phone="lines">
                         <TableHeader>
                             <TableRow>
                                 {header('name', t('Account'))}
@@ -238,8 +239,9 @@ export default function MoneyAccountsIndex({
                             )}
                             {rows.map((a) => (
                                 <TableRow key={a.id}>
-                                    <TableCell>
+                                    <TableCell phone="title">
                                         <Link
+                                            data-row-link
                                             href={statement({
                                                 query: {
                                                     entity: a.entity.id,
@@ -267,10 +269,16 @@ export default function MoneyAccountsIndex({
                                             )}
                                         </div>
                                     </TableCell>
-                                    <TableCell className="font-mono">
+                                    <TableCell
+                                        phone="detail"
+                                        className="font-mono"
+                                    >
                                         {a.entity.code}
                                     </TableCell>
-                                    <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                    <TableCell
+                                        phone="hidden"
+                                        className="text-right whitespace-nowrap tabular-nums"
+                                    >
                                         {a.entries}
                                         {a.lastUsed && (
                                             <div className="text-xs text-muted-foreground">
@@ -283,13 +291,23 @@ export default function MoneyAccountsIndex({
                                             </div>
                                         )}
                                     </TableCell>
-                                    <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                    <TableCell
+                                        phone="amount"
+                                        className="text-right whitespace-nowrap tabular-nums"
+                                    >
                                         <Money
                                             value={a.balance?.native}
                                             currency={a.currency}
                                         />
                                     </TableCell>
-                                    <TableCell className="text-right whitespace-nowrap text-muted-foreground tabular-nums">
+                                    <TableCell
+                                        phone={
+                                            a.currency === reportingCurrency
+                                                ? 'hidden'
+                                                : 'detail'
+                                        }
+                                        className="text-right whitespace-nowrap text-muted-foreground tabular-nums"
+                                    >
                                         {a.balance?.reporting
                                             ? formatAmount(
                                                   a.balance.reporting,
@@ -298,7 +316,10 @@ export default function MoneyAccountsIndex({
                                               )
                                             : t('no rate')}
                                     </TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell
+                                        phone="actions"
+                                        className="text-right phone:-my-3"
+                                    >
                                         {a.canManage && (
                                             <>
                                                 <Button

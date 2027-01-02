@@ -45,7 +45,7 @@ Below 768 px:
 
 One shared way, so that 50 files don't each invent one:
 
-- **Records** (transactions, payments, accounts, invoices, people, files…): each row becomes a line with what it is, a second line of details and the amount on the right; the whole line opens it. Each column says its role once (`title`, `detail`, `amount`, `status`, `hidden`), next to the table it belongs to.
+- **Records** (transactions, payments, accounts, invoices, people, files…): each row becomes a line with what it is and the amount on the right, and a second line of details; the whole line opens it. It is the same table: `<Table phone="lines">`, and each cell says its role once (`title`, `amount`, `detail`, `status`, `actions`, `group`, `select`, `hidden`).
 - **Reports** (P&L, net worth, funding): the first column stays in place; the phone shows the figure and one comparison, chosen with a switch.
 - **Grids** (budget, forecast, payroll): scroll sideways with the first column in place, and say so at the edge.
 

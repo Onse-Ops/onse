@@ -205,31 +205,39 @@ export default function BankInbox({
                     />
                 )}
                 <div className="surface">
-                    <Table>
+                    <Table phone="lines">
                         <TableHeader>
                             <TableRow>
                                 {selectable.length > 0 && (
-                                    <TableHead className="w-8">
-                                        <Checkbox
-                                            aria-label={t('Select all')}
-                                            checked={
-                                                selected.length ===
-                                                selectable.length
-                                                    ? true
-                                                    : selected.length > 0
-                                                      ? 'indeterminate'
-                                                      : false
-                                            }
-                                            onCheckedChange={(v) =>
-                                                setPicked(
-                                                    v === true
-                                                        ? selectable.map(
-                                                              (r) => r.id,
-                                                          )
-                                                        : [],
-                                                )
-                                            }
-                                        />
+                                    <TableHead phone="select" className="w-8">
+                                        <label className="flex items-center gap-4 font-normal">
+                                            <Checkbox
+                                                aria-label={t('Select all')}
+                                                checked={
+                                                    selected.length ===
+                                                    selectable.length
+                                                        ? true
+                                                        : selected.length > 0
+                                                          ? 'indeterminate'
+                                                          : false
+                                                }
+                                                onCheckedChange={(v) =>
+                                                    setPicked(
+                                                        v === true
+                                                            ? selectable.map(
+                                                                  (r) => r.id,
+                                                              )
+                                                            : [],
+                                                    )
+                                                }
+                                            />
+                                            <span
+                                                className="hidden phone:inline"
+                                                aria-hidden
+                                            >
+                                                {t('Select all')}
+                                            </span>
+                                        </label>
                                     </TableHead>
                                 )}
                                 <TableHead>{t('Date')}</TableHead>
@@ -255,7 +263,7 @@ export default function BankInbox({
                             {rows.data.map((r) => (
                                 <TableRow key={r.id}>
                                     {selectable.length > 0 && (
-                                        <TableCell>
+                                        <TableCell phone="select">
                                             {canBookWithOthers(r) && (
                                                 <Checkbox
                                                     aria-label={t(
@@ -285,12 +293,18 @@ export default function BankInbox({
                                             )}
                                         </TableCell>
                                     )}
-                                    <TableCell className="whitespace-nowrap">
+                                    <TableCell
+                                        phone="detail"
+                                        className="whitespace-nowrap"
+                                    >
                                         {formatDate(r.date, locale)}
                                     </TableCell>
-                                    <TableCell className="max-w-md">
-                                        <div className="flex items-center gap-2">
-                                            <span className="truncate">
+                                    <TableCell
+                                        phone="title"
+                                        className="max-w-md"
+                                    >
+                                        <div className="flex items-center gap-2 phone:flex-wrap">
+                                            <span className="truncate phone:line-clamp-2 phone:whitespace-normal">
                                                 {r.description ?? '—'}
                                             </span>
                                             {r.status === 'duplicate' && (
@@ -301,9 +315,23 @@ export default function BankInbox({
                                             )}
                                         </div>
                                         <div className="text-xs text-muted-foreground">
-                                            {[r.counterparty, r.reference]
-                                                .filter(Boolean)
-                                                .join(' · ')}
+                                            {r.counterparty}
+                                            {r.reference && (
+                                                <span
+                                                    // Long, and seldom needed on a phone
+                                                    // when the line says what it is.
+                                                    className={
+                                                        r.description &&
+                                                        r.counterparty &&
+                                                        r.status !== 'duplicate'
+                                                            ? 'phone:hidden'
+                                                            : undefined
+                                                    }
+                                                >
+                                                    {r.counterparty && ' · '}
+                                                    {r.reference}
+                                                </span>
+                                            )}
                                         </div>
                                         {r.payment && (
                                             <LinePaymentNote
@@ -330,13 +358,17 @@ export default function BankInbox({
                                             />
                                         )}
                                     </TableCell>
-                                    <TableCell className="whitespace-nowrap">
+                                    <TableCell
+                                        phone="detail"
+                                        className="whitespace-nowrap"
+                                    >
                                         {r.account}{' '}
                                         <span className="text-xs text-muted-foreground">
                                             {r.entity}
                                         </span>
                                     </TableCell>
                                     <TableCell
+                                        phone="amount"
                                         className={`text-right tabular-nums ${r.amount.startsWith('-') ? '' : 'text-positive'}`}
                                     >
                                         <Money
@@ -345,7 +377,10 @@ export default function BankInbox({
                                             signed={true}
                                         />
                                     </TableCell>
-                                    <TableCell className="text-right whitespace-nowrap">
+                                    <TableCell
+                                        phone="actions"
+                                        className="text-right whitespace-nowrap"
+                                    >
                                         {r.entry && (
                                             <Link
                                                 href={transactions.show(

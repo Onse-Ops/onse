@@ -172,7 +172,7 @@ function Funding({ accounts }: { accounts: Account[] }) {
 
     return (
         <div className="surface">
-            <Table>
+            <Table phone="lines">
                 <TableHeader>
                     <TableRow>
                         <TableHead>{t('Account')}</TableHead>
@@ -189,13 +189,17 @@ function Funding({ accounts }: { accounts: Account[] }) {
                 <TableBody>
                     {accounts.map((a) => (
                         <TableRow key={a.id}>
-                            <TableCell>
+                            <TableCell phone="title">
                                 <div className="font-medium">{a.name}</div>
                                 <div className="text-xs text-muted-foreground">
                                     {a.entity}
                                 </div>
                             </TableCell>
-                            <TableCell className="text-right tabular-nums">
+                            <TableCell
+                                phone="detail"
+                                phoneLabel={t('To leave it')}
+                                className="text-right tabular-nums"
+                            >
                                 {formatAmount(a.needed, a.currency, locale)}
                                 {!a.complete && (
                                     <div className="text-xs text-muted-foreground">
@@ -205,15 +209,22 @@ function Funding({ accounts }: { accounts: Account[] }) {
                                     </div>
                                 )}
                             </TableCell>
-                            <TableCell className="text-right tabular-nums">
+                            <TableCell
+                                phone="amount"
+                                className="text-right tabular-nums"
+                            >
                                 {formatAmount(a.balance, a.currency, locale)}
                             </TableCell>
-                            <TableCell className="whitespace-nowrap">
+                            <TableCell
+                                phone="detail"
+                                phoneLabel={t('Data up to')}
+                                className="whitespace-nowrap"
+                            >
                                 {a.dataUntil
                                     ? formatDate(a.dataUntil, locale)
                                     : t('Nothing imported yet')}
                             </TableCell>
-                            <TableCell>
+                            <TableCell phone="status">
                                 {a.short ? (
                                     <Badge variant="warning">
                                         <AlertTriangle />
